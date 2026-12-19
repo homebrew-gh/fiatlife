@@ -6,6 +6,7 @@ import com.fiatlife.app.data.nostr.NostrClient
 import com.fiatlife.app.data.repository.BankAccountRepository
 import com.fiatlife.app.data.repository.BillRepository
 import com.fiatlife.app.data.repository.BitcoinWalletRepository
+import com.fiatlife.app.data.repository.PhysicalCashRepository
 import com.fiatlife.app.data.repository.BtcPriceRepository
 import com.fiatlife.app.data.repository.BudgetRepository
 import com.fiatlife.app.data.repository.CreditAccountRepository
@@ -76,6 +77,7 @@ class DashboardViewModel @Inject constructor(
     private val budgetRepository: BudgetRepository,
     private val bankAccountRepository: BankAccountRepository,
     private val bitcoinWalletRepository: BitcoinWalletRepository,
+    private val physicalCashRepository: PhysicalCashRepository,
     private val btcPriceRepository: BtcPriceRepository,
     private val nostrClient: NostrClient
 ) : ViewModel() {
@@ -102,17 +104,28 @@ class DashboardViewModel @Inject constructor(
         val netWorthFlow = combine(
             bankAccountRepository.getAllBankAccounts(),
             bitcoinWalletRepository.getAllWallets(),
+            physicalCashRepository.getAll(),
             btcPriceRepository.price
-        ) { bank, wallets, price -> Triple(bank, wallets, price?.usd) }
+        ) { bank, wallets, physical, price ->
+            NetWorthInputs(bank, wallets, physical, price?.usd)
+        }
 
         viewModelScope.launch { btcPriceRepository.refresh() }
 
-        combine(baseFlow, netWorthFlow, monthAnchor) { data, (bank, wallets, usdPerBtc), currentMonthAnchor ->
-            val netWorth = computeNetWorth(bank, wallets, usdPerBtc, data.second)
+        combine(baseFlow, netWorthFlow, monthAnchor) { data, holdings, currentMonthAnchor ->
+            val netWorth = computeNetWorth(
+                holdings.bank,
+                holdings.wallets,
+                holdings.usdPerBtc,
+                data.second,
+                holdings.physical
+            )
             buildDashboardState(data, currentMonthAnchor).copy(
                 netWorth = netWorth.total,
                 netWorthCash = netWorth.cash,
-                hasNetWorthData = bank.any { it.balance != null } || wallets.isNotEmpty()
+                hasNetWorthData = holdings.bank.any { it.balance != null } ||
+                    holdings.wallets.isNotEmpty() ||
+                    holdings.physical.isNotEmpty()
             )
         }
             .flowOn(Dispatchers.Default)
@@ -120,6 +133,13 @@ class DashboardViewModel @Inject constructor(
             .stateWhileSubscribed(viewModelScope, DashboardState())
     }
 }
+
+private data class NetWorthInputs(
+    val bank: List<BankAccount>,
+    val wallets: List<BitcoinWallet>,
+    val physical: List<PhysicalCash>,
+    val usdPerBtc: Double?
+)
 
 private data class DashboardInputs(
     val salary: SalaryConfig?,

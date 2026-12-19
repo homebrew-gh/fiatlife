@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CurrencyBitcoin
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material3.*
@@ -33,6 +34,8 @@ import com.fiatlife.app.domain.model.Bitcoin
 import com.fiatlife.app.domain.model.BitcoinWallet
 import com.fiatlife.app.domain.model.CreditAccount
 import com.fiatlife.app.domain.model.CreditAccountType
+import com.fiatlife.app.domain.model.PhysicalCash
+import com.fiatlife.app.domain.model.PhysicalCashAmounts
 import com.fiatlife.app.ui.components.SectionCard
 import com.fiatlife.app.ui.components.formatBalanceAsOf
 import com.fiatlife.app.ui.components.formatCurrency
@@ -68,12 +71,33 @@ fun NetWorthScreen(
         editing = wallet
         dialogOpen = true
     }
+    var editingCash by remember { mutableStateOf<PhysicalCash?>(null) }
+    var cashDialogOpen by remember { mutableStateOf(false) }
+    val openCash: (PhysicalCash?) -> Unit = { holding ->
+        editingCash = holding
+        cashDialogOpen = true
+    }
 
     val toSettings = { navController.navigate(Screen.Settings.route) }
     val toDebt: (String) -> Unit = { id -> navController.navigate(Screen.DebtDetail.routeWithId(id)) }
 
     val isPricedMortgage = { a: CreditAccount -> a.type == CreditAccountType.MORTGAGE && a.homePrice > 0.0 }
-    val cashItems = bankItems(state.bankAccounts, cash = true, onClick = toSettings)
+    val cashItems = bankItems(state.bankAccounts, cash = true, onClick = toSettings) +
+        state.physicalCash.sortedByDescending { it.amount }.map { holding ->
+            val updated = holding.updatedAt.takeIf { it > 0 }?.let { " · updated ${formatBalanceAsOf(it)}" }.orEmpty()
+            BreakdownItem(
+                key = holding.id,
+                label = holding.name,
+                detail = "Physical cash$updated",
+                value = holding.amount.formatCurrency(),
+                onClick = { openCash(holding) }
+            )
+        }
+    val cashDetail = if (summary.physicalCash > 0) {
+        "Checking & savings · ${summary.physicalCash.formatCurrency()} physical"
+    } else {
+        "Checking & savings"
+    }
     val investedItems = bankItems(state.bankAccounts, cash = false, onClick = toSettings)
     val walletItems = state.wallets.sortedByDescending { it.sats }.map { w ->
         BreakdownItem(
@@ -190,10 +214,10 @@ fun NetWorthScreen(
             SectionCard(title = "Breakdown", icon = Icons.AutoMirrored.Filled.ShowChart) {
                 BreakdownRow(
                     label = "Cash",
-                    detail = "Checking & savings",
+                    detail = cashDetail,
                     value = summary.cash.formatCurrency(),
                     items = cashItems,
-                    emptyText = "No checking or savings accounts yet. Add them in Settings."
+                    emptyText = "No checking, savings, or physical cash yet. Add accounts in Settings, or physical cash below."
                 )
                 BreakdownRow(
                     label = "Investments",
@@ -240,6 +264,53 @@ fun NetWorthScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            SectionCard(
+                title = "Physical cash",
+                icon = Icons.Default.Payments,
+                action = {
+                    TextButton(onClick = { openCash(null) }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add cash")
+                    }
+                }
+            ) {
+                Text(
+                    "Cash you hold yourself, counted in Cash above. Your emergency-fund goal stays a savings target and is not added again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                if (state.physicalCash.isEmpty()) {
+                    Text(
+                        "No physical cash yet. Add a safe, wallet, or envelope and update the amount when it changes.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    OutlinedCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        state.physicalCash.forEachIndexed { index, holding ->
+                            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            val updated = holding.updatedAt.takeIf { it > 0 }?.let { " · updated ${formatBalanceAsOf(it)}" }.orEmpty()
+                            ItemRow(
+                                BreakdownItem(
+                                    key = holding.id,
+                                    label = holding.name,
+                                    detail = "Physical cash$updated",
+                                    value = holding.amount.formatCurrency(),
+                                    onClick = { openCash(holding) }
+                                ),
+                                horizontalPadding = 16.dp,
+                                verticalPadding = 12.dp
+                            )
+                        }
+                    }
                 }
             }
 
@@ -292,6 +363,37 @@ fun NetWorthScreen(
                 }
             }
         }
+    }
+
+    if (cashDialogOpen) {
+        PhysicalCashDialog(
+            holding = editingCash,
+            onDismiss = {
+                cashDialogOpen = false
+                editingCash = null
+            },
+            onSave = { name, amount, notes ->
+                val base = editingCash
+                viewModel.savePhysicalCash(
+                    PhysicalCash(
+                        id = base?.id.orEmpty(),
+                        name = name,
+                        amount = amount,
+                        notes = notes,
+                        createdAt = base?.createdAt ?: 0L
+                    )
+                )
+                cashDialogOpen = false
+                editingCash = null
+            },
+            onDelete = editingCash?.takeIf { it.id.isNotEmpty() }?.let { holding ->
+                {
+                    viewModel.deletePhysicalCash(holding)
+                    cashDialogOpen = false
+                    editingCash = null
+                }
+            }
+        )
     }
 
     if (dialogOpen) {
@@ -434,6 +536,97 @@ private fun ItemRow(
             color = if (item.negative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
         )
     }
+}
+
+@Composable
+private fun PhysicalCashDialog(
+    holding: PhysicalCash?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, amount: Double, notes: String) -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    var name by remember { mutableStateOf(holding?.name.orEmpty()) }
+    var amount by remember {
+        mutableStateOf(holding?.let { String.format(java.util.Locale.US, "%.2f", it.amount) }.orEmpty())
+    }
+    var notes by remember { mutableStateOf(holding?.notes.orEmpty()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val parsed = PhysicalCashAmounts.parseUsdAmount(amount)
+    val amountError = amount.isNotBlank() && parsed == null
+    val canSave = name.isNotBlank() && parsed != null
+
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete physical cash?") },
+            text = { Text("\"${holding?.name}\" will be removed from your net worth on every device.") },
+            confirmButton = {
+                TextButton(onClick = onDelete) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (holding == null) "Add physical cash" else "Update physical cash") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Counted in Cash. Your emergency-fund goal stays a savings target and is not added again.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    placeholder = { Text("Safe") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it },
+                    label = { Text("Amount (USD)") },
+                    placeholder = { Text("0.00") },
+                    singleLine = true,
+                    isError = amountError,
+                    supportingText = {
+                        when {
+                            amountError -> Text("Enter a dollar amount with up to 2 decimals.")
+                            parsed != null -> Text(parsed.formatCurrency())
+                            else -> {}
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes (optional)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (onDelete != null) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (parsed != null) onSave(name.trim(), parsed, notes.trim()) },
+                enabled = canSave
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable

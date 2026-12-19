@@ -6,6 +6,7 @@ import { useBitcoinData } from "../../lib/bitcoinData";
 import { useDebtData } from "../../lib/debtData";
 import { formatUsd } from "../../lib/format";
 import { computeNetWorth } from "../../lib/netWorth";
+import { usePhysicalCashData } from "../../lib/physicalCashData";
 
 function Line({ label, value }: { label: string; value: string }) {
   return (
@@ -21,6 +22,7 @@ export function NetWorthSummaryCard() {
   const bank = useBankAccountsData();
   const debt = useDebtData();
   const btc = useBitcoinData();
+  const cashHoldings = usePhysicalCashData();
   const usdPerBtc = btc.price?.usd ?? null;
   const summary = useMemo(
     () =>
@@ -29,8 +31,9 @@ export function NetWorthSummaryCard() {
         wallets: btc.wallets,
         usdPerBtc,
         creditAccounts: debt.accounts,
+        physicalCash: cashHoldings.holdings,
       }),
-    [bank.accounts, btc.wallets, usdPerBtc, debt.accounts],
+    [bank.accounts, btc.wallets, usdPerBtc, debt.accounts, cashHoldings.holdings],
   );
 
   return (

@@ -25,6 +25,7 @@ import {
 import { formatUsd } from "../../lib/format";
 import { goalProgressPercent } from "../../lib/goal";
 import { useGoalsData } from "../../lib/goalsData";
+import { usePhysicalCashData } from "../../lib/physicalCashData";
 import { useSalaryData } from "../../lib/salaryData";
 
 export function DashboardTab() {
@@ -41,6 +42,7 @@ export function DashboardTab() {
   const debt = useDebtData();
   const bank = useBankAccountsData();
   const btc = useBitcoinData();
+  const cashHoldings = usePhysicalCashData();
   const [refreshing, setRefreshing] = useState(false);
 
   const loading =
@@ -101,8 +103,9 @@ export function DashboardTab() {
         wallets: btc.wallets,
         usdPerBtc,
         creditAccounts: debt.accounts,
+        physicalCash: cashHoldings.holdings,
       }),
-    [bank.accounts, btc.wallets, usdPerBtc, debt.accounts],
+    [bank.accounts, btc.wallets, usdPerBtc, debt.accounts, cashHoldings.holdings],
   );
 
   const onRefresh = async () => {
@@ -118,6 +121,7 @@ export function DashboardTab() {
         bank.reload(),
         btc.reload(),
         btc.refreshPrice(),
+        cashHoldings.reload(),
       ]);
     } finally {
       setRefreshing(false);

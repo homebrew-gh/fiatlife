@@ -11,6 +11,7 @@ import { BillsDataProvider } from "../lib/billsData";
 import { BudgetDataProvider } from "../lib/budgetData";
 import { DebtDataProvider } from "../lib/debtData";
 import { GoalsDataProvider } from "../lib/goalsData";
+import { PhysicalCashDataProvider } from "../lib/physicalCashData";
 import { SalaryDataProvider } from "../lib/salaryData";
 import { SimpleFinDataProvider } from "../lib/simplefinData";
 import { SyncStatusProvider } from "../lib/syncStatus";
@@ -66,6 +67,7 @@ export function AppShell() {
     <AppSettingsDataProvider>
     <BankAccountsDataProvider>
     <BitcoinDataProvider>
+    <PhysicalCashDataProvider>
     <SalaryDataProvider>
     <GoalsDataProvider>
     <DebtDataProvider>
@@ -133,6 +135,7 @@ export function AppShell() {
     </DebtDataProvider>
     </GoalsDataProvider>
     </SalaryDataProvider>
+    </PhysicalCashDataProvider>
     </BitcoinDataProvider>
     </BankAccountsDataProvider>
     </AppSettingsDataProvider>

@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
 import { BitcoinWalletSheet } from "../components/bitcoin/BitcoinWalletSheet";
+import { PhysicalCashSheet } from "../components/networth/PhysicalCashSheet";
 import { ErrorBanner, HeroCard, PageHeader } from "../components/ui";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
@@ -25,7 +26,9 @@ import {
 import { useDebtData } from "../lib/debtData";
 import { formatUsd } from "../lib/format";
 import { computeNetWorth } from "../lib/netWorth";
+import { usePhysicalCashData } from "../lib/physicalCashData";
 import { formatBalanceAsOf } from "../lib/simplefin";
+import type { PhysicalCash } from "../lib/physicalCash";
 
 type BreakdownItem = {
   key: string;
@@ -170,9 +173,12 @@ export function NetWorthRoute() {
   const bank = useBankAccountsData();
   const debt = useDebtData();
   const btc = useBitcoinData();
+  const cashHoldings = usePhysicalCashData();
   const [refreshing, setRefreshing] = useState(false);
   const [editing, setEditing] = useState<BitcoinWallet | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [editingCash, setEditingCash] = useState<PhysicalCash | null>(null);
+  const [cashSheetOpen, setCashSheetOpen] = useState(false);
 
   const usdPerBtc = btc.price?.usd ?? null;
   const summary = useMemo(
@@ -182,8 +188,9 @@ export function NetWorthRoute() {
         wallets: btc.wallets,
         usdPerBtc,
         creditAccounts: debt.accounts,
+        physicalCash: cashHoldings.holdings,
       }),
-    [bank.accounts, btc.wallets, usdPerBtc, debt.accounts],
+    [bank.accounts, btc.wallets, usdPerBtc, debt.accounts, cashHoldings.holdings],
   );
 
   const items = useMemo(() => {
@@ -215,6 +222,18 @@ export function NetWorthRoute() {
       negative: true,
       to: `/app/debt/${a.id}`,
     }));
+    const physical = byValueDesc(cashHoldings.holdings, (h) => h.amount).map((h) => ({
+      key: h.id,
+      label: h.name,
+      detail: h.updatedAt
+        ? `Physical cash · updated ${formatBalanceAsOf(h.updatedAt)}`
+        : "Physical cash",
+      value: formatUsd(h.amount),
+      onClick: () => {
+        setEditingCash(h);
+        setCashSheetOpen(true);
+      },
+    }));
     const wallets = byValueDesc(btc.wallets, (w) => w.sats).map((w) => ({
       key: w.id,
       label: w.name,
@@ -226,18 +245,18 @@ export function NetWorthRoute() {
       },
     }));
     return {
-      cash: bankItems(bank.accounts, true),
+      cash: [...bankItems(bank.accounts, true), ...physical],
       invested: bankItems(bank.accounts, false),
       wallets,
       home,
       debts,
     };
-  }, [bank.accounts, debt.accounts, btc.wallets, usdPerBtc]);
+  }, [bank.accounts, debt.accounts, btc.wallets, usdPerBtc, cashHoldings.holdings]);
 
   const retirementSats = totalSats(btc.wallets.filter((w) => w.retirement));
 
-  const loading = bank.loading || debt.loading || btc.loading;
-  const error = bank.error ?? debt.error ?? btc.error;
+  const loading = bank.loading || debt.loading || btc.loading || cashHoldings.loading;
+  const error = bank.error ?? debt.error ?? btc.error ?? cashHoldings.error;
 
   const onRefresh = async () => {
     if (refreshing) return;
@@ -248,6 +267,7 @@ export function NetWorthRoute() {
         debt.reload(),
         btc.reload(),
         btc.refreshPrice(),
+        cashHoldings.reload(),
       ]);
     } finally {
       setRefreshing(false);
@@ -258,6 +278,16 @@ export function NetWorthRoute() {
     setEditing(wallet);
     setSheetOpen(true);
   };
+
+  const openCash = (holding: PhysicalCash | null) => {
+    setEditingCash(holding);
+    setCashSheetOpen(true);
+  };
+
+  const cashDetail =
+    summary.physicalCash > 0
+      ? `Checking & savings · ${formatUsd(summary.physicalCash)} physical`
+      : "Checking & savings";
 
   return (
     <div className="space-y-5">
@@ -297,10 +327,10 @@ export function NetWorthRoute() {
         <ul className="mt-2">
           <BreakdownRow
             label="Cash"
-            detail="Checking & savings"
+            detail={cashDetail}
             value={formatUsd(summary.cash)}
             items={items.cash}
-            emptyText="No checking or savings accounts yet. Add them in Settings."
+            emptyText="No checking, savings, or physical cash yet. Add accounts in Settings, or physical cash below."
           />
           <BreakdownRow
             label="Investments"
@@ -355,6 +385,55 @@ export function NetWorthRoute() {
 
       <section className="card p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
+          <h2 className="section-title">Physical cash</h2>
+          <button
+            type="button"
+            className="btn-ghost text-sm py-1.5"
+            onClick={() => openCash(null)}
+            disabled={cashHoldings.saving}
+          >
+            + Add cash
+          </button>
+        </div>
+        <p className="text-xs text-muted">
+          Cash you hold yourself, counted in Cash above. Your emergency-fund
+          goal stays a savings target and is not added again.
+        </p>
+        {cashHoldings.holdings.length === 0 && !cashHoldings.loading ? (
+          <p className="text-sm text-muted">
+            No physical cash yet. Add a safe, wallet, or envelope and update
+            the amount when it changes.
+          </p>
+        ) : (
+          <ul className="divide-y divide-outline rounded-lg border border-outline">
+            {cashHoldings.holdings.map((holding) => (
+              <li key={holding.id}>
+                <button
+                  type="button"
+                  className="w-full flex items-start justify-between gap-3 px-4 py-3 text-left hover:bg-surfaceVariant/50 transition-colors"
+                  onClick={() => openCash(holding)}
+                >
+                  <span className="min-w-0">
+                    <span className="block font-medium truncate">{holding.name}</span>
+                    <span className="block text-xs text-muted">
+                      Physical cash
+                      {holding.updatedAt
+                        ? ` · updated ${formatBalanceAsOf(holding.updatedAt)}`
+                        : ""}
+                    </span>
+                  </span>
+                  <span className="money text-sm shrink-0">
+                    {formatUsd(holding.amount)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <h2 className="section-title">Bitcoin</h2>
           <button
             type="button"
@@ -404,6 +483,36 @@ export function NetWorthRoute() {
           </ul>
         )}
       </section>
+
+      <PhysicalCashSheet
+        open={cashSheetOpen}
+        holding={editingCash}
+        saving={cashHoldings.saving}
+        onClose={() => {
+          setCashSheetOpen(false);
+          setEditingCash(null);
+        }}
+        onSave={async ({ name, amount, notes }) => {
+          const base =
+            cashHoldings.holdings.find((h) => h.id && h.id === editingCash?.id) ??
+            editingCash;
+          await cashHoldings.saveHolding({
+            id: base?.id ?? "",
+            createdAt: base?.createdAt ?? 0,
+            updatedAt: 0,
+            name,
+            amount,
+            notes,
+          });
+        }}
+        onDelete={
+          editingCash?.id
+            ? async () => {
+                await cashHoldings.deleteHolding(editingCash);
+              }
+            : undefined
+        }
+      />
 
       <BitcoinWalletSheet
         open={sheetOpen}

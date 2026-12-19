@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.fiatlife.app.data.repository.BankAccountRepository
 import com.fiatlife.app.data.repository.BitcoinWalletRepository
 import com.fiatlife.app.data.repository.BtcPriceRepository
+import com.fiatlife.app.data.repository.PhysicalCashRepository
 import com.fiatlife.app.data.repository.CreditAccountRepository
 import com.fiatlife.app.data.repository.SimpleFinRefresh
 import com.fiatlife.app.data.repository.SimpleFinRepository
@@ -14,6 +15,7 @@ import com.fiatlife.app.domain.model.BitcoinWallet
 import com.fiatlife.app.domain.model.BtcPrice
 import com.fiatlife.app.domain.model.CreditAccount
 import com.fiatlife.app.domain.model.NetWorthSummary
+import com.fiatlife.app.domain.model.PhysicalCash
 import com.fiatlife.app.domain.model.computeNetWorth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.async
@@ -28,6 +30,7 @@ import javax.inject.Inject
 data class NetWorthState(
     val bankAccounts: List<BankAccount> = emptyList(),
     val wallets: List<BitcoinWallet> = emptyList(),
+    val physicalCash: List<PhysicalCash> = emptyList(),
     val creditAccounts: List<CreditAccount> = emptyList(),
     val price: BtcPrice? = null,
     val priceError: String? = null,
@@ -40,6 +43,7 @@ class NetWorthViewModel @Inject constructor(
     private val bankAccountRepository: BankAccountRepository,
     private val creditAccountRepository: CreditAccountRepository,
     private val walletRepository: BitcoinWalletRepository,
+    private val physicalCashRepository: PhysicalCashRepository,
     private val priceRepository: BtcPriceRepository,
     private val simpleFinRepository: SimpleFinRepository
 ) : ViewModel() {
@@ -52,19 +56,24 @@ class NetWorthViewModel @Inject constructor(
     val refreshMessage: StateFlow<String?> = _refreshMessage.asStateFlow()
 
     val state: StateFlow<NetWorthState> = combine(
-        bankAccountRepository.getAllBankAccounts(),
-        walletRepository.getAllWallets(),
+        combine(
+            bankAccountRepository.getAllBankAccounts(),
+            walletRepository.getAllWallets(),
+            physicalCashRepository.getAll()
+        ) { bank, wallets, physical -> Triple(bank, wallets, physical) },
         creditAccountRepository.getAllCreditAccounts(),
         priceRepository.price,
         priceRepository.error
-    ) { bank, wallets, credit, price, priceError ->
+    ) { holdings, credit, price, priceError ->
+        val (bank, wallets, physical) = holdings
         NetWorthState(
             bankAccounts = bank,
             wallets = wallets,
+            physicalCash = physical,
             creditAccounts = credit,
             price = price,
             priceError = priceError,
-            summary = computeNetWorth(bank, wallets, price?.usd, credit),
+            summary = computeNetWorth(bank, wallets, price?.usd, credit, physical),
             loading = false
         )
     }.stateWhileSubscribed(viewModelScope, NetWorthState())
@@ -84,7 +93,8 @@ class NetWorthViewModel @Inject constructor(
                     async { priceRepository.refresh(force = true) },
                     async { bankAccountRepository.syncFromNostr() },
                     async { creditAccountRepository.syncFromNostr() },
-                    async { walletRepository.syncFromNostr() }
+                    async { walletRepository.syncFromNostr() },
+                    async { physicalCashRepository.syncFromNostr() }
                 ).awaitAll()
                 _refreshMessage.value = describe(simpleFinRepository.refresh())
             } finally {
@@ -136,5 +146,13 @@ class NetWorthViewModel @Inject constructor(
 
     fun deleteWallet(wallet: BitcoinWallet) {
         viewModelScope.launch { walletRepository.deleteWallet(wallet) }
+    }
+
+    fun savePhysicalCash(holding: PhysicalCash) {
+        viewModelScope.launch { physicalCashRepository.save(holding) }
+    }
+
+    fun deletePhysicalCash(holding: PhysicalCash) {
+        viewModelScope.launch { physicalCashRepository.delete(holding) }
     }
 }

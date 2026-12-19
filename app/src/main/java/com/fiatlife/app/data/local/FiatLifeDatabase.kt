@@ -10,6 +10,7 @@ import com.fiatlife.app.data.local.dao.BudgetDao
 import com.fiatlife.app.data.local.dao.CreditAccountDao
 import com.fiatlife.app.data.local.dao.CypherLogSubscriptionDao
 import com.fiatlife.app.data.local.dao.GoalDao
+import com.fiatlife.app.data.local.dao.PhysicalCashDao
 import com.fiatlife.app.data.local.dao.SalaryDao
 import com.fiatlife.app.data.local.entity.BankAccountEntity
 import com.fiatlife.app.data.local.entity.BillEntity
@@ -19,6 +20,7 @@ import com.fiatlife.app.data.local.entity.BudgetEntity
 import com.fiatlife.app.data.local.entity.CreditAccountEntity
 import com.fiatlife.app.data.local.entity.CypherLogSubscriptionEntity
 import com.fiatlife.app.data.local.entity.GoalEntity
+import com.fiatlife.app.data.local.entity.PhysicalCashEntity
 import com.fiatlife.app.data.local.entity.SalaryEntity
 
 @Database(
@@ -31,9 +33,10 @@ import com.fiatlife.app.data.local.entity.SalaryEntity
         BankAccountEntity::class,
         BillerEntity::class,
         BudgetEntity::class,
-        BitcoinWalletEntity::class
+        BitcoinWalletEntity::class,
+        PhysicalCashEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class FiatLifeDatabase : RoomDatabase() {
@@ -46,6 +49,7 @@ abstract class FiatLifeDatabase : RoomDatabase() {
     abstract fun billerDao(): BillerDao
     abstract fun budgetDao(): BudgetDao
     abstract fun bitcoinWalletDao(): BitcoinWalletDao
+    abstract fun physicalCashDao(): PhysicalCashDao
 
     companion object {
         const val DATABASE_NAME = "fiatlife_db"

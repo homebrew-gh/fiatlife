@@ -61,8 +61,12 @@ class NetWorthTest {
             CreditAccount(id = "v", name = "Visa", type = CreditAccountType.CREDIT_CARD, currentBalance = 2_000.0)
         )
 
-        val s = computeNetWorth(bank, wallets, usdPerBtc = 100_000.0, creditAccounts = credit)
-        assertEquals(15_000.0, s.cash, 0.001)
+        val physical = listOf(
+            PhysicalCash(id = "safe", name = "Safe", amount = 2_500.0)
+        )
+        val s = computeNetWorth(bank, wallets, usdPerBtc = 100_000.0, creditAccounts = credit, physical)
+        assertEquals(17_500.0, s.cash, 0.001)
+        assertEquals(2_500.0, s.physicalCash, 0.001)
         assertEquals(50_000.0, s.invested, 0.001)
         assertEquals(75_000_000L, s.bitcoinSats)
         assertEquals(75_000.0, s.bitcoinUsd!!, 0.001)
@@ -70,8 +74,8 @@ class NetWorthTest {
         assertEquals(100_000.0, s.homeEquity, 0.001)
         assertEquals(2_000.0, s.otherDebt, 0.001)
         assertEquals(202_000.0, s.debt, 0.001)
-        assertEquals(440_000.0, s.assets, 0.001)
-        assertEquals(238_000.0, s.total, 0.001)
+        assertEquals(442_500.0, s.assets, 0.001)
+        assertEquals(240_500.0, s.total, 0.001)
         assertFalse(s.missingHomePrice)
     }
 
@@ -91,5 +95,30 @@ class NetWorthTest {
         val noWallets = computeNetWorth(emptyList(), emptyList(), usdPerBtc = null, creditAccounts = emptyList())
         assertEquals(0.0, noWallets.bitcoinUsd!!, 0.001)
         assertFalse(noWallets.hasData)
+    }
+
+    @Test
+    fun parsesPhysicalCashAmounts() {
+        assertEquals(1500.5, PhysicalCashAmounts.parseUsdAmount("1,500.50")!!, 0.001)
+        assertEquals(20.0, PhysicalCashAmounts.parseUsdAmount("$20")!!, 0.001)
+        assertEquals(0.5, PhysicalCashAmounts.parseUsdAmount("0.5")!!, 0.001)
+        assertEquals(0.0, PhysicalCashAmounts.parseUsdAmount("0")!!, 0.001)
+        assertNull(PhysicalCashAmounts.parseUsdAmount(""))
+        assertNull(PhysicalCashAmounts.parseUsdAmount("-1"))
+        assertNull(PhysicalCashAmounts.parseUsdAmount("1.234"))
+    }
+
+    @Test
+    fun physicalCashCountsWithoutBankAccounts() {
+        val s = computeNetWorth(
+            emptyList(),
+            emptyList(),
+            usdPerBtc = null,
+            creditAccounts = emptyList(),
+            listOf(PhysicalCash(id = "wallet", name = "Wallet", amount = 80.0))
+        )
+        assertEquals(80.0, s.cash, 0.001)
+        assertEquals(80.0, s.total, 0.001)
+        assertTrue(s.hasData)
     }
 }

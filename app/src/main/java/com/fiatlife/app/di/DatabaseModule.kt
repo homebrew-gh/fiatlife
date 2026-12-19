@@ -13,6 +13,7 @@ import com.fiatlife.app.data.local.dao.BudgetDao
 import com.fiatlife.app.data.local.dao.CreditAccountDao
 import com.fiatlife.app.data.local.dao.CypherLogSubscriptionDao
 import com.fiatlife.app.data.local.dao.GoalDao
+import com.fiatlife.app.data.local.dao.PhysicalCashDao
 import com.fiatlife.app.data.local.dao.SalaryDao
 import dagger.Module
 import dagger.Provides
@@ -112,6 +113,15 @@ private val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
+private val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS physical_cash " +
+                "(id TEXT NOT NULL, name TEXT NOT NULL, jsonData TEXT NOT NULL, PRIMARY KEY(id))"
+        )
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -132,7 +142,8 @@ object DatabaseModule {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
-            MIGRATION_9_10
+            MIGRATION_9_10,
+            MIGRATION_10_11
         ).build()
     }
 
@@ -168,4 +179,8 @@ object DatabaseModule {
     @Provides
     fun provideBitcoinWalletDao(database: FiatLifeDatabase): BitcoinWalletDao =
         database.bitcoinWalletDao()
+
+    @Provides
+    fun providePhysicalCashDao(database: FiatLifeDatabase): PhysicalCashDao =
+        database.physicalCashDao()
 }

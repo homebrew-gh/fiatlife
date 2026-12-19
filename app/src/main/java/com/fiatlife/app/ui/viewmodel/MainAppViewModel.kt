@@ -9,6 +9,7 @@ import com.fiatlife.app.data.repository.BillerRepository
 import com.fiatlife.app.data.repository.BudgetRepository
 import com.fiatlife.app.data.repository.BankAccountRepository
 import com.fiatlife.app.data.repository.BitcoinWalletRepository
+import com.fiatlife.app.data.repository.PhysicalCashRepository
 import com.fiatlife.app.data.repository.CreditAccountRepository
 import com.fiatlife.app.data.repository.CypherLogSubscriptionRepository
 import com.fiatlife.app.data.repository.GoalRepository
@@ -43,7 +44,8 @@ class MainAppViewModel @Inject constructor(
     private val bankAccountRepository: BankAccountRepository,
     private val billerRepository: BillerRepository,
     private val budgetRepository: BudgetRepository,
-    private val bitcoinWalletRepository: BitcoinWalletRepository
+    private val bitcoinWalletRepository: BitcoinWalletRepository,
+    private val physicalCashRepository: PhysicalCashRepository
 ) : ViewModel() {
 
     private val _isManualSyncing = MutableStateFlow(false)
@@ -104,6 +106,7 @@ class MainAppViewModel @Inject constructor(
                 runCatching { creditAccountRepository.syncFromNostr() }.onFailure { Log.w(TAG, "Credit account sync failed: ${it.message}") }
                 runCatching { bankAccountRepository.syncFromNostr() }.onFailure { Log.w(TAG, "Bank account sync failed: ${it.message}") }
                 runCatching { bitcoinWalletRepository.syncFromNostr() }.onFailure { Log.w(TAG, "Bitcoin wallet sync failed: ${it.message}") }
+                runCatching { physicalCashRepository.syncFromNostr() }.onFailure { Log.w(TAG, "Physical cash sync failed: ${it.message}") }
                 runCatching { billerRepository.syncFromNostr() }.onFailure { Log.w(TAG, "Biller sync failed: ${it.message}") }
                 runCatching { billRepository.backfillLegacyCreditLoanPayments() }
             } finally {

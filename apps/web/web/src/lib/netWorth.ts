@@ -1,9 +1,13 @@
 import { summarizeBankAccounts, type BankAccount } from "./bankAccount";
 import { satsToUsd, totalSats, type BitcoinWallet } from "./bitcoin";
 import { summarizeDebt, type CreditAccount } from "./creditAccount";
+import { totalPhysicalCash, type PhysicalCash } from "./physicalCash";
 
 export type NetWorthSummary = {
+  /** Checking, savings, and physical cash. */
   cash: number;
+  /** Cash held outside a bank. Already included in `cash`. */
+  physicalCash: number;
   invested: number;
   bitcoinSats: number;
   /** Null when there are wallets but no BTC price yet. */
@@ -29,10 +33,13 @@ export function computeNetWorth(input: {
   wallets: BitcoinWallet[];
   usdPerBtc: number | null;
   creditAccounts: CreditAccount[];
+  physicalCash?: PhysicalCash[];
 }): NetWorthSummary {
-  const { cash, invested, withBalanceCount } = summarizeBankAccounts(
+  const { cash: bankCash, invested, withBalanceCount } = summarizeBankAccounts(
     input.bankAccounts,
   );
+  const physicalCash = totalPhysicalCash(input.physicalCash ?? []);
+  const cash = bankCash + physicalCash;
   const bitcoinSats = totalSats(input.wallets);
   const bitcoinUsd =
     input.usdPerBtc != null
@@ -51,6 +58,7 @@ export function computeNetWorth(input: {
   const assets = cash + invested + (bitcoinUsd ?? 0) + homeValue;
   return {
     cash,
+    physicalCash,
     invested,
     bitcoinSats,
     bitcoinUsd,
@@ -65,6 +73,9 @@ export function computeNetWorth(input: {
     assets,
     total: assets - debt,
     hasData:
-      withBalanceCount > 0 || input.wallets.length > 0 || input.creditAccounts.length > 0,
+      withBalanceCount > 0 ||
+      (input.physicalCash?.length ?? 0) > 0 ||
+      input.wallets.length > 0 ||
+      input.creditAccounts.length > 0,
   };
 }

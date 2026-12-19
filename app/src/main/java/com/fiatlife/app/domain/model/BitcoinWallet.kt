@@ -65,7 +65,10 @@ object Bitcoin {
 }
 
 data class NetWorthSummary(
+    /** Checking, savings, and physical cash. */
     val cash: Double,
+    /** Cash held outside a bank. Already included in [cash]. */
+    val physicalCash: Double,
     val invested: Double,
     val bitcoinSats: Long,
     /** Null when there are wallets but no BTC price yet. */
@@ -90,10 +93,12 @@ fun computeNetWorth(
     bankAccounts: List<BankAccount>,
     wallets: List<BitcoinWallet>,
     usdPerBtc: Double?,
-    creditAccounts: List<CreditAccount>
+    creditAccounts: List<CreditAccount>,
+    physicalCashHoldings: List<PhysicalCash> = emptyList()
 ): NetWorthSummary {
     val withBalance = bankAccounts.filter { it.balance != null }
-    val cash = withBalance.filter { it.isCash }.sumOf { it.balance!! }
+    val physicalCash = physicalCashHoldings.sumOf { it.amount }
+    val cash = withBalance.filter { it.isCash }.sumOf { it.balance!! } + physicalCash
     val invested = withBalance.filterNot { it.isCash }.sumOf { it.balance!! }
     val bitcoinSats = wallets.sumOf { it.sats }
     val bitcoinUsd = when {
@@ -109,6 +114,7 @@ fun computeNetWorth(
     val assets = cash + invested + (bitcoinUsd ?: 0.0) + homeValue
     return NetWorthSummary(
         cash = cash,
+        physicalCash = physicalCash,
         invested = invested,
         bitcoinSats = bitcoinSats,
         bitcoinUsd = bitcoinUsd,
@@ -120,6 +126,7 @@ fun computeNetWorth(
         debt = debt,
         assets = assets,
         total = assets - debt,
-        hasData = withBalance.isNotEmpty() || wallets.isNotEmpty() || creditAccounts.isNotEmpty()
+        hasData = withBalance.isNotEmpty() || physicalCashHoldings.isNotEmpty() ||
+            wallets.isNotEmpty() || creditAccounts.isNotEmpty()
     )
 }
