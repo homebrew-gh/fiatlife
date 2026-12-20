@@ -10,6 +10,8 @@ mod btc_price;
 mod config;
 mod crypto;
 mod error;
+mod export;
+mod export_relay;
 mod fiatlife_tags;
 mod nostr_support;
 mod outbox;
@@ -19,6 +21,7 @@ mod salary_merge;
 mod session;
 mod simplefin;
 mod state;
+mod zipstore;
 
 use std::net::SocketAddr;
 

@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { SecretInput } from "../../components/SecretInput";
 import { BankAccountSheet } from "../../components/settings/BankAccountSheet";
 import { SimpleFinSection } from "../../components/settings/SimpleFinSection";
+import { ExportSection } from "../../components/settings/ExportSection";
 import { ApiError, api } from "../../lib/api";
 import { useAppSettingsData } from "../../lib/appSettingsData";
 import { useAuth } from "../../lib/auth";
@@ -363,6 +364,8 @@ export function SettingsTab() {
           </button>
         </form>
       </section>
+
+      <ExportSection />
 
       <section className="card p-5 space-y-2">
         <h2 className="font-medium text-body">Data & Privacy</h2>

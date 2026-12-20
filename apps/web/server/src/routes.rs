@@ -12,8 +12,10 @@ use axum::{
     Json, Router,
 };
 use crate::blossom::{
-    download_blob, resolve_blossom_url, upload_blob, BlossomStatusResponse, BlobDescriptor,
+    download_blob, fetch_blob_bytes, resolve_blossom_url, upload_blob, BlossomStatusResponse,
+    BlobDescriptor,
 };
+use crate::export::{run_export, ExportMeta, ExportOptions};
 use axum_extra::extract::{
     cookie::{Cookie, Key, SameSite},
     SignedCookieJar,
@@ -118,12 +120,16 @@ pub struct AppState {
 }
 
 pub async fn build_router(cfg: Config) -> anyhow::Result<Router> {
+    Ok(router(new_state(cfg)?))
+}
+
+fn new_state(cfg: Config) -> anyhow::Result<AppState> {
     let persistent = PersistentState::load(&cfg.state_path())?;
     let cookie_key = Key::from(&cfg.cookie_signing_key);
     let sessions = SessionStore::new(cfg.session_idle);
 
-    let state = AppState {
-        cfg: cfg.clone(),
+    Ok(AppState {
+        cfg,
         sessions,
         persistent: Arc::new(Mutex::new(persistent)),
         cookie_key,
@@ -131,8 +137,11 @@ pub async fn build_router(cfg: Config) -> anyhow::Result<Router> {
         app_data_loader: AppDataLoader::new(),
         simplefin_cache: Arc::new(Mutex::new(None)),
         btc_price_cache: Arc::new(Mutex::new(None)),
-    };
+    })
+}
 
+fn router(state: AppState) -> Router {
+    let cfg = state.cfg.clone();
     let assets_service = ServeDir::new(cfg.static_dir.join("assets"));
 
     let api = Router::new()
@@ -167,7 +176,8 @@ pub async fn build_router(cfg: Config) -> anyhow::Result<Router> {
         .route("/simplefin/sync", post(simplefin_sync))
         .route("/simplefin/balances", get(simplefin_balances))
         .route("/simplefin/disconnect", post(simplefin_disconnect))
-        .route("/btc/price", get(btc_price));
+        .route("/btc/price", get(btc_price))
+        .route("/export", post(export_everything));
 
     let app = Router::new()
         .nest("/api", api)
@@ -188,7 +198,7 @@ pub async fn build_router(cfg: Config) -> anyhow::Result<Router> {
         ))
         .layer(TraceLayer::new_for_http());
 
-    Ok(app)
+    app
 }
 
 #[derive(Serialize)]
@@ -1108,6 +1118,67 @@ async fn simplefin_disconnect(
     Ok(Json(OkBody { ok: true }))
 }
 
+#[derive(Deserialize)]
+struct ExportBody {
+    /// Put the SimpleFIN access URL in records.json in the clear.
+    #[serde(default)]
+    include_secrets: bool,
+}
+
+/// "Export everything": every FiatLife event on every relay, decrypted records
+/// and Blossom files, as one zip download (format: `docs/EXPORT_FORMAT.md`).
+/// Read-only against relays and Blossom. The zip is built in memory and only
+/// returned here: nothing is written to the data dir, and only counts are logged.
+async fn export_everything(
+    State(s): State<AppState>,
+    jar: SignedCookieJar,
+    Json(body): Json<ExportBody>,
+) -> AppResult<Response> {
+    let (keys, identity) = require_keys(&s, &jar).await?;
+    let relay_urls = configured_relay_urls(&s).await?;
+    tracing::info!(
+        relay_count = relay_urls.len(),
+        include_secrets = body.include_secrets,
+        "export started"
+    );
+    let meta = ExportMeta {
+        exported_at_unix: now_ms() / 1000,
+        server_version: env!("CARGO_PKG_VERSION").to_string(),
+        package_version: std::env::var("FL_PACKAGE_VERSION")
+            .ok()
+            .filter(|v| !v.trim().is_empty()),
+        npub: identity.npub,
+    };
+    let cfg = s.cfg.clone();
+    let blob_keys = keys.clone();
+    let bundle = run_export(
+        &keys,
+        &relay_urls,
+        |url| cfg.relay_connect_options(url),
+        ExportOptions {
+            include_secrets: body.include_secrets,
+        },
+        meta,
+        |base, sha| {
+            let keys = blob_keys.clone();
+            async move { fetch_blob_bytes(&base, &keys, &sha).await }
+        },
+    )
+    .await
+    .map_err(|e| AppError::BadRequest(format!("export failed: {e}")))?;
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/zip")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", bundle.file_name),
+        )
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(bundle.zip))
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("export response: {e}")))
+}
+
 async fn require_unlocked(s: &AppState, jar: &SignedCookieJar) -> AppResult<()> {
     let sid = jar.get(SESSION_COOKIE).ok_or(AppError::Unauthorized)?;
     if !s.sessions.touch_unlocked(sid.value()).await {
@@ -1242,5 +1313,127 @@ async fn spa_fallback(State(s): State<AppState>, uri: Uri) -> Response {
             "frontend assets missing; build apps/web/web/ and set FL_STATIC_DIR",
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::export_relay::tests::{app_event, FakeRelay, Stored};
+    use crate::nostr_support::{encrypt_to_self, KeyIdentity};
+    use axum::body::Body;
+    use axum::http::Request;
+    use nostr::ToBech32;
+    use std::path::{Path as FsPath, PathBuf};
+    use tower::Service;
+
+    fn temp_data_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fiatlife-export-test-{}", hex::encode(rand::random::<[u8; 8]>())));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn test_config(data_dir: &FsPath) -> Config {
+        Config {
+            data_dir: data_dir.to_path_buf(),
+            static_dir: data_dir.join("no-static"),
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            cookie_signing_key: [7u8; 64],
+            session_idle: std::time::Duration::from_secs(600),
+            cookie_secure: false,
+            insecure_relay_tls: Some(false),
+        }
+    }
+
+    fn files_under(dir: &FsPath) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                out.extend(files_under(&path));
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                out.push((path, bytes));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// A signed session cookie header for an unlocked session.
+    async fn unlocked_cookie(state: &AppState, keys: &nostr::Keys) -> String {
+        let nsec = keys.secret_key().to_bech32().unwrap();
+        let identity = KeyIdentity {
+            npub: keys.public_key().to_bech32().unwrap(),
+            public_key_hex: keys.public_key().to_hex(),
+        };
+        let sid = state.sessions.open(zeroize::Zeroizing::new(nsec.into_bytes()), identity).await;
+        let jar = SignedCookieJar::new(state.cookie_key.clone()).add(session_cookie(sid, false));
+        let response = (jar, ()).into_response();
+        let set_cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+        set_cookie.split(';').next().unwrap().to_string()
+    }
+
+    fn export_request(cookie: Option<&str>) -> Request<Body> {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/export")
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(cookie) = cookie {
+            req = req.header(header::COOKIE, cookie);
+        }
+        req.body(Body::from(r#"{"include_secrets":false}"#)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn export_requires_an_unlocked_session() {
+        let dir = temp_data_dir();
+        let state = new_state(test_config(&dir)).unwrap();
+        let response = router(state).call(export_request(None)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn export_downloads_a_zip_and_writes_nothing_to_the_data_dir() {
+        let keys = nostr::Keys::generate();
+        let secret_name = "VERY-PRIVATE-BILL-NAME";
+        let ev = app_event(
+            &keys,
+            "fiatlife/bill/a",
+            &encrypt_to_self(&keys, &format!(r#"{{"name":"{secret_name}"}}"#)).unwrap(),
+            100,
+        );
+        let (relay_url, _) = FakeRelay { events: vec![Stored::from_event(&ev)], ..Default::default() }
+            .spawn()
+            .await;
+
+        let dir = temp_data_dir();
+        let state = new_state(test_config(&dir)).unwrap();
+        {
+            let mut p = state.persistent.lock().await;
+            p.set_relay_urls(vec![relay_url]);
+            p.save(&state.cfg.state_path()).unwrap();
+        }
+        let before = files_under(&dir);
+        let cookie = unlocked_cookie(&state, &keys).await;
+
+        let response = router(state).call(export_request(Some(&cookie))).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/zip");
+        let disposition = response.headers()[header::CONTENT_DISPOSITION].to_str().unwrap().to_string();
+        assert!(disposition.starts_with("attachment; filename=\"fiatlife-export-"), "{disposition}");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let entries = crate::zipstore::tests::read_zip(&body);
+        let records = &entries.iter().find(|(n, _)| n == "records.json").unwrap().1;
+        assert!(String::from_utf8_lossy(records).contains(secret_name), "coverage guard: the plaintext is in the download");
+
+        let after = files_under(&dir);
+        assert_eq!(before, after, "the export wrote nothing to the data dir");
+        for (path, bytes) in &after {
+            assert!(!String::from_utf8_lossy(bytes).contains(secret_name), "{} holds plaintext", path.display());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

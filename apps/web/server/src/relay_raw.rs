@@ -29,7 +29,7 @@ pub struct RelayConnectOptions {
     pub insecure_tls: bool,
 }
 
-type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub(crate) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 pub async fn send_event(
     keys: &Keys,
@@ -176,7 +176,7 @@ async fn handle_inbound_for_auth(
     Ok(true)
 }
 
-async fn connect(relay_url: &str, opts: RelayConnectOptions) -> anyhow::Result<WsStream> {
+pub(crate) async fn connect(relay_url: &str, opts: RelayConnectOptions) -> anyhow::Result<WsStream> {
     let url = Url::parse(relay_url).context("parse relay url")?;
     let request = url
         .as_str()
@@ -276,7 +276,7 @@ async fn publish_on_open_socket(
     Err(anyhow!("publish timeout"))
 }
 
-fn build_auth_event_json(keys: &Keys, relay_url: &str, challenge: &str) -> anyhow::Result<String> {
+pub(crate) fn build_auth_event_json(keys: &Keys, relay_url: &str, challenge: &str) -> anyhow::Result<String> {
     let auth = EventBuilder::new(Kind::Custom(KIND_AUTH), "")
         .tag(Tag::parse(["relay", relay_url]).map_err(|e| anyhow!("{e}"))?)
         .tag(Tag::parse(["challenge", challenge]).map_err(|e| anyhow!("{e}"))?)

@@ -11,6 +11,7 @@ import {
   nostrRelayPackageId,
 } from './relay'
 import { uiPort } from './utils'
+import { current } from './versions/current'
 
 function relayUrlsFromInterface(urls: string[] | null | undefined) {
   const internal =
@@ -50,6 +51,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
 
   const env: Record<string, string> = {
     FL_INTERNAL_RELAY_URL: internalRelayUrl,
+    // Recorded in exports' manifest.json so an export says which package made it.
+    FL_PACKAGE_VERSION: current.options.version,
   }
   if (suggestedRelayUrl) {
     env.FL_SUGGESTED_RELAY_URL = suggestedRelayUrl

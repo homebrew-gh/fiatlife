@@ -261,4 +261,33 @@ export const api = {
     }
     return res.blob();
   },
+  /**
+   * "Export everything" zip (see docs/EXPORT_FORMAT.md). Holds plaintext
+   * financial data: hand it straight to the user as a download.
+   */
+  exportEverything: async (includeSecrets: boolean) => {
+    const res = await fetch("/api/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ include_secrets: includeSecrets }),
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      let msg = `${res.status} ${res.statusText}`;
+      try {
+        const parsed = JSON.parse(text) as { error?: string };
+        if (parsed.error) msg = parsed.error;
+      } catch {
+        if (text) msg = text;
+      }
+      if (res.status === 401 && unauthorizedHandler) unauthorizedHandler();
+      throw new ApiError(res.status, msg);
+    }
+    const disposition = res.headers.get("Content-Disposition") ?? "";
+    const fileName =
+      /filename="([^"]+)"/.exec(disposition)?.[1] ?? "fiatlife-export.zip";
+    return { fileName, buffer: await res.arrayBuffer() };
+  },
 };

@@ -150,6 +150,31 @@ pub async fn upload_blob(
         .map_err(|e| AppError::BadRequest(format!("blossom response: {e}")))
 }
 
+/// Fetch one blob's bytes for the data export. Errors are short reasons for
+/// the export manifest; the caller checks the hash.
+pub async fn fetch_blob_bytes(blossom_url: &str, keys: &Keys, sha256: &str) -> Result<Vec<u8>, String> {
+    let auth = create_blossom_auth(keys, "get", Some(sha256)).map_err(|e| e.to_string())?;
+    let client = Client::builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let response = client
+        .get(format!("{blossom_url}/{sha256}"))
+        .header("Authorization", format!("Nostr {auth}"))
+        .send()
+        .await
+        .map_err(|e| format!("request to {blossom_url} failed: {e}"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("{blossom_url} answered HTTP {status}"));
+    }
+    response
+        .bytes()
+        .await
+        .map(|b| b.to_vec())
+        .map_err(|e| format!("reading body from {blossom_url} failed: {e}"))
+}
+
 pub async fn download_blob(
     blossom_url: &str,
     keys: &Keys,
