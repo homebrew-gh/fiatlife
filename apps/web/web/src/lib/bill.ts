@@ -121,7 +121,26 @@ export type Bill = {
   billerName?: string;
   payFromBankAccountId?: string | null;
   payFromCreditAccountId?: string | null;
+  /** Whose bill it is, when not both people's (own server only, SCHEMA §1.6). */
+  personUserId?: string | null;
+  /** Whether someone outside the household pays it, and how much (own server only). */
+  coverage?: "none" | "full" | "partial";
+  coveredAmount?: number | null;
+  coveredBy?: string;
 };
+
+/** What the household itself pays of `full`: all of it, less the part someone else covers. */
+export function carriedAmount(bill: Bill, full: number): number {
+  if (bill.coverage === "full") return 0;
+  if (bill.coverage === "partial") return Math.max(0, full - (bill.coveredAmount ?? 0));
+  return full;
+}
+
+/** The bill as totals count it. Lists show the bill itself, in full. */
+export function carriedBill(bill: Bill): Bill {
+  if (bill.coverage !== "full" && bill.coverage !== "partial") return bill;
+  return { ...bill, amount: carriedAmount(bill, effectiveAmountDue(bill)), creditCardDetails: null };
+}
 
 export type BillWithSource = {
   bill: Bill;
@@ -301,6 +320,13 @@ export function parseBillRecord(
       createdAt: Number(parsed.createdAt ?? 0),
       updatedAt: Number(parsed.updatedAt ?? 0),
     };
+    // Only the new server has these; a relay record stays as it was.
+    if (parsed.coverage != null) {
+      bill.personUserId = parsed.personUserId != null ? String(parsed.personUserId) : null;
+      bill.coverage = parsed.coverage as Bill["coverage"];
+      bill.coveredAmount = parsed.coveredAmount != null ? Number(parsed.coveredAmount) : null;
+      bill.coveredBy = parsed.coveredBy != null ? String(parsed.coveredBy) : "";
+    }
 
     if (!bill.name.trim()) return null;
     return {

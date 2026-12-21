@@ -1,6 +1,8 @@
+import { OWN_SERVER } from "../../lib/api";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
+import { BillHouseholdBadges } from "../../components/bills/BillHousehold";
 import { BillSheet, type BillSheetInput } from "../../components/BillSheet";
 import { PastDueAutopayDialog } from "../../components/bills/PastDueAutopayDialog";
 import { PayBillDialog } from "../../components/bills/PayBillDialog";
@@ -11,6 +13,7 @@ import {
 import {
   ALL_GENERAL_CATEGORIES,
   GENERAL_CATEGORY_LABELS,
+  carriedBill,
   dueAmountInMonth,
   dueAmountInYear,
   effectiveAmountDue,
@@ -45,18 +48,20 @@ import { formatUsd } from "../../lib/format";
 import { useRecordBillPayment } from "../../lib/useBillPayment";
 import { useSaveBill } from "../../lib/useSaveBill";
 import { useNow } from "../../lib/useNow";
+import { billId, useShown } from "../../lib/view";
 import { ErrorBanner, HeroCard, PageHeader } from "../../components/ui";
 
 export function BillsTab() {
   const navigate = useNavigate();
   const {
-    bills: activeBills,
+    bills: allActive,
     loading,
     error,
     saving,
     reload,
     deleteBill,
   } = useBillsData();
+  const activeBills = useShown("bill", allActive, billId);
   const recordBillPayment = useRecordBillPayment();
   const saveBillWithBiller = useSaveBill();
   const { billers } = useBillersData();
@@ -124,7 +129,7 @@ export function BillsTab() {
   }, [pastDueAutopay.length, autopayDismissed]);
 
   const allCostBills = useMemo(
-    () => costBasis.map((i) => i.bill),
+    () => costBasis.map((i) => carriedBill(i.bill)),
     [costBasis],
   );
 
@@ -149,7 +154,7 @@ export function BillsTab() {
   const paymentBreakdown = useMemo(
     () =>
       computePaymentBreakdown(
-        costBasis,
+        costBasis.map((i) => ({ ...i, bill: carriedBill(i.bill) })),
         bankAccounts,
         creditAccounts,
         monthAnchor,
@@ -179,7 +184,7 @@ export function BillsTab() {
     const linked = item.bill.linkedCreditAccountId;
     const message = linked
       ? `Delete "${item.bill.name}"? This bill is linked to a debt account.`
-      : `Delete "${item.bill.name}"? This syncs to your relay.`;
+      : `Delete "${item.bill.name}"?${OWN_SERVER ? "" : " This syncs to your relay."}`;
     if (!window.confirm(message)) return;
     setDeletingId(item.bill.id);
     try {
@@ -197,7 +202,7 @@ export function BillsTab() {
     <div className="space-y-5">
       <PageHeader
         title="Bills"
-        description="Synced from your Nostr relay — changes publish to Android too."
+        description={OWN_SERVER ? "What is due, and what it adds up to." : "Synced from your Nostr relay — changes publish to Android too."}
         refreshing={refreshing}
         onRefresh={() => void onRefresh()}
         actions={
@@ -376,8 +381,8 @@ export function BillsTab() {
                 (sum, item) =>
                   sum +
                   (annualView
-                    ? dueAmountInYear(item.bill, monthAnchor)
-                    : dueAmountInMonth(item.bill, monthAnchor)),
+                    ? dueAmountInYear(carriedBill(item.bill), monthAnchor)
+                    : dueAmountInMonth(carriedBill(item.bill), monthAnchor)),
                 0,
               );
               return (
@@ -455,7 +460,7 @@ export function BillsTab() {
             $
           </p>
           <p className="text-muted text-sm">
-            No bills on your relay yet. Add one here, or start credit cards and
+            No bills{OWN_SERVER ? "" : " on your relay"} yet. Add one here, or start credit cards and
             loans on the Debt tab — FiatLife creates a due-date reminder for
             each.
           </p>
@@ -626,6 +631,7 @@ function BillCard({
                 Debt-linked
               </span>
             ) : null}
+            <BillHouseholdBadges bill={bill} />
           </div>
           <p className="text-xs text-muted mt-0.5 truncate">
             {GENERAL_CATEGORY_LABELS[cat]} · {frequencyLabel(bill.frequency)} ·{" "}

@@ -1,3 +1,4 @@
+import { OWN_SERVER } from "../../lib/api";
 import { useMemo, useState } from "react";
 import { GoalSheet } from "../../components/goals/GoalSheet";
 import { UpdateProgressSheet } from "../../components/goals/UpdateProgressSheet";
@@ -165,7 +166,7 @@ export function GoalsTab() {
   };
 
   const onDeleteGoal = async (goal: FinancialGoal) => {
-    if (!window.confirm(`Delete "${goal.name}"? This syncs to your relay.`)) {
+    if (!window.confirm(`Delete "${goal.name}"?${OWN_SERVER ? "" : " This syncs to your relay."}`)) {
       return;
     }
     setDeletingId(goal.id);
@@ -181,7 +182,7 @@ export function GoalsTab() {
       <PageHeader
         title="Goals"
         back={{ to: "/app", label: "Home" }}
-        description="Savings targets synced with Android via your Nostr relay."
+        description={OWN_SERVER ? "Savings targets." : "Savings targets synced with Android via your Nostr relay."}
         refreshing={refreshing}
         onRefresh={() => void onRefresh()}
         refreshDisabled={loading}

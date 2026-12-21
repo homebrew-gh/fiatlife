@@ -1,3 +1,4 @@
+import { OWN_SERVER } from "../lib/api";
 import type { ReactNode } from "react";
 import { Logo } from "./Logo";
 
@@ -24,7 +25,9 @@ export function AuthCard({
           <div className="mt-5">{children}</div>
         </div>
         <p className="text-muted text-xs text-center mt-6">
-          Personal finance synced over your own Nostr relay — same data as the Android app.
+          {OWN_SERVER
+            ? "Your household's money, on your own server."
+            : "Personal finance synced over your own Nostr relay — same data as the Android app."}
         </p>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { OWN_SERVER } from "../lib/api";
 import { useEffect, useMemo, useState } from "react";
 import { CollapsibleSection } from "./ui";
 import {
@@ -19,6 +20,7 @@ import {
 } from "../lib/billSubcategory";
 import { isCashAccount, type BankAccount } from "../lib/bankAccount";
 import type { Biller } from "../lib/biller";
+import { BillHousehold, householdOf, type HouseholdBill } from "./bills/BillHousehold";
 import type { CreditAccount } from "../lib/creditAccount";
 
 const FREQUENCIES: BillFrequency[] = [
@@ -52,6 +54,8 @@ export type BillSheetInput = {
   payFromCreditAccountId: string | null;
   showInCypherLog: boolean;
   creditCardDetails: Bill["creditCardDetails"];
+  /** Whose it is and who else pays it. Only on the new server. */
+  household?: HouseholdBill;
 };
 
 function creditMinimumDue(cc: NonNullable<Bill["creditCardDetails"]>): number {
@@ -119,6 +123,7 @@ export function BillSheet({
   const [accountName, setAccountName] = useState("");
   const [payFromBankId, setPayFromBankId] = useState("");
   const [payFromCreditId, setPayFromCreditId] = useState("");
+  const [householdBill, setHouseholdBill] = useState<HouseholdBill>(householdOf(undefined));
   const [showInCypherLog, setShowInCypherLog] = useState(false);
   const [ccBalance, setCcBalance] = useState("");
   const [ccApr, setCcApr] = useState("");
@@ -142,7 +147,7 @@ export function BillSheet({
     [generalCategory],
   );
 
-  const showCypherLogToggle = !editing && generalCategory === "SUBSCRIPTION";
+  const showCypherLogToggle = !OWN_SERVER && !editing && generalCategory === "SUBSCRIPTION";
 
   const billerSuggestions = useMemo(() => {
     const q = billerName.trim().toLowerCase();
@@ -185,6 +190,7 @@ export function BillSheet({
     setPayFromBankId(bill?.payFromBankAccountId ?? "");
     setPayFromCreditId(bill?.payFromCreditAccountId ?? "");
     setShowInCypherLog(false);
+    setHouseholdBill(householdOf(bill));
     const cc = bill?.creditCardDetails;
     setCcBalance(cc?.currentBalance != null ? String(cc.currentBalance) : "");
     setCcApr(cc?.apr != null ? String((cc.apr * 100).toFixed(2)) : "");
@@ -236,6 +242,11 @@ export function BillSheet({
         setError("Enter a valid amount.");
         return;
       }
+    }
+
+    if (OWN_SERVER && householdBill.coverage === "partial" && !((householdBill.coveredAmount ?? 0) > 0 && householdBill.coveredAmount! <= resolvedAmount)) {
+      setError("Enter how much of it someone else pays, up to the bill's amount.");
+      return;
     }
 
     const day = Number.parseInt(dueDay, 10);
@@ -291,6 +302,7 @@ export function BillSheet({
         payFromCreditAccountId: payFromCreditId || null,
         showInCypherLog: showCypherLogToggle && showInCypherLog,
         creditCardDetails,
+        ...(OWN_SERVER ? { household: householdBill } : {}),
       });
       onClose();
     } catch {
@@ -496,6 +508,7 @@ export function BillSheet({
               </label>
             ) : null}
           </div>
+          {OWN_SERVER ? <BillHousehold value={householdBill} onChange={setHouseholdBill} /> : null}
           {isRecurring ? (
             <>
               <div className="grid grid-cols-2 gap-3">

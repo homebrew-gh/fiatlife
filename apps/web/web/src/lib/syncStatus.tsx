@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, type OutboxFailedItem } from "./api";
+import { api, OWN_SERVER, type OutboxFailedItem } from "./api";
 
 export type ToastKind = "error" | "success" | "info";
 
@@ -77,7 +77,7 @@ export function SyncStatusProvider({ children }: { children: ReactNode }) {
       if (awaitingDeliveryRef.current && status.pending === 0) {
         awaitingDeliveryRef.current = false;
         if (status.failed === 0) {
-          notify("Saved to relay", "success");
+          notify(OWN_SERVER ? "Saved" : "Saved to relay", "success");
         } else {
           notify("Could not sync to relay — tap Retry below", "error");
         }
@@ -128,6 +128,7 @@ export function SyncStatusProvider({ children }: { children: ReactNode }) {
   }, [notify]);
 
   useEffect(() => {
+    if (OWN_SERVER) return; // nothing waits in a queue
     void poll();
     const handle = window.setInterval(() => void poll(), POLL_INTERVAL_MS);
     return () => window.clearInterval(handle);

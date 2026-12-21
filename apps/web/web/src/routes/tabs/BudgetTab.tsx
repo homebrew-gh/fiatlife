@@ -4,6 +4,7 @@ import clsx from "clsx";
 import {
   ALL_GENERAL_CATEGORIES,
   generalCategoryForBill,
+  carriedBill,
   monthlyEquivalent,
   type BillGeneralCategory,
 } from "../../lib/bill";
@@ -171,7 +172,7 @@ export function BudgetTab() {
       const bill = item.bill;
       if (bill.isCancelled) continue;
       const cat = generalCategoryForBill(bill);
-      totals[cat] = (totals[cat] ?? 0) + monthlyEquivalent(bill);
+      totals[cat] = (totals[cat] ?? 0) + monthlyEquivalent(carriedBill(bill));
     }
     return totals;
   }, [bills]);

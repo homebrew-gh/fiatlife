@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { Logo } from "../components/Logo";
@@ -41,7 +41,6 @@ function tabIsActive(tab: (typeof TABS)[number], path: string): boolean {
 export function AppShell() {
   const { status, loading, lock } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
   const [locking, setLocking] = useState(false);
 
   if (loading) return null;
@@ -60,6 +59,25 @@ export function AppShell() {
     }
   };
 
+  return (
+    <AppFrame
+      action={
+        <button
+          type="button"
+          className="btn-ghost text-sm py-1.5"
+          onClick={() => void onLock()}
+          disabled={locking}
+        >
+          {locking ? "Locking…" : "Lock"}
+        </button>
+      }
+    />
+  );
+}
+
+/** The records' providers around the header, the open screen and the tabs. */
+export function AppFrame({ action, banner }: { action: ReactNode; banner?: ReactNode }) {
+  const location = useLocation();
   return (
     <SyncStatusProvider>
     <BillsDataProvider>
@@ -93,20 +111,14 @@ export function AppShell() {
             </NavLink>
             {/* Spacer + divider keeps Lock away from Settings to avoid mis-taps. */}
             <span className="h-5 w-px bg-outline/60 mx-1" aria-hidden="true" />
-            <button
-              type="button"
-              className="btn-ghost text-sm py-1.5"
-              onClick={() => void onLock()}
-              disabled={locking}
-            >
-              {locking ? "Locking…" : "Lock"}
-            </button>
+            {action}
           </div>
         </div>
       </header>
 
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-5xl px-4 py-6">
+          {banner}
           <Outlet />
         </div>
       </main>

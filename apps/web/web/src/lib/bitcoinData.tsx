@@ -60,7 +60,7 @@ export function BitcoinDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([BITCOIN_WALLET_D_TAG_PREFIX]);
       const parsed: BitcoinWallet[] = [];
       for (const record of records) {
         const dTag = record.d_tag?.trim() ?? "";

@@ -53,7 +53,7 @@ export function BudgetDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([BUDGET_D_TAG]);
       const record = records.find((r) => r.d_tag === BUDGET_D_TAG);
       const parsed = record?.plaintext ? parseBudgetRecord(record.plaintext) : null;
       if (parsed) {

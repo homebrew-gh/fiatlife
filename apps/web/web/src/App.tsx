@@ -1,4 +1,6 @@
+import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
+import { OWN_SERVER } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { hasRelayConfigured } from "./lib/relayUrl";
 import { SetupRoute } from "./routes/SetupRoute";
@@ -20,7 +22,16 @@ import { GoalsTab } from "./routes/tabs/GoalsTab";
 import { BudgetTab } from "./routes/tabs/BudgetTab";
 import { SettingsTab } from "./routes/tabs/SettingsTab";
 
+const ServerApp = lazy(() => import("./server/ServerApp"));
+
 export function App() {
+  if (OWN_SERVER) {
+    return (
+      <Suspense fallback={null}>
+        <ServerApp />
+      </Suspense>
+    );
+  }
   return (
     <AuthProvider>
       <Gate />
@@ -45,29 +56,36 @@ function Gate() {
       <Route path="/setup" element={<SetupRoute />} />
       <Route path="/unlock" element={<UnlockRoute />} />
       <Route path="/relay-setup" element={<RelaySetupRoute />} />
-      <Route path="/app" element={<AppShell />}>
-        <Route index element={<DashboardTab />} />
-        <Route path="bills" element={<BillsTab />} />
-        <Route path="bills/companies" element={<CompanyHistoryRoute />} />
-        <Route
-          path="bills/companies/:companyKey"
-          element={<CompanyHistoryDetailRoute />}
-        />
-        <Route path="bills/:billId" element={<BillDetailRoute />} />
-        <Route path="paycheck" element={<PaycheckTab />} />
-        <Route path="accounts" element={<AccountsRoute />} />
-        <Route path="debt" element={<Navigate to="/app/accounts" replace />} />
-        <Route path="debt/planner" element={<DebtPlannerRoute />} />
-        <Route path="debt/mortgage-calculator" element={<MortgageCalculatorRoute />} />
-        <Route path="debt/:accountId" element={<DebtDetailRoute />} />
-        <Route path="net-worth" element={<NetWorthRoute />} />
-        <Route path="goals" element={<GoalsTab />} />
-        <Route path="spending" element={<BudgetTab />} />
-        <Route path="budget" element={<Navigate to="/app/spending" replace />} />
-        <Route path="settings" element={<SettingsTab />} />
-      </Route>
+      {appRoutes(<AppShell />, <SettingsTab />)}
       <Route path="*" element={<RootRedirect status={status} />} />
     </Routes>
+  );
+}
+
+/** The screens, the same over either backend. */
+export function appRoutes(shell: ReactNode, settings: ReactNode) {
+  return (
+    <Route path="/app" element={shell}>
+      <Route index element={<DashboardTab />} />
+      <Route path="bills" element={<BillsTab />} />
+      <Route path="bills/companies" element={<CompanyHistoryRoute />} />
+      <Route
+        path="bills/companies/:companyKey"
+        element={<CompanyHistoryDetailRoute />}
+      />
+      <Route path="bills/:billId" element={<BillDetailRoute />} />
+      <Route path="paycheck" element={<PaycheckTab />} />
+      <Route path="accounts" element={<AccountsRoute />} />
+      <Route path="debt" element={<Navigate to="/app/accounts" replace />} />
+      <Route path="debt/planner" element={<DebtPlannerRoute />} />
+      <Route path="debt/mortgage-calculator" element={<MortgageCalculatorRoute />} />
+      <Route path="debt/:accountId" element={<DebtDetailRoute />} />
+      <Route path="net-worth" element={<NetWorthRoute />} />
+      <Route path="goals" element={<GoalsTab />} />
+      <Route path="spending" element={<BudgetTab />} />
+      <Route path="budget" element={<Navigate to="/app/spending" replace />} />
+      <Route path="settings" element={settings} />
+    </Route>
   );
 }
 

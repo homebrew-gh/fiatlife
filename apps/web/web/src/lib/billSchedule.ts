@@ -76,6 +76,14 @@ function recurrenceConfig(bill: Bill): [BillRecurrenceUnit, number] {
   return map[freq] ?? ["MONTH", 1];
 }
 
+/** Moves `d` by whole months, to `day` or the month's last day when it is shorter. */
+function moveMonths(d: Date, months: number, day = d.getDate()): void {
+  d.setDate(1);
+  d.setMonth(d.getMonth() + months);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, last));
+}
+
 function addRecurrence(
   baseMillis: number,
   unit: BillRecurrenceUnit,
@@ -90,10 +98,10 @@ function addRecurrence(
       d.setDate(d.getDate() + interval * 7);
       break;
     case "MONTH":
-      d.setMonth(d.getMonth() + interval);
+      moveMonths(d, interval);
       break;
     case "YEAR":
-      d.setFullYear(d.getFullYear() + interval);
+      moveMonths(d, interval * 12);
       break;
   }
   return d.getTime();
@@ -123,9 +131,7 @@ function dueDateForMonth(bill: Bill, anchorMillis: number): number {
 
 function shiftCreditLoanCycle(bill: Bill, baseDue: number, months: number): number {
   const d = new Date(baseDue);
-  d.setMonth(d.getMonth() + months);
-  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  d.setDate(Math.min(Math.max(bill.dueDay ?? 1, 1), maxDay));
+  moveMonths(d, months, Math.max(bill.dueDay ?? 1, 1));
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 }
@@ -174,9 +180,7 @@ function nextDueFromFrequency(bill: Bill, now: number): number | null {
     d.setDate(Math.min(day, maxDay));
     d.setHours(0, 0, 0, 0);
     if (d.getTime() <= now) {
-      d.setMonth(d.getMonth() + 1);
-      const max = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-      d.setDate(Math.min(day, max));
+      moveMonths(d, 1, day);
     }
     return d.getTime();
   }
@@ -189,33 +193,26 @@ function nextDueFromFrequency(bill: Bill, now: number): number | null {
     return d.getTime();
   }
 
-  const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-  d.setDate(Math.min(day, maxDay));
-  d.setHours(0, 0, 0, 0);
-  while (d.getTime() <= now) {
-    switch (freq) {
-      case "WEEKLY":
-        d.setDate(d.getDate() + 7);
-        break;
-      case "BIWEEKLY":
-        d.setDate(d.getDate() + 14);
-        break;
-      case "BIMONTHLY":
-        d.setMonth(d.getMonth() + 2);
-        break;
-      case "QUARTERLY":
-        d.setMonth(d.getMonth() + 3);
-        break;
-      case "SEMIANNUALLY":
-        d.setMonth(d.getMonth() + 6);
-        break;
-      default:
-        d.setMonth(d.getMonth() + 1);
-    }
-    const max = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    d.setDate(Math.min(day, max));
+  // Every week, two weeks, or 2, 3 or 6 months: the due day alone doesn't say which one.
+  const [unit, interval] = recurrenceConfig({ ...bill, recurrenceUnit: null, recurrenceIntervalCount: 1 });
+  let next = firstDueSinceAdded(bill, now);
+  while (next <= now) {
+    next = applyDueDayForMonthBased(addRecurrence(next, unit, interval), day, unit);
   }
-  return d.getTime();
+  return next;
+}
+
+/** Whether a bill's dates count from the day it was added (SCHEMA §6.1, Sam's ruling). */
+function countsFromAdded(bill: Bill): boolean {
+  const freq = bill.frequency ?? "MONTHLY";
+  return bill.initialPurchaseDateMillis == null && freq !== "MONTHLY" && freq !== "ANNUALLY";
+}
+
+/** The first due day on or after the day the bill was added. */
+function firstDueSinceAdded(bill: Bill, now: number): number {
+  const added = startOfDayMillis(bill.createdAt && bill.createdAt > 0 ? bill.createdAt : now);
+  const due = dueDateForMonth(bill, added);
+  return due >= added ? due : shiftCreditLoanCycle(bill, due, 1);
 }
 
 function creditLoanUpcomingDue(bill: Bill, now: number): number | null {
@@ -315,7 +312,9 @@ export function nextDueDateMillis(bill: Bill, now = Date.now()): number | null {
   const day = Math.min(Math.max(bill.dueDay ?? 1, 1), 31);
   const previous = addRecurrence(next, unit, -interval);
   const previousDue = applyDueDayForMonthBased(previous, day, unit);
-  const currentCycleDue = previousDue <= now ? previousDue : next;
+  // A bill that counts from the day it was added was never due before its first date.
+  const existed = !countsFromAdded(bill) || previousDue >= firstDueSinceAdded(bill, now);
+  const currentCycleDue = previousDue <= now && existed ? previousDue : next;
 
   const paidAndPastReset =
     bill.lastPaidDate != null && now >= bill.lastPaidDate + SEVEN_DAYS_MS;
@@ -357,10 +356,11 @@ export function lastDueDateMillis(bill: Bill, now = Date.now()): number | null {
   const next = nextDueDateMillis(bill, now);
   if (next == null) return null;
   const d = new Date(next);
+  const day = Math.max(bill.dueDay ?? 1, 1);
   const freq = bill.frequency ?? "MONTHLY";
   switch (freq) {
     case "MONTHLY":
-      d.setMonth(d.getMonth() - 1);
+      moveMonths(d, -1, day);
       break;
     case "WEEKLY":
       d.setDate(d.getDate() - 7);
@@ -369,16 +369,16 @@ export function lastDueDateMillis(bill: Bill, now = Date.now()): number | null {
       d.setDate(d.getDate() - 14);
       break;
     case "BIMONTHLY":
-      d.setMonth(d.getMonth() - 2);
+      moveMonths(d, -2, day);
       break;
     case "QUARTERLY":
-      d.setMonth(d.getMonth() - 3);
+      moveMonths(d, -3, day);
       break;
     case "SEMIANNUALLY":
-      d.setMonth(d.getMonth() - 6);
+      moveMonths(d, -6, day);
       break;
     case "ANNUALLY":
-      d.setFullYear(d.getFullYear() - 1);
+      moveMonths(d, -12, day);
       break;
   }
   const lastDue = d.getTime();
@@ -462,10 +462,15 @@ export function dueOccurrencesInMonth(
     occurrence = applyDueDayForMonthBased(occurrence, day, unit);
   }
 
+  // Nothing was due before the first date of a bill that counts from the day it was added.
+  const first =
+    bill.renewalDateMillis == null && !isCreditOrLoan(bill) && countsFromAdded(bill)
+      ? firstDueSinceAdded(bill, Date.now())
+      : -Infinity;
   let count = 0;
   let cursor = occurrence;
   while (cursor >= monthStart && cursor <= monthEnd) {
-    count++;
+    if (cursor >= first) count++;
     cursor = addRecurrence(cursor, unit, interval);
     cursor = applyDueDayForMonthBased(cursor, day, unit);
   }

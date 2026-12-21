@@ -113,7 +113,7 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([CREDIT_D_TAG_PREFIX]);
       const parsed: CreditAccount[] = [];
       for (const record of records) {
         const dTag = record.d_tag?.trim() ?? "";

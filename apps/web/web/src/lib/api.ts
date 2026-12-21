@@ -1,3 +1,6 @@
+import { ApiError } from "./apiError";
+import { serverApi } from "./server/api";
+
 export type AuthStatus = {
   has_state: boolean;
   unlocked: boolean;
@@ -88,13 +91,7 @@ export type RelaySettingsInput = {
   relay_urls?: string[];
 };
 
-export class ApiError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
+export { ApiError };
 
 let unauthorizedHandler: (() => void) | null = null;
 
@@ -140,7 +137,7 @@ async function request<T>(
   return parsed as T;
 }
 
-export const api = {
+const relayApi = {
   health: () => request<{ ok: boolean }>("/api/health"),
   authStatus: () => request<AuthStatus>("/api/auth/status"),
   authSetup: (body: SetupBody) =>
@@ -158,7 +155,8 @@ export const api = {
       method: "PUT",
       json: body,
     }),
-  listAppData: () => request<AppDataRecord[]>("/api/nostr/app-data"),
+  /** `prefixes`: the addresses the caller wants. The relay build answers with everything. */
+  listAppData: (_prefixes: string[]) => request<AppDataRecord[]>("/api/nostr/app-data"),
   relayConnection: () =>
     request<{ connected: boolean; message?: string | null }>(
       "/api/nostr/connection",
@@ -291,3 +289,23 @@ export const api = {
     return { fileName, buffer: await res.arrayBuffer() };
   },
 };
+
+export type Api = typeof relayApi;
+
+/**
+ * Which backend this build talks to: FiatLife's own server (`npm run build:server`), or the relay
+ * backend in `apps/web/server` (the default, until the switch-over).
+ */
+export const OWN_SERVER = import.meta.env.VITE_BACKEND === "server";
+
+/** The relay build's other calls, switched off: a leftover use fails out loud. */
+const switchedOff = Object.fromEntries(
+  Object.keys(relayApi).map((name) => [
+    name,
+    async () => {
+      throw new ApiError(0, `${name} isn't part of this version.`);
+    },
+  ]),
+) as unknown as Api;
+
+export const api: Api = OWN_SERVER ? { ...switchedOff, ...serverApi } : relayApi;

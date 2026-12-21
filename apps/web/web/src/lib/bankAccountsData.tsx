@@ -60,7 +60,7 @@ export function BankAccountsDataProvider({ children }: { children: ReactNode }) 
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([BANK_ACCOUNT_D_TAG_PREFIX]);
       const parsed: BankAccount[] = [];
       for (const record of records) {
         const dTag = record.d_tag?.trim() ?? "";

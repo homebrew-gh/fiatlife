@@ -1,4 +1,6 @@
 import {
+  carriedAmount,
+  carriedBill,
   effectiveAmountDue,
   generalCategoryForBill,
   isPaidForCurrentCycle,
@@ -98,8 +100,8 @@ function billMonthlyAmount(
   creditAccounts: CreditAccount[],
 ): number {
   const account = linkedAccount(bill, creditAccounts);
-  if (account) return effectiveMonthlyPayment(account);
-  return monthlyEquivalent(bill);
+  if (account) return carriedAmount(bill, effectiveMonthlyPayment(account));
+  return monthlyEquivalent(carriedBill(bill));
 }
 
 function isVisibleOnDashboard(bill: Bill): boolean {
@@ -135,6 +137,8 @@ export function computeDashboardState(input: {
   bills: BillWithSource[];
   goals: FinancialGoal[];
   creditAccounts?: CreditAccount[];
+  /** Other people's pay to add in, for a household's combined view. */
+  othersPay?: SalaryConfig[];
   monthAnchorMillis?: number;
   now?: number;
 }): DashboardState {
@@ -175,7 +179,10 @@ export function computeDashboardState(input: {
   const monthlyProjection = input.salary
     ? computeMonthlyTakeHome(input.salary, monthAnchor, now)
     : null;
-  const monthlyTakeHome = monthlyProjection?.totalTakeHome ?? 0;
+  const monthlyTakeHome = (input.othersPay ?? []).reduce(
+    (sum, pay) => sum + computeMonthlyTakeHome(pay, monthAnchor, now).totalTakeHome,
+    monthlyProjection?.totalTakeHome ?? 0,
+  );
   const monthlyDisposable = monthlyTakeHome - monthlyBills;
 
   const upcomingBills = visibleBills

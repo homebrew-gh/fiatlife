@@ -54,7 +54,7 @@ export function PhysicalCashDataProvider({ children }: { children: ReactNode }) 
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([PHYSICAL_CASH_D_TAG_PREFIX]);
       const parsed: PhysicalCash[] = [];
       for (const record of records) {
         const dTag = record.d_tag?.trim() ?? "";

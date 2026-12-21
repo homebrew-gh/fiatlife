@@ -1,0 +1,138 @@
+/** Signing in, joining and leaving, against a real server. */
+import { createHash } from "node:crypto";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, nip44, SimplePool } from "nostr-tools";
+import { useWebSocketImplementation } from "nostr-tools/pool";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
+import * as session from "../src/lib/server/session";
+import { withBunker, type Signer } from "../src/lib/server/signers";
+import { startRelay } from "./relay";
+import { PASSWORD, startServer, type TestServer } from "./server";
+
+useWebSocketImplementation(WebSocket);
+
+// The made-up key the golden export was signed with (server/tests/import.rs).
+const SAM = new Uint8Array(createHash("sha256").update("fiatlife golden export: a synthetic key").digest());
+const signer = (key: Uint8Array): Signer => ({ signEvent: async (e) => finalizeEvent(e, key) });
+
+let server: TestServer;
+beforeEach(async () => {
+  server = await startServer({ golden: false });
+  vi.stubGlobal("fetch", server.browser());
+  vi.stubGlobal("location", { origin: server.url });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  server.stop();
+});
+
+describe("signing in", () => {
+  it("nobody is signed in at first", async () => {
+    await expect(session.profile()).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("with a Nostr key the account has", async () => {
+    expect(await session.signInWithNostr(signer(SAM))).toEqual({ ticket: null });
+    expect(await session.profile()).toMatchObject({ username: "sam" });
+    expect(await session.households()).toEqual([expect.objectContaining({ slug: "home", role: "owner" })]);
+  });
+
+  it("not with someone else's", async () => {
+    await expect(session.signInWithNostr(signer(generateSecretKey()))).rejects.toThrow(/no account/i);
+    await expect(session.profile()).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("with a password, and not with a wrong one", async () => {
+    await expect(session.signInWithPassword("sam", "wrong wrong wrong")).rejects.toThrow(/not right/i);
+    await session.signInWithPassword(" Sam ", PASSWORD);
+    expect(await session.profile()).toMatchObject({ username: "sam" });
+  });
+
+  it("and out", async () => {
+    await session.signInWithPassword("sam", PASSWORD);
+    await session.signOut();
+    await expect(session.profile()).rejects.toMatchObject({ status: 401 });
+  });
+});
+
+describe("a remote signer", () => {
+  let relay: Awaited<ReturnType<typeof startRelay>>;
+  beforeEach(async () => void (relay = await startRelay()));
+  afterEach(() => relay.stop());
+
+  /** Answers as a bunker does. `secret` is what its link carries. */
+  function bunker(key: Uint8Array, secret: string) {
+    const pool = new SimplePool();
+    const me = getPublicKey(key);
+    const asked: string[] = [];
+    pool.subscribe([relay.url], { kinds: [24133], "#p": [me] }, {
+      onevent: (e) => {
+        const ck = nip44.getConversationKey(key, e.pubkey);
+        const { id, method, params } = JSON.parse(nip44.decrypt(e.content, ck)) as { id: string; method: string; params: string[] };
+        asked.push(method);
+        const answer =
+          method === "connect" ? (params[1] === secret ? { result: "ack" } : { error: "bad secret" })
+          : method === "get_public_key" ? { result: me }
+          : method === "sign_event" ? { result: JSON.stringify(finalizeEvent(JSON.parse(params[0]!), key)) }
+          : { error: "not supported" };
+        const content = nip44.encrypt(JSON.stringify({ id, ...answer }), ck);
+        void Promise.all(pool.publish([relay.url], finalizeEvent({ kind: 24133, created_at: Math.floor(Date.now() / 1000), tags: [["p", e.pubkey]], content }, key)));
+      },
+    });
+    return { link: `bunker://${me}?relay=${encodeURIComponent(relay.url)}&secret=${secret}`, asked, close: () => pool.destroy() };
+  }
+
+  it("signs in through its bunker link", async () => {
+    const b = bunker(SAM, "s3cret");
+    await withBunker(b.link, () => {}, (s) => session.signInWithNostr(s));
+    expect(await session.profile()).toMatchObject({ username: "sam" });
+    expect(b.asked).toContain("sign_event");
+    b.close();
+  });
+
+  it("a refused or unreadable link says so", async () => {
+    const b = bunker(SAM, "s3cret");
+    await expect(withBunker(b.link.replace("s3cret", "other"), () => {}, (s) => session.signInWithNostr(s))).rejects.toThrow(/bad secret/);
+    await expect(withBunker("https://example.com", () => {}, (s) => session.signInWithNostr(s))).rejects.toThrow(/bunker:\/\//);
+    b.close();
+  });
+});
+
+describe("a second person", () => {
+  const asSam = () => session.signInWithPassword("sam", PASSWORD);
+
+  it("joins by link with a password, no Nostr needed", async () => {
+    await asSam();
+    session.openHousehold("home");
+    const { link } = await session.invite({ email: "pat@example.com" });
+    const token = new URL(link!).hash.replace("#token=", "");
+    vi.stubGlobal("fetch", server.browser());
+    await session.acceptInvitation({ token, username: "Pat", displayName: "Pat", password: "another made-up one" });
+    expect(await session.profile()).toMatchObject({ username: "pat", display_name: "Pat" });
+    expect(await session.households()).toEqual([expect.objectContaining({ slug: "home", role: "contributor" })]);
+    expect((await session.members()).map((m) => m.username)).toEqual(["pat", "sam"]);
+  });
+
+  it("joins with their own Nostr key", async () => {
+    await asSam();
+    session.openHousehold("home");
+    const key = generateSecretKey();
+    expect((await session.invite({ npub: nip19.npubEncode(getPublicKey(key)) })).link).toBeNull();
+    expect(await session.invitations()).toHaveLength(1);
+    vi.stubGlobal("fetch", server.browser());
+    const { ticket } = await session.signInWithNostr(signer(key));
+    expect(ticket).toBeTruthy();
+    await session.acceptInvitation({ ticket: ticket!, username: "pat", displayName: "" });
+    expect(await session.profile()).toMatchObject({ username: "pat", display_name: "pat" });
+  });
+
+  it("an invitation can be taken back", async () => {
+    await asSam();
+    session.openHousehold("home");
+    const { id, link } = await session.invite({ email: "pat@example.com" });
+    await session.revokeInvitation(id);
+    expect(await session.invitations()).toEqual([]);
+    vi.stubGlobal("fetch", server.browser());
+    await expect(session.acceptInvitation({ token: link!.split("=")[1]!, username: "pat", displayName: "", password: "another made-up one" })).rejects.toThrow(/invitation/i);
+  });
+});

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { BillSheet, type BillSheetInput } from "../components/BillSheet";
+import { BillHouseholdBadges } from "../components/bills/BillHousehold";
 import { BillStatementAttachments } from "../components/bills/BillStatementAttachments";
 import { PayBillDialog } from "../components/bills/PayBillDialog";
 import {
@@ -164,6 +165,7 @@ export function BillDetailRoute() {
       ) : null}
 
       <div className="flex flex-wrap gap-2">
+        <BillHouseholdBadges bill={bill} />
         {pastDue && !paidCycle ? (
           <span className="badge-error text-xs px-2 py-0.5 rounded-pill font-medium">
             Past due
