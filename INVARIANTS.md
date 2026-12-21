@@ -164,7 +164,8 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   (`docs/vectors/bill_schedule.json`), which covers every frequency and recurrence unit, month ends
   (31st in a 30-day month, February), cancellation, paid and unpaid, and DST changes in the bill's
   zone. The same holds for net worth (`docs/vectors/net_worth.json`).
-- `fiatlife check` recomputes every `next_due_date` and reports any difference; after any sequence
+- `fiatlife check` recomputes every `next_due_date` and reports any difference (a date is right if it is
+  what the rule gives now, or gave at the household's last daily scan, since dates move at midnight); after any sequence
   of operations it finds none.
 - Tests: `TestInvDueDatesMatchTheRule`, `TestBillScheduleVectors` (Rust), `billSchedule.vectors.test.ts`
   (web), `BillScheduleVectorsTest` (Android), `TestInvCheckFindsNoDrift`.
@@ -242,4 +243,23 @@ A rule with no passing test keeps its milestone "In review".
 
 | Rule | Tests (file) | Status |
 |---|---|---|
-| — | — | No tests yet (spec only, 20 Dec 2026) |
+| B1 | `TestInvHiddenEqualsMissingSweep`, `TestInvSweepCoversEveryRouteAndType` (privacy), `TestInvFilesFollowTheirRecord`, `TestInvFileHashMustMatch` (files) | Passing (21 Dec 2026) |
+| B2 | `TestInvDerivedFollowsSource` (derived) | Passing (21 Dec 2026) |
+| B3 | `TestInvExternalIDNoCrossOwner` (records); the importer half is M2 | Passing (21 Dec 2026) |
+| B4 | `TestInvUnknownFieldsSurvive` (records); the importer half is M2 | Passing (21 Dec 2026) |
+| B5 | `TestInvFailedWriteLeavesNothing`, `TestInvFailureInjectionCoversEveryWritePath` (writes); the importer half is M2 | Passing (21 Dec 2026) |
+| B6 | `TestInvTokensCantBecomePeople` (auth) | Passing (21 Dec 2026) |
+| B7 | `TestInvRouteTableCoversEveryRoute` (auth), `TestOpenAPIMatchesRoutes` (openapi) | Passing (21 Dec 2026) |
+| B11 | `TestInvCookieWritesNeedOriginAndJSON` (auth); the import upload is M2 | Passing (21 Dec 2026) |
+| B13 | `TestInvJobsFencedCommit` (notices); the SimpleFIN and price jobs are M4 | Passing (21 Dec 2026) |
+| B16 | `TestInvMigrationsRerunnable` (migrations) | Passing (21 Dec 2026) |
+| B17 | `TestDrillRestore` (drills, `--features drills`) | Passing (21 Dec 2026) |
+| B19 | A floor inside each sweep above | Passing (21 Dec 2026) |
+| F9 | `TestInvServerNeverPublishesRecords` (outside) | Passing (21 Dec 2026) |
+| F10 | `TestInvDueDatesMatchTheRule` (bills), `TestBillScheduleVectors`, `TestNetWorthVectors` (vectors), `TestInvCheckFindsNoDrift`, `check_before_the_days_scan_is_quiet` (notices). **Open:** the web and Android suites don't read the vectors files yet | Passing in part (21 Dec 2026) |
+| F11 | `TestInvMoneySumsAreExact` (vectors); `TestImportMoneySpellings` is M2 | Passing (21 Dec 2026) |
+| F12 | `TestInvNotificationsCarryNoContent`, `TestInvDueNoticesSentOnce` (notices); `simplefin_failed` is M4 | Passing (21 Dec 2026) |
+| F14 | `TestInvOnePerPerson` (smoke) | Passing (21 Dec 2026) |
+| F15 | `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`, `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvMaskedReferenceRevealsNothing` (household), `TestInvBillsAlwaysShared`, `TestInvCoveredBillsLeaveTotals` (bills) | Passing (21 Dec 2026) |
+
+Tests are in `server/tests/<file>.rs`. Rules not listed have no FiatLife test yet.

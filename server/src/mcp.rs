@@ -1,0 +1,131 @@
+//! FiatLife's MCP tools (SCHEMA §5), each a thin call to its route with the agent's own token.
+
+use std::sync::Arc;
+
+use axum::http::Method;
+use serde_json::{json, Map, Value};
+
+use homebrew_server::mcp::{arg, enc, McpTool};
+
+/// Each type's route plural and the list filters SCHEMA §3.1 gives it (`owner` goes with all).
+pub const LIST_FILTERS: &[(&str, &str, &[&str])] = &[
+    ("company", "companies", &["include_archived"]),
+    ("bill", "bills", &["company_id", "subcategory", "credit_account_id", "is_cancelled", "origin"]),
+    ("bill_payment", "bill-payments", &["bill_id"]),
+    ("credit_account", "credit-accounts", &["account_type"]),
+    ("bank_account", "bank-accounts", &["account_type"]),
+    ("btc_wallet", "btc-wallets", &["retirement"]),
+    ("cash_holding", "cash-holdings", &[]),
+    ("goal", "goals", &["category"]),
+    ("monthly_budget", "monthly-budgets", &[]),
+    ("paycheck_settings", "paycheck-settings", &[]),
+    ("pay_change", "pay-changes", &["paycheck_settings_id"]),
+    ("paycheck", "paychecks", &["paycheck_settings_id", "year"]),
+];
+
+fn s(d: &str) -> Value {
+    json!({"type": "string", "description": d})
+}
+
+fn tool(name: &'static str, description: &'static str, props: Value, required: &[&str], route: homebrew_server::mcp::RouteMap) -> McpTool {
+    McpTool { name, description, input_schema: json!({"type": "object", "properties": props, "required": required}), route }
+}
+
+fn query_value(v: &Value) -> Option<String> {
+    match v {
+        Value::String(x) => Some(x.clone()),
+        Value::Bool(b) => Some(b.to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+fn opt_int(a: &Map<String, Value>, k: &str) -> Result<Option<i64>, String> {
+    match a.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_i64().map(Some).ok_or_else(|| format!("{k} must be a whole number")),
+    }
+}
+
+pub fn tools() -> Vec<McpTool> {
+    vec![
+        tool(
+            "list_records",
+            "List records of one type (company, bill, bill_payment, credit_account, bank_account, btc_wallet, cash_holding, goal, monthly_budget, paycheck_settings, pay_change, paycheck), with that type's filters and owner (me, a user id, or all).",
+            json!({
+                "household": s("household slug"),
+                "type": s("record type"),
+                "filters": {"type": "object", "description": "filters for the type, e.g. {\"owner\": \"me\"}"},
+                "limit": {"type": "integer"},
+                "cursor": s("next_cursor from the previous page"),
+            }),
+            &["household", "type"],
+            Arc::new(|a| {
+                let t = arg(a, "type")?;
+                let (_, plural, allowed) = LIST_FILTERS.iter().find(|(n, _, _)| *n == t).ok_or("unknown type")?;
+                let mut q = vec![];
+                if let Some(f) = a.get("filters") {
+                    let f = f.as_object().ok_or("filters must be an object")?;
+                    for (k, v) in f {
+                        if k != "owner" && !allowed.contains(&k.as_str()) {
+                            return Err(format!("unknown filter {k}"));
+                        }
+                        let v = query_value(v).ok_or_else(|| format!("filter {k} must be a string, number or boolean"))?;
+                        q.push(format!("{}={}", enc(k), enc(&v)));
+                    }
+                }
+                if let Some(l) = opt_int(a, "limit")? {
+                    q.push(format!("limit={l}"));
+                }
+                if let Some(c) = a.get("cursor").and_then(Value::as_str) {
+                    q.push(format!("cursor={}", enc(c)));
+                }
+                let mut p = format!("/api/v1/households/{}/{plural}", enc(arg(a, "household")?));
+                if !q.is_empty() {
+                    p.push('?');
+                    p.push_str(&q.join("&"));
+                }
+                Ok((Method::GET, p, None))
+            }),
+        ),
+        tool(
+            "bills_due",
+            "Bills and card minimums due within a number of days (default 30), overdue first, with totals for each person.",
+            json!({"household": s("household slug"), "within_days": {"type": "integer"}, "owner": s("me, a user id, or all")}),
+            &["household"],
+            Arc::new(|a| {
+                let mut q = owner(a);
+                if let Some(d) = opt_int(a, "within_days")? {
+                    q.push(format!("within_days={d}"));
+                }
+                Ok((Method::GET, with_query(format!("/api/v1/households/{}/bills/due", enc(arg(a, "household")?)), &q), None))
+            }),
+        ),
+        tool(
+            "net_worth",
+            "Cash, investments, bitcoin, home value and debt, combined and for each person.",
+            json!({"household": s("household slug"), "owner": s("me, a user id, or all")}),
+            &["household"],
+            Arc::new(|a| Ok((Method::GET, with_query(format!("/api/v1/households/{}/net-worth", enc(arg(a, "household")?)), &owner(a)), None))),
+        ),
+        tool(
+            "company_history",
+            "A company's bills and payments, newest first, with totals.",
+            json!({"household": s("household slug"), "company_id": s("company id")}),
+            &["household", "company_id"],
+            Arc::new(|a| Ok((Method::GET, format!("/api/v1/households/{}/companies/{}/history", enc(arg(a, "household")?), enc(arg(a, "company_id")?)), None))),
+        ),
+    ]
+}
+
+fn owner(a: &Map<String, Value>) -> Vec<String> {
+    a.get("owner").and_then(Value::as_str).map(|o| format!("owner={}", enc(o))).into_iter().collect()
+}
+
+fn with_query(path: String, q: &[String]) -> String {
+    if q.is_empty() {
+        path
+    } else {
+        format!("{path}?{}", q.join("&"))
+    }
+}

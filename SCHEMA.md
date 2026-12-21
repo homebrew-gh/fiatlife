@@ -343,13 +343,14 @@ For a CypherLog subscription, payments come from its `fiatlife_payment` tags (`"
 ### 2.4 Credit cards and loans — `fiatlife:credit_account:<id>`, `/credit-accounts`
 
 Today's `fiatlife/credit/<id>` (`CreditAccount`), one table for every type, revolving and
-amortizing. Mortgage-only columns are NULL or default on other types, as today.
+amortizing. Mortgage-only columns are NULL or default on other types, as today. Today's `type` is
+`account_type` here and on bank accounts (§2.5): in every answer `type` is the record's ref type.
 
 ```sql
 CREATE TABLE credit_accounts (
   -- RECORD COLUMNS
   name                         TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
-  type                         TEXT NOT NULL DEFAULT 'OTHER' CHECK (type IN
+  account_type                 TEXT NOT NULL DEFAULT 'OTHER' CHECK (account_type IN   -- type
                                  ('CREDIT_CARD','MORTGAGE','CAR_LOAN','STUDENT_LOAN','PERSONAL_LOAN','HELOC','RETIREMENT_LOAN','OTHER')),
   institution                  TEXT,
   account_number_last4         TEXT CHECK (account_number_last4 IS NULL OR length(account_number_last4) <= 4),
@@ -409,7 +410,7 @@ Today's `fiatlife/settings/bank/<id>` (`BankAccount`). They become ordinary reco
 CREATE TABLE bank_accounts (
   -- RECORD COLUMNS
   name                   TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
-  type                   TEXT NOT NULL DEFAULT 'CHECKING' CHECK (type IN ('CHECKING','SAVINGS','RETIREMENT','INVESTMENT')),
+  account_type           TEXT NOT NULL DEFAULT 'CHECKING' CHECK (account_type IN ('CHECKING','SAVINGS','RETIREMENT','INVESTMENT')),
                                                       -- missing on old records: CHECKING, as bankAccountType() does
   balance                TEXT,                        -- money
   available_balance      TEXT,                        -- money
@@ -689,13 +690,13 @@ crate's restore:
 | Type | Plural | List filters (all optional) | Order |
 |---|---|---|---|
 | company | `companies` | `include_archived` | name |
-| bill | `bills` | `company_id`, `subcategory`, `credit_account_id`, `is_cancelled`, `origin` | `next_due_date`, then name |
+| bill | `bills` | `company_id`, `subcategory`, `credit_account_id`, `is_cancelled`, `origin` | `next_due_date` (none first) |
 | bill_payment | `bill-payments` | `bill_id` | `paid_date` descending |
-| credit_account | `credit-accounts` | `type` | name |
-| bank_account | `bank-accounts` | `type` | name |
+| credit_account | `credit-accounts` | `account_type` | name |
+| bank_account | `bank-accounts` | `account_type` | name |
 | btc_wallet | `btc-wallets` | `retirement` | name |
 | cash_holding | `cash-holdings` | — | name |
-| goal | `goals` | `category` | `target_date`, then name |
+| goal | `goals` | `category` | `target_date` (none first) |
 | monthly_budget | `monthly-budgets` | — | — (at most one per person) |
 | paycheck_settings | `paycheck-settings` | — | — (at most one per person) |
 | pay_change | `pay-changes` | `paycheck_settings_id` | `effective_date` |
@@ -714,7 +715,7 @@ crate's restore:
 | Route | Needs | Does |
 |---|---|---|
 | `POST /households/{slug}/bills/{id}/pay` | `write`, may edit the bill | `{paid_date, amount, expected_version}`: adds a `bill_payments` row and sets the bill's `is_paid`, `last_paid_date` and `next_due_date` in one write (today `useBillPayment` updates the bill's JSON on the client) |
-| `GET /households/{slug}/bills/due?within_days=30` | `read` | Live, uncancelled bills the caller can see with `next_due_date` ≤ today + `within_days` (0–366), overdue first: `{"due": [{ref, id, person, coverage, name, amount, carried_amount, next_due_date, days_until, auto_pay}], "by_person": {…}}`. Takes `owner=` (§1.6). Plus credit accounts' minimum payments due by their `due_day`, as `debt` entries |
+| `GET /households/{slug}/bills/due?within_days=30` | `read` | Live, uncancelled bills the caller can see with `next_due_date` ≤ today + `within_days` (0–366), overdue first: `{"due": [{ref, id, person, coverage, name, amount, carried_amount, next_due_date, days_until, auto_pay}], "debt": [{ref, id, person, name, amount, next_due_date, days_until}], "total": {count, amount, carried_amount}, "by_person": {"<user id>": {…as total}, "joint": {…}}}`. Takes `owner=` (§1.6). `debt` is credit accounts' minimum payments by their `due_day`, leaving out an account that a live bill already stands for (`credit_account_id`), so nothing counts twice; `total` and `by_person` count both lists |
 | `GET /households/{slug}/net-worth` | `read` | From records the caller can see only: `{cash, physical_cash, invested, bitcoin_sats, bitcoin_usd, btc_price: {usd, as_of_utc, source} \| null, home_value, mortgage_debt, other_debt, assets, debt, total, by_person: {"<user id>": {…same fields}, "joint": {…}}}`; takes `owner=` (§1.6), money as strings, the same sums as `netWorth.ts` and Android's net-worth code today (shared vectors, F5) |
 | `GET /households/{slug}/companies/{id}/history` | `read` | The company's bills and payments the caller can see, newest first, with totals: what `companyHistory.ts` computes today |
 | `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, accounts: [simplefin_accounts rows]}`. Never the URL |
@@ -776,8 +777,8 @@ FiatLife adds:
 | Tool | Input | Route | Needs |
 |---|---|---|---|
 | `list_records` | `{household, type, filters?, limit?, cursor?}` | `GET …/<plural>` | `read` |
-| `bills_due` | `{household, within_days?}` | `GET …/bills/due` | `read` |
-| `net_worth` | `{household}` | `GET …/net-worth` | `read` |
+| `bills_due` | `{household, within_days?, owner?}` | `GET …/bills/due` | `read` |
+| `net_worth` | `{household, owner?}` | `GET …/net-worth` | `read` |
 | `company_history` | `{household, company_id}` | `GET …/companies/{id}/history` | `read` |
 
 No MCP tool reaches SimpleFIN, the importer, files' bytes or hard delete. Results carry the crate's
@@ -812,6 +813,13 @@ same frequency, `due_day`, `recurrence_unit`/`recurrence_interval_count`, `renew
 `recurrence_timezone` or else the home zone. The three implementations are held to one file of test
 vectors, `docs/vectors/bill_schedule.json`, that each test suite reads (PROPOSALS F5, INVARIANTS
 F10). The same applies to `net-worth` (`docs/vectors/net_worth.json`).
+
+Where the web and Android code disagreed, or never finished, Sam ruled on 21 Dec 2026:
+
+- **Month ends.** A `due_day` past the end of a short month is that month's last day, and no month
+  is skipped (the 31st: 28 February, then 31 March). Android already does this; the web app didn't.
+- **Weekly and biweekly bills with no start or renewal date** count from the first `due_day` on or
+  after the day the bill was added, and are never due before it.
 
 ### 6.2 SimpleFIN sync
 

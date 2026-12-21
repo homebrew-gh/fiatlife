@@ -1,0 +1,39 @@
+[package]
+name = "fiatlife"
+version = "0.1.0"
+edition = "2021"
+description = "FiatLife's server: bills, accounts, budgets and net worth on homebrew-server (SCHEMA.md)."
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "fiatlife"
+path = "src/main.rs"
+
+[features]
+# Slow drills (B §16 rules 17 and 18): `cargo test --features drills`.
+drills = ["homebrew-server/drills"]
+
+[dependencies]
+homebrew-server = { git = "https://github.com/homebrew-gh/homebrew-server.git", rev = "41f2c1aeec3a5e1be51b2c0bb1e496cd0cad2f21" }
+axum = { version = "0.7", features = ["json", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+time = "0.3"
+jiff = "0.2"
+
+[dev-dependencies]
+homebrew-server = { git = "https://github.com/homebrew-gh/homebrew-server.git", rev = "41f2c1aeec3a5e1be51b2c0bb1e496cd0cad2f21", features = ["testkit"] }
+nostr = { version = "0.44", default-features = false, features = ["std", "nip44", "nip59"] }
+rand = "0.8"
+
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
