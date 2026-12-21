@@ -137,6 +137,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           npm ci
+          npm test
           make "$MAKE_TARGET"
           scripts/test-image.sh
           start-cli s9pk inspect "fiatlife_$ARCH.s9pk" manifest | jq -r '"\(.id) \(.version)"'
@@ -210,7 +211,7 @@ jobs:
           fi
           mkdir -p out
           cp "$src" "out/fiatlife-$TAG.apk"
-          awk -F': ' '/certificate SHA-256 digest/{print $2; exit}' "$RUNNER_TEMP/certs.txt" > out/apk-cert-sha256.txt
+          awk -F': ' '/certificate SHA-256 digest/{print $NF; exit}' "$RUNNER_TEMP/certs.txt" > out/apk-cert-sha256.txt
 
       - uses: actions/upload-artifact@v7
         with:

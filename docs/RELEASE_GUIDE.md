@@ -35,17 +35,14 @@ GitHub: **Settings → Secrets and variables → Actions**. Only the owner can a
 | Secret | What it is |
 |---|---|
 | `FIATLIFE_STARTOS_DEV_KEY` | All of `~/.startos/developer.key.pem` from the computer the installed package was built on. StartOS refuses an update signed by another key. |
-| `FIATLIFE_RELEASE_KEYSTORE_BASE64` | The Android release keystore, from `base64 -w0 fiatlife-release.jks` |
+| `FIATLIFE_RELEASE_KEYSTORE_BASE64` | The Android release keystore, from `base64 -w0 yeschef.jks` |
 | `FIATLIFE_RELEASE_STORE_PASSWORD` | Its password |
 | `FIATLIFE_RELEASE_KEY_ALIAS` | The key's alias |
 | `FIATLIFE_RELEASE_KEY_PASSWORD` | The key's password |
 
-**The Android key has to be new.** APKs so far (1.0.0, 1.1.0) were signed with the computer's Android
-*debug* key, whose password is public, so the workflow refuses it. Make one with:
-
-```bash
-keytool -genkeypair -v -keystore fiatlife-release.jks -alias fiatlife -keyalg RSA -keysize 4096 -validity 10000
-```
+**The Android key is the one all the homebrew apps share**, `yeschef.jks`, which also signs YesChef and CypherLog.
+APKs so far (1.0.0, 1.1.0) were signed with the computer's Android *debug* key, whose password is public, so the
+workflow refuses it.
 
 Keep the file and its password backed up somewhere safe and out of the repo: without them the app can
 never be updated again, only replaced. Android won't update an app across keys, so the first release with

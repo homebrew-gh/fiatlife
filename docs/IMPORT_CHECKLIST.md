@@ -50,8 +50,8 @@ You need the zip from **Export everything**, made with **Include the SimpleFIN a
 
 Don't start until Part 1 is clean and the new package is ready. M7 fills in the exact screens.
 
-1. Confirm your Nostr key is also held in a signer (Amber or a browser extension). Installing the new
-   package removes the copy the old one kept.
+1. Confirm your Nostr key is also held in a signer (Amber or a browser extension). The new
+   package never reads the copy the old one kept, and its **Remove Old Key** action deletes it. Run that last.
 2. If anything was added or changed since your last export, make a new one and run Part 1 on it.
 3. Make a StartOS backup.
 4. Install the new package over the old one, and create your account and household.
@@ -62,5 +62,5 @@ Don't start until Part 1 is clean and the new package is ready. M7 fills in the 
 9. Say the import is verified. Until then, nothing old is removed.
 10. Keep the zip somewhere safe. It is your copy of what was on the relays.
 
-From then on, use the new web app. The current Android app still talks to the relays, so nothing
-entered there reaches the new server until it is rebuilt (M6).
+From then on, use the new web app and the Android app from 2.0.0 on. Older Android apps still talk to the
+relays, so nothing entered there reaches the new server.

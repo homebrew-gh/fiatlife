@@ -1,4 +1,5 @@
 import { T } from '@start9labs/start-sdk'
+import { usableAddresses } from './addresses'
 import { sdk } from './sdk'
 
 /** The FiatLife server listens here inside the container (FIATLIFE_LISTEN in the image). */
@@ -34,10 +35,5 @@ export const uiAddresses = (effects: T.Effects) =>
     const lan = info.filter({ kind: 'mdns', predicate: (h) => h.ssl }).format()
     const ssl = info.filter({ predicate: (h) => h.ssl }).format()
     const all = info.format()
-    const out: string[] = []
-    for (const u of [...domain, ...lan, ...ssl, ...all]) {
-      const clean = u.replace(/\/+$/, '')
-      if (!out.includes(clean)) out.push(clean)
-    }
-    return out
+    return usableAddresses([...domain, ...lan, ...ssl, ...all])
   })
