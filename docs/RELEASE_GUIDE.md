@@ -12,8 +12,8 @@ One release holds the StartOS package (x86_64 and aarch64) and the Android app, 
 3. If every build succeeds, it tags `v<version>` and publishes the files with a `SHA256SUMS`. If
    anything fails, nothing is tagged or published.
 
-Until the Android app moves to the server (M6), leave it unticked: today's app talks to relays and
-can't open what the new package keeps. The version check also refuses it, because the app is still 1.x.
+The Android app and the package belong together from 2.0.0: older apps talk to relays and can't open what
+the new package keeps. Leave the app unticked until its four secrets (below) are set.
 
 ## Version
 
@@ -50,6 +50,9 @@ keytool -genkeypair -v -keystore fiatlife-release.jks -alias fiatlife -keyalg RS
 Keep the file and its password backed up somewhere safe and out of the repo: without them the app can
 never be updated again, only replaced. Android won't update an app across keys, so the first release with
 the new key means uninstalling the old app once. Its data is on the server by then (and on the relays).
+
+**Before uninstalling:** if you ever signed in to the old app by pasting your secret key (nsec) instead of using
+Amber, the app may hold the only copy. Uninstalling deletes it, so save it in a signer first.
 
 ## By hand
 

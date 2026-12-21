@@ -6,7 +6,6 @@ import com.fiatlife.app.data.repository.BankAccountRepository
 import com.fiatlife.app.data.repository.BillRepository
 import com.fiatlife.app.data.repository.BillerRepository
 import com.fiatlife.app.data.repository.CreditAccountRepository
-import com.fiatlife.app.data.repository.CypherLogSubscriptionRepository
 import com.fiatlife.app.domain.model.BankAccount
 import com.fiatlife.app.domain.model.Bill
 import com.fiatlife.app.domain.model.CreditAccount
@@ -19,6 +18,9 @@ import com.fiatlife.app.domain.model.BillWithSource
 import com.fiatlife.app.domain.model.StatementEntry
 import com.fiatlife.app.domain.model.balanceAfterPayment
 import com.fiatlife.app.data.repository.stateWhileSubscribed
+import com.fiatlife.app.data.server.HouseholdView
+import com.fiatlife.app.data.server.Person
+import com.fiatlife.app.data.server.RecordTypes.BILL
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -46,6 +48,7 @@ data class BillsState(
     val creditAccounts: List<CreditAccount> = emptyList(),
     val bankAccounts: List<BankAccount> = emptyList(),
     val billers: List<Biller> = emptyList(),
+    val people: List<Person> = emptyList(),
     /** Breakdown by payment account (banks then credit cards) for summary. */
     val paymentBreakdown: List<PaymentBreakdownRow> = emptyList(),
     val paymentSubtotalBanks: Double = 0.0,
@@ -56,8 +59,6 @@ data class BillsState(
     val selectedGeneralCategory: BillGeneralCategory? = null,
     val showAddDialog: Boolean = false,
     val editingBill: Bill? = null,
-    val editingIsCypherLog: Boolean = false,
-    val editingPreservedTags: Map<String, List<String>>? = null,
     val dialogStatementEntries: List<StatementEntry> = emptyList(),
     val navigateToBillId: String? = null,
     val totalMonthly: Double = 0.0,
@@ -84,10 +85,10 @@ data class BillsState(
 @HiltViewModel
 class BillsViewModel @Inject constructor(
     private val repository: BillRepository,
-    private val cypherLogSubscriptionRepository: CypherLogSubscriptionRepository,
     private val creditAccountRepository: CreditAccountRepository,
     private val bankAccountRepository: BankAccountRepository,
-    private val billerRepository: BillerRepository
+    private val billerRepository: BillerRepository,
+    private val view: HouseholdView
 ) : ViewModel() {
 
     private val monthAnchor = MutableStateFlow(System.currentTimeMillis())
@@ -96,15 +97,16 @@ class BillsViewModel @Inject constructor(
     val state: StateFlow<BillsState> = run {
         MonthAnchor.startUpdates(viewModelScope, monthAnchor)
         val baseFlow = combine(
-            repository.getAllBills(),
-            cypherLogSubscriptionRepository.getAllAsBills(),
+            view.shown(BILL, repository.getAllBills()) { it.id },
             creditAccountRepository.getAllCreditAccounts(),
             bankAccountRepository.getAllBankAccounts(),
-            billerRepository.getAllBillers()
-        ) { nativeBills, cypherLogBills, creditAccounts, bankAccounts, billers ->
-            val merged = nativeBills.map { BillWithSource(it, com.fiatlife.app.domain.model.BillSource.NATIVE, null) } +
-                cypherLogBills
-            BillsRepoInputs(merged.sortedBy { it.bill.name.lowercase() }, creditAccounts, bankAccounts, billers)
+            billerRepository.getAllBillers(),
+            view.people
+        ) { bills, creditAccounts, bankAccounts, billers, people ->
+            BillsRepoInputs(
+                bills.sortedBy { it.name.lowercase() }.map { BillWithSource(it, com.fiatlife.app.domain.model.BillSource.NATIVE, null) },
+                creditAccounts, bankAccounts, billers, people
+            )
         }
 
         combine(
@@ -117,12 +119,6 @@ class BillsViewModel @Inject constructor(
             .stateWhileSubscribed(viewModelScope, BillsState())
     }
 
-    init {
-        viewModelScope.launch {
-            runCatching { repository.backfillLegacyCreditLoanPayments() }
-        }
-    }
-
     fun filterByGeneralCategory(generalCategory: BillGeneralCategory?) {
         uiOverlay.update { it.copy(selectedGeneralCategory = generalCategory) }
     }
@@ -132,8 +128,6 @@ class BillsViewModel @Inject constructor(
             it.copy(
                 showAddDialog = true,
                 editingBill = null,
-                editingIsCypherLog = false,
-                editingPreservedTags = null,
                 dialogStatementEntries = emptyList()
             )
         }
@@ -144,8 +138,6 @@ class BillsViewModel @Inject constructor(
             it.copy(
                 showAddDialog = true,
                 editingBill = item.bill,
-                editingIsCypherLog = item.isCypherLog,
-                editingPreservedTags = item.preservedTags,
                 dialogStatementEntries = item.bill.statementEntries
             )
         }
@@ -156,8 +148,6 @@ class BillsViewModel @Inject constructor(
             it.copy(
                 showAddDialog = false,
                 editingBill = null,
-                editingIsCypherLog = false,
-                editingPreservedTags = null,
                 dialogStatementEntries = emptyList()
             )
         }
@@ -167,78 +157,43 @@ class BillsViewModel @Inject constructor(
         uiOverlay.update { it.copy(navigateToBillId = null) }
     }
 
-    /**
-     * Save bill. For new subscription, [showInCypherLog] chooses 37004 vs 30078.
-     * When editing a CypherLog item, we use [editingPreservedTags] for round-trip.
-     */
-    fun saveBill(bill: Bill, showInCypherLog: Boolean? = null) {
+    fun saveBill(bill: Bill) {
         viewModelScope.launch {
             val current = state.value
-            val merged = bill.copy(statementEntries = bill.statementEntries + current.dialogStatementEntries)
-            val isCypherLog = showInCypherLog ?: current.editingIsCypherLog
-            val preservedTags = current.editingPreservedTags
-
+            val merged = bill.copy(statementEntries = (bill.statementEntries + current.dialogStatementEntries).distinctBy { it.hash })
             uiOverlay.update { it.copy(isSaving = true) }
             try {
-                if (isCypherLog) {
-                    val billWithId = if (merged.id.isEmpty()) merged.copy(id = java.util.UUID.randomUUID().toString()) else merged
-                    val result = cypherLogSubscriptionRepository.saveSubscriptionDetailed(billWithId, preservedTags)
-                    if (result.success) {
-                        uiOverlay.update {
-                            it.copy(
-                                isSaving = false,
-                                showAddDialog = false,
-                                editingBill = null,
-                                editingIsCypherLog = false,
-                                editingPreservedTags = null,
-                                dialogStatementEntries = emptyList(),
-                                navigateToBillId = billWithId.id,
-                                message = "CypherLog subscription saved."
-                            )
-                        }
-                    } else {
-                        uiOverlay.update {
-                            it.copy(
-                                isSaving = false,
-                                message = "CypherLog update failed: ${result.reason}"
-                            )
-                        }
+                val previousBill = current.editingBill
+                val reconciled = reconcileNativeBillerForSave(merged, previousBill)
+                val saved = repository.saveBill(reconciled, previousBill)
+                val newLinkedId = saved.linkedCreditAccountId
+                val oldLinkedId = previousBill?.linkedCreditAccountId
+                if (oldLinkedId != null && oldLinkedId != newLinkedId) {
+                    creditAccountRepository.getCreditAccountById(oldLinkedId).first()?.let { acc ->
+                        creditAccountRepository.saveCreditAccount(acc.copy(linkedBillId = null))
                     }
-                } else {
-                    val previousBill = current.editingBill
-                    val reconciled = reconcileNativeBillerForSave(merged, previousBill)
-                    val saved = repository.saveBill(reconciled)
-                    val newLinkedId = saved.linkedCreditAccountId
-                    val oldLinkedId = previousBill?.linkedCreditAccountId
-                    if (oldLinkedId != null && oldLinkedId != newLinkedId) {
-                        creditAccountRepository.getCreditAccountById(oldLinkedId).first()?.let { acc ->
-                            creditAccountRepository.saveCreditAccount(acc.copy(linkedBillId = null))
-                        }
+                }
+                if (newLinkedId != null) {
+                    creditAccountRepository.getCreditAccountById(newLinkedId).first()?.let { acc ->
+                        creditAccountRepository.saveCreditAccount(acc.copy(linkedBillId = saved.id))
                     }
-                    if (newLinkedId != null) {
-                        creditAccountRepository.getCreditAccountById(newLinkedId).first()?.let { acc ->
-                            creditAccountRepository.saveCreditAccount(acc.copy(linkedBillId = saved.id))
-                        }
+                }
+                previousBill?.linkedBillerId
+                    ?.takeIf { it != saved.linkedBillerId }
+                    ?.let { oldBillerId ->
+                        billerRepository.unlinkIfLinkedToBill(oldBillerId, saved.id)
                     }
-                    previousBill?.linkedBillerId
-                        ?.takeIf { it != saved.linkedBillerId }
-                        ?.let { oldBillerId ->
-                            billerRepository.unlinkIfLinkedToBill(oldBillerId, saved.id)
-                        }
-                    saved.linkedBillerId?.let { billerId ->
-                        billerRepository.linkToBill(billerId, saved.id)
-                    }
-                    uiOverlay.update {
-                        it.copy(
-                            isSaving = false,
-                            showAddDialog = false,
-                            editingBill = null,
-                            editingIsCypherLog = false,
-                            editingPreservedTags = null,
-                            dialogStatementEntries = emptyList(),
-                            navigateToBillId = saved.id
-                        )
-                    }
+                saved.linkedBillerId?.let { billerId ->
+                    billerRepository.linkToBill(billerId, saved.id)
+                }
+                uiOverlay.update {
+                    it.copy(
+                        isSaving = false,
+                        showAddDialog = false,
+                        editingBill = null,
+                        dialogStatementEntries = emptyList(),
+                        navigateToBillId = saved.id
+                    )
                 }
             } catch (e: Exception) {
                 uiOverlay.update { it.copy(isSaving = false, message = "Error: ${e.message}") }
@@ -248,14 +203,10 @@ class BillsViewModel @Inject constructor(
 
     fun deleteBill(item: BillWithSource) {
         viewModelScope.launch {
-            if (item.isCypherLog) {
-                cypherLogSubscriptionRepository.deleteSubscription(item.bill.id)
-            } else {
-                item.bill.linkedBillerId?.let { billerId ->
-                    billerRepository.unlinkIfLinkedToBill(billerId, item.bill.id)
-                }
-                repository.deleteBill(item.bill)
+            item.bill.linkedBillerId?.let { billerId ->
+                billerRepository.unlinkIfLinkedToBill(billerId, item.bill.id)
             }
+            repository.deleteBill(item.bill)
         }
     }
 
@@ -309,21 +260,14 @@ class BillsViewModel @Inject constructor(
             lastPaidDate = payment.date,
             creditCardDetails = updatedCcDetails
         )
-        if (item.isCypherLog) {
-            val result = cypherLogSubscriptionRepository.saveSubscriptionDetailed(updatedBill, item.preservedTags)
-            if (!result.success) {
-                uiOverlay.update { it.copy(message = "CypherLog payment log failed: ${result.reason}") }
-            }
-        } else {
-            repository.saveBill(updatedBill)
-            bill.linkedCreditAccountId?.let { accountId ->
-                creditAccountRepository.getCreditAccountById(accountId).first()?.let { acc ->
-                    val balance = newBalance ?: acc.balanceAfterPayment(amount)
-                    creditAccountRepository.saveCreditAccount(
-                        acc.copy(currentBalance = balance),
-                        inferPayment = false
-                    )
-                }
+        repository.saveBill(updatedBill, bill)
+        bill.linkedCreditAccountId?.let { accountId ->
+            creditAccountRepository.getCreditAccountById(accountId).first()?.let { acc ->
+                val balance = newBalance ?: acc.balanceAfterPayment(amount)
+                creditAccountRepository.saveCreditAccount(
+                    acc.copy(currentBalance = balance),
+                    inferPayment = false
+                )
             }
         }
     }
@@ -332,7 +276,6 @@ class BillsViewModel @Inject constructor(
     fun markPastDueAsPaid(selected: List<BillWithSource>) {
         viewModelScope.launch {
             selected.forEach { item ->
-                if (item.isCypherLog) return@forEach
                 recordPaymentInternal(item, item.bill.effectiveAmountDue(), null)
             }
             uiOverlay.update { it.copy(showPastDueAutopayDialog = false) }
@@ -408,7 +351,8 @@ private data class BillsRepoInputs(
     val mergedBills: List<BillWithSource>,
     val creditAccounts: List<CreditAccount>,
     val bankAccounts: List<BankAccount>,
-    val billers: List<Biller>
+    val billers: List<Biller>,
+    val people: List<Person>
 )
 
 private data class BillsComputed(
@@ -416,6 +360,7 @@ private data class BillsComputed(
     val creditAccounts: List<CreditAccount> = emptyList(),
     val bankAccounts: List<BankAccount> = emptyList(),
     val billers: List<Biller> = emptyList(),
+    val people: List<Person> = emptyList(),
     val paymentBreakdown: List<PaymentBreakdownRow> = emptyList(),
     val paymentSubtotalBanks: Double = 0.0,
     val paymentSubtotalCredit: Double = 0.0,
@@ -437,8 +382,6 @@ private data class BillsUiOverlay(
     val selectedGeneralCategory: BillGeneralCategory? = null,
     val showAddDialog: Boolean = false,
     val editingBill: Bill? = null,
-    val editingIsCypherLog: Boolean = false,
-    val editingPreservedTags: Map<String, List<String>>? = null,
     val dialogStatementEntries: List<StatementEntry> = emptyList(),
     val navigateToBillId: String? = null,
     val isSaving: Boolean = false,
@@ -454,6 +397,7 @@ private fun mergeBillsState(computed: BillsComputed, ui: BillsUiOverlay): BillsS
         creditAccounts = computed.creditAccounts,
         bankAccounts = computed.bankAccounts,
         billers = computed.billers,
+        people = computed.people,
         paymentBreakdown = computed.paymentBreakdown,
         paymentSubtotalBanks = computed.paymentSubtotalBanks,
         paymentSubtotalCredit = computed.paymentSubtotalCredit,
@@ -463,8 +407,6 @@ private fun mergeBillsState(computed: BillsComputed, ui: BillsUiOverlay): BillsS
         selectedGeneralCategory = ui.selectedGeneralCategory,
         showAddDialog = ui.showAddDialog,
         editingBill = ui.editingBill,
-        editingIsCypherLog = ui.editingIsCypherLog,
-        editingPreservedTags = ui.editingPreservedTags,
         dialogStatementEntries = ui.dialogStatementEntries,
         navigateToBillId = ui.navigateToBillId,
         totalMonthly = computed.totalMonthly,
@@ -483,7 +425,7 @@ private fun mergeBillsState(computed: BillsComputed, ui: BillsUiOverlay): BillsS
     )
 
 private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long): BillsComputed {
-    val (mergedBills, creditAccounts, bankAccounts, billers) = base
+    val (mergedBills, creditAccounts, bankAccounts, billers, people) = base
     val accountsById = creditAccounts.associateBy { it.id }
     val costBasisBills = mergedBills.filter { item ->
         if (item.bill.isCancelled) return@filter false
@@ -505,7 +447,8 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
             item.bill.isPaidForCurrentCycle())
     }
 
-    val allBills = costBasisBills.map { it.bill }
+    // What someone else pays stays out of the totals; the lists show each bill in full.
+    val allBills = costBasisBills.map { it.bill.carried() }
     val monthlyTotal = allBills.sumOf { b -> b.dueAmountInMonth(currentMonthAnchor) }
     val categoryTotals = allBills.groupBy { it.effectiveGeneralCategory }
         .mapValues { (_, list) -> list.sumOf { b -> b.dueAmountInMonth(currentMonthAnchor) } }
@@ -524,7 +467,7 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
     val todayStart = cal.timeInMillis
     val todayEnd = todayStart + 86_400_000L - 1
     val dueIn7Days = visibleBills.filter { item ->
-        if (item.isCypherLog || item.bill.isPaidForCurrentCycle(now)) return@filter false
+        if (item.bill.isPaidForCurrentCycle(now)) return@filter false
         if (item.bill.isCreditOrLoan() && item.bill.isPaidForCurrentCycle(now)) return@filter false
         if (item.bill.isPastDue()) return@filter true
         val nextDue = item.bill.nextDueDateMillis()
@@ -551,7 +494,7 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
             SubscriptionSubcategoryGroup(
                 subcategory = subcategory,
                 bills = sorted,
-                subtotal = sorted.sumOf { it.bill.effectiveAmountDue() }
+                subtotal = sorted.sumOf { it.bill.carried().effectiveAmountDue() }
             )
         }
     val otherByCategoryExcludingSubscriptions = otherByCategory.filterKeys {
@@ -559,7 +502,7 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
     }
 
     val pastDueAutopay = visibleBills.filter { item ->
-        !item.isCypherLog && item.bill.autoPay && item.bill.isPastDue()
+        item.bill.autoPay && item.bill.isPastDue()
     }
 
     val bankTotals = mutableMapOf<String, Double>()
@@ -567,8 +510,8 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
     val annualBankTotals = mutableMapOf<String, Double>()
     val annualCreditTotals = mutableMapOf<String, Double>()
     costBasisBills.forEach { item ->
-        val monthly = item.bill.dueAmountInMonth(currentMonthAnchor)
-        val annual = item.bill.dueAmountInYear(currentMonthAnchor)
+        val monthly = item.bill.carried().dueAmountInMonth(currentMonthAnchor)
+        val annual = item.bill.carried().dueAmountInYear(currentMonthAnchor)
         item.bill.payFromBankAccountId?.let { id ->
             bankTotals[id] = (bankTotals[id] ?: 0.0) + monthly
             annualBankTotals[id] = (annualBankTotals[id] ?: 0.0) + annual
@@ -604,7 +547,7 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
     }
 
     val billCardById = visibleBills.associate { item ->
-        item.id to buildBillCardUiModel(item, accountsById, now)
+        item.id to buildBillCardUiModel(item, accountsById, now, people)
     }
 
     return BillsComputed(
@@ -612,6 +555,7 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
         creditAccounts = creditAccounts,
         bankAccounts = bankAccounts,
         billers = billers,
+        people = people,
         billCardById = billCardById,
         paymentBreakdown = breakdown,
         paymentSubtotalBanks = breakdown.filter { !it.isCredit }.sumOf { it.total },

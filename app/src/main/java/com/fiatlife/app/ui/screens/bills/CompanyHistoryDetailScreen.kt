@@ -1,9 +1,7 @@
 package com.fiatlife.app.ui.screens.bills
 
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import com.fiatlife.app.ui.components.rememberFilePicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -84,23 +82,8 @@ fun CompanyHistoryDetailScreen(
     var activateFrequencyExpanded by remember { mutableStateOf(false) }
     val message = state.message
     val dateFormat = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            context.contentResolver.openInputStream(it)?.use { stream ->
-                val bytes = stream.readBytes()
-                val mimeType = context.contentResolver.getType(it) ?: "application/octet-stream"
-                val fileName = "statement_${System.currentTimeMillis()}"
-                viewModel.uploadStatementForCompany(
-                    companyKey = companyKey,
-                    bytes = bytes,
-                    contentType = mimeType,
-                    filename = fileName,
-                    targetBillId = selectedBillId.takeIf { id -> id.isNotBlank() }
-                )
-            }
-        }
+    val filePicker = rememberFilePicker { bytes, type, name ->
+        viewModel.uploadStatementForCompany(companyKey, bytes, type, name, selectedBillId.takeIf { it.isNotBlank() })
     }
 
     LaunchedEffect(message) {
@@ -145,7 +128,7 @@ fun CompanyHistoryDetailScreen(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Deletion is permanent locally. Nostr events may still exist depending on relay deletion policy.",
+                    text = "Deleting a company also deletes its bills, for everyone in your household.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -300,7 +283,7 @@ fun CompanyHistoryDetailScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Button(
-                        onClick = { filePicker.launch("*/*") },
+                        onClick = { filePicker() },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Upload statement/attachment")
@@ -352,8 +335,7 @@ fun CompanyHistoryDetailScreen(
             title = { Text("Delete company?") },
             text = {
                 Text(
-                    "This will delete all company-associated bills, payments, and attachments in FiatLife. " +
-                        "Relay-side Nostr history may still remain depending on relay policy."
+                    "This deletes the company and all of its bills, payments and files, for everyone in your household."
                 )
             },
             confirmButton = {

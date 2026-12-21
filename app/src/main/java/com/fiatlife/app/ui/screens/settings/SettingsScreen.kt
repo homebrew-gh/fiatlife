@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -30,16 +29,22 @@ import com.fiatlife.app.ui.components.formatBalanceAsOf
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.screens.pin.SetPinSheet
 import com.fiatlife.app.ui.theme.ProfitGreen
+import com.fiatlife.app.ui.viewmodel.ServerCard
+import com.fiatlife.app.ui.viewmodel.SettingsState
 import com.fiatlife.app.ui.viewmodel.SettingsViewModel
+import com.fiatlife.app.BuildConfig
+import com.fiatlife.app.data.server.RecordTypes
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.clickable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    onLogout: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val server by viewModel.server.collectAsStateWithLifecycle()
     var showLogoutConfirmation by remember { mutableStateOf(false) }
     var showSetPinSheet by remember { mutableStateOf(false) }
 
@@ -66,190 +71,8 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Connection Status
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(
-                    containerColor = if (state.isConnected)
-                        ProfitGreen.copy(alpha = 0.1f)
-                    else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = if (state.isConnected) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
-                        contentDescription = null,
-                        tint = if (state.isConnected) ProfitGreen else MaterialTheme.colorScheme.error
-                    )
-                    Column {
-                        Text(
-                            text = if (state.isConnected) "Connected to Relay" else "Not Connected",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (state.isConnected) "Data is syncing via Nostr"
-                            else "Configure relay to enable sync",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        // Nostr Identity
-        item {
-            SectionCard(
-                title = "Nostr Identity",
-                icon = Icons.Filled.Key
-            ) {
-                if (state.publicKeyHex.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (state.authType == "amber")
-                                Icons.Filled.Security else Icons.Filled.Key,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = if (state.authType == "amber")
-                                "Signed in with Amber (NIP-55)"
-                            else "Signed in with local key",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Public Key",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    SelectionContainer {
-                        Text(
-                            text = state.publicKeyHex,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "No identity configured.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        // Relay Configuration
-        item {
-            SectionCard(
-                title = "Nostr Relay",
-                icon = Icons.Filled.Cloud
-            ) {
-                OutlinedTextField(
-                    value = state.relayUrl,
-                    onValueChange = { viewModel.updateRelayUrl(it) },
-                    label = { Text("Relay URL") },
-                    placeholder = { Text("wss://your-relay.example.com") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    leadingIcon = {
-                        Icon(Icons.Filled.Link, contentDescription = null)
-                    }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Self-signed LAN certificate",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Enable for Start9 or other self-hosted relays on your LAN/VPN.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = state.trustSelfSignedLanTls,
-                        onCheckedChange = { viewModel.setTrustSelfSignedLanTls(it) }
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "NIP-42 authentication is handled automatically",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // Blossom Server
-        item {
-            SectionCard(
-                title = "Blossom Server",
-                icon = Icons.Filled.Storage
-            ) {
-                OutlinedTextField(
-                    value = state.blossomUrl,
-                    onValueChange = { viewModel.updateBlossomUrl(it) },
-                    label = { Text("Blossom Server URL") },
-                    placeholder = { Text("https://blossom.example.com") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    leadingIcon = {
-                        Icon(Icons.Filled.CloudUpload, contentDescription = null)
-                    }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (state.isBlossomConfigured)
-                            Icons.Filled.CheckCircle else Icons.Filled.Cancel,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = if (state.isBlossomConfigured) ProfitGreen
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = if (state.isBlossomConfigured) "Configured \u2014 ready for attachments"
-                            else if (state.blossomUrl.isEmpty()) "Enter a URL and save to enable attachments"
-                            else "Save & Connect to configure",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.isBlossomConfigured) ProfitGreen
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
+        item { ServerSection(server, state, viewModel) }
+        if (server.account.members.size > 1) item { SharingSection(server, state, viewModel) }
 
         // App PIN Lock
         item {
@@ -332,6 +155,7 @@ fun SettingsScreen(
                         checked = state.billNotifEnabled,
                         onCheckedChange = { enabled ->
                             if (enabled && !hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                com.fiatlife.app.data.security.BackSoon.expect(android.os.SystemClock.elapsedRealtime())
                                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
                                 viewModel.setBillNotifEnabled(enabled)
@@ -411,32 +235,6 @@ fun SettingsScreen(
             }
         }
 
-        // Data & Privacy
-        item {
-            SectionCard(
-                title = "Data & Privacy",
-                icon = Icons.Filled.Security
-            ) {
-                InfoRow(
-                    label = "Encryption",
-                    value = "NIP-44 (XChaCha20-Poly1305)"
-                )
-                InfoRow(
-                    label = "Data Storage",
-                    value = "Encrypted Nostr events (kind 30078)"
-                )
-                InfoRow(
-                    label = "File Storage",
-                    value = "Blossom protocol (BUD-01)"
-                )
-                InfoRow(
-                    label = "Authentication",
-                    value = if (state.authType == "amber") "NIP-55 (Amber)" else "NIP-42 relay auth"
-                )
-
-            }
-        }
-
         // Payment accounts (banks)
         item {
             SectionCard(
@@ -498,38 +296,6 @@ fun SettingsScreen(
             }
         }
 
-        // Save button
-        item {
-            Button(
-                onClick = { viewModel.saveAndConnect() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = MaterialTheme.shapes.large
-            ) {
-                Icon(Icons.Filled.Save, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Save & Connect", style = MaterialTheme.typography.titleMedium)
-            }
-        }
-
-        if (state.statusMessage.isNotEmpty()) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    )
-                ) {
-                    Text(
-                        text = state.statusMessage,
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-        }
-
         // Logout
         item {
             OutlinedButton(
@@ -555,12 +321,12 @@ fun SettingsScreen(
                 icon = Icons.Filled.Info
             ) {
                 Text(
-                    text = "FiatLife v1.0.0",
+                    text = "FiatLife ${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "Track your fiat finances with privacy-first Nostr storage",
+                    text = "Your records and files are kept on your own server, with a copy on this phone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -575,14 +341,16 @@ fun SettingsScreen(
             onDismissRequest = { showLogoutConfirmation = false },
             title = { Text("Sign Out") },
             text = {
-                Text("This will clear your saved credentials and disconnect from the relay. " +
-                     "Your data remains on the relay and can be restored by signing in again.")
+                Text(
+                    if (server.unsent == 0) "This removes FiatLife's records from this phone. They stay on your server, and come back when you sign in."
+                    else "${server.unsent} change${if (server.unsent == 1) " hasn't" else "s haven't"} reached your server yet. Signing out now loses ${if (server.unsent == 1) "it" else "them"}."
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showLogoutConfirmation = false
-                        viewModel.logout(onComplete = onLogout)
+                        viewModel.signOut()
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
@@ -730,23 +498,97 @@ fun SettingsScreen(
     }
 }
 
+/** The server, the way to it, and who is in the household. */
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun ServerSection(server: ServerCard, state: SettingsState, viewModel: SettingsViewModel) {
+    val links = LocalUriHandler.current
+    val account = server.account
+    var typing by rememberSaveable { mutableStateOf<String?>(null) }
+    SectionCard(title = account.household?.title?.ifBlank { null } ?: "Your server", icon = Icons.Filled.Cloud) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(
+                    if (server.sync.reached) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                    contentDescription = null,
+                    tint = if (server.sync.reached) ProfitGreen else MaterialTheme.colorScheme.error
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(server.sync.problem ?: if (server.sync.reached) "Connected" else "Connecting…", style = MaterialTheme.typography.titleSmall)
+                    Text(account.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (server.unsent > 0) Text("${server.unsent} change${if (server.unsent == 1) "" else "s"} not sent yet", style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = viewModel::sync, enabled = !server.sync.busy) { Text("Sync") }
+            }
+            HorizontalDivider()
+            account.members.sortedByDescending { it.user_id == account.userId }.forEach { m ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(m.display_name.ifBlank { m.username } + if (m.user_id == account.userId) " (you)" else "", style = MaterialTheme.typography.bodyMedium)
+                    Text(m.role, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text("Inviting someone, importing, and connecting SimpleFIN are in the web app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { links.openUri(account.address) }, modifier = Modifier.weight(1f)) { Text("Open web app") }
+                OutlinedButton(onClick = { typing = account.address }, modifier = Modifier.weight(1f)) { Text("Change address") }
+            }
+        }
+    }
+    typing?.let { address ->
+        val close = { typing = null; viewModel.clearAddressProblem() }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Server address") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Use another address of the same server, such as its IP address or one that works over your VPN.")
+                    OutlinedTextField(address, { typing = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                    state.addressProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { viewModel.changeAddress(address, close) }, enabled = !state.busy && address.isNotBlank()) { Text("Use") } },
+            dismissButton = { TextButton(onClick = close) { Text("Cancel") } }
         )
+    }
+}
+
+private val SHARED = with(RecordTypes) {
+    listOf(
+        "Bank accounts" to listOf(BANK_ACCOUNT), "Cards and loans" to listOf(CREDIT_ACCOUNT), "Bitcoin and cash" to listOf(BTC_WALLET, CASH_HOLDING),
+        "Goals" to listOf(GOAL), "Paycheck" to listOf(PAYCHECK_SETTINGS)
+    )
+}
+
+/** What the rest of the household sees of the person's own records. Mirrors the web app's Settings. */
+@Composable
+private fun SharingSection(server: ServerCard, state: SettingsState, viewModel: SettingsViewModel) = SectionCard(title = "Sharing", icon = Icons.Filled.Group) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
+            "Share all of your own records of a kind, or make them private. The combined view only counts what is shared. Bills and the budget are always shared.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        SHARED.forEach { (label, types) ->
+            Column {
+                Text(label, style = MaterialTheme.typography.bodyMedium)
+                Row {
+                    TextButton(onClick = { viewModel.share(label, types, true) }, enabled = !state.busy) { Text("Share all") }
+                    TextButton(onClick = { viewModel.share(label, types, false) }, enabled = !state.busy) { Text("Make private") }
+                }
+            }
+        }
+        if (state.statusMessage.isNotEmpty()) Text(state.statusMessage, style = MaterialTheme.typography.bodyMedium)
+        if (server.joint.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Joint accounts", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "A joint account counts in the combined view, and in neither person's own.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            server.joint.forEach { row ->
+                Row(Modifier.fillMaxWidth().clickable { viewModel.setJoint(row.key, !row.joint) }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = row.joint, onCheckedChange = { viewModel.setJoint(row.key, it) })
+                    Text(row.name, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
     }
 }

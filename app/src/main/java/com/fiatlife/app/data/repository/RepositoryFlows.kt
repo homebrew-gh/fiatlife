@@ -22,3 +22,6 @@ fun <T> Flow<T>.stateWhileSubscribed(
     started = SharingStarted.WhileSubscribed(VIEWMODEL_SUBSCRIBE_TIMEOUT_MS),
     initialValue = initialValue
 )
+
+/** Disk work, off the main thread. */
+internal suspend fun <T> io(work: () -> T): T = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { work() }

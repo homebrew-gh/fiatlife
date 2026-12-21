@@ -6,8 +6,8 @@ import java.util.Calendar
 /**
  * Monthly budget model — the Android counterpart of the web `BudgetConfig`.
  *
- * A budget is a single per-user config record (d_tag `fiatlife/budget`), like
- * salary. It holds a monthly target per spending category plus, for categories
+ * A budget is a single config record: one for the household on FiatLife's own server
+ * (one per user on a relay, d_tag `fiatlife/budget`). It holds a monthly target per spending category plus, for categories
  * that aren't backed by recurring bills, a manually-entered "spent so far this
  * month" figure.
  *
@@ -67,8 +67,17 @@ const val SAVINGS_CATEGORY_KEY = "SAVINGS"
  */
 private val ALWAYS_SHOWN_BILL_CATEGORIES: Set<String> = setOf("UTILITIES")
 
-private val VARIABLE_KEYS: Set<String> = VARIABLE_BUDGET_CATEGORIES.map { it.key }.toSet()
-private val BILL_KEYS: Set<String> = BillGeneralCategory.entries.map { it.name }.toSet()
+/** This month's take-home of everyone who shares theirs. Mirrors web `householdTakeHome`. */
+fun householdTakeHome(pays: Collection<SalaryConfig>, monthAnchor: Long): Double =
+    pays.sumOf { SalarySummary.computeMonthlyTakeHome(it, monthAnchor).totalTakeHome }
+
+/** What each kind of bill costs the household this month. Mirrors web `useHouseholdBudget`. */
+fun billCategoryTotals(bills: List<Bill>, monthAnchor: Long): Map<BillGeneralCategory, Double> =
+    bills.filterNot { it.isCancelled }.groupBy { it.effectiveGeneralCategory }
+        .mapValues { (_, list) -> list.sumOf { it.carried().dueAmountInMonth(monthAnchor) } }
+
+/** The line for one member's own spending money. */
+fun personalBudgetKey(userId: String): String = "PERSONAL_SPENDING:$userId"
 
 fun variableBudgetCategoryLabel(key: String): String =
     VARIABLE_BUDGET_CATEGORIES.firstOrNull { it.key == key }?.label ?: key
@@ -123,12 +132,28 @@ fun setCategoryBudget(
     return config.copy(categoryBudgets = others + next)
 }
 
-/** Last-write-wins merge that preserves the stable id when the incoming copy lacks one. */
-fun mergeBudgetConfigPreserveId(incoming: BudgetConfig, existing: BudgetConfig?): BudgetConfig {
-    if (existing == null) return incoming
-    return if (incoming.id.isEmpty() && existing.id.isNotEmpty()) {
-        incoming.copy(id = existing.id)
-    } else incoming
+/**
+ * [now]'s edits since [was], put onto [base] (what the household has now). Amounts spent add up; a
+ * target that both people set keeps the last. Mirrors web `mergeBudget`.
+ */
+fun mergeBudget(base: BudgetConfig, was: BudgetConfig, now: BudgetConfig, month: String = currentBudgetPeriodMonth()): BudgetConfig {
+    fun upTo(c: BudgetConfig, m: String) =
+        if (c.periodMonth < m) c.copy(periodMonth = m, categoryBudgets = c.categoryBudgets.map { it.copy(manualSpent = 0.0) }) else c
+    var out = upTo(base, maxOf(now.periodMonth, month))
+    val before = upTo(was, now.periodMonth)
+    for (line in now.categoryBudgets) {
+        val old = getCategoryBudget(before, line.key)
+        val added = line.manualSpent - (old?.manualSpent ?: 0.0)
+        val target = line.target != (old?.target ?: 0.0)
+        if (!target && added == 0.0) continue
+        val spent = (getCategoryBudget(out, line.key)?.manualSpent ?: 0.0) + added
+        out = setCategoryBudget(
+            out, line.key, line.kind,
+            target = if (target) line.target else null,
+            manualSpent = if (added != 0.0) (Math.round(spent * 100) / 100.0).coerceAtLeast(0.0) else null
+        )
+    }
+    return out
 }
 
 data class BudgetRow(
@@ -152,6 +177,8 @@ data class BudgetRow(
 data class BudgetSummary(
     val billRows: List<BudgetRow> = emptyList(),
     val variableRows: List<BudgetRow> = emptyList(),
+    /** Each person's own spending money, where more than one person shares the budget. */
+    val personalRows: List<BudgetRow> = emptyList(),
     val totalTarget: Double = 0.0,
     val totalActual: Double = 0.0,
     val totalBillActual: Double = 0.0,
@@ -171,7 +198,9 @@ data class BudgetSummary(
 fun computeBudgetSummary(
     config: BudgetConfig,
     billCategoryTotals: Map<BillGeneralCategory, Double>,
-    takeHome: Double
+    takeHome: Double,
+    /** Everyone in the household: user id to name. */
+    people: List<Pair<String, String>> = emptyList()
 ): BudgetSummary {
     val billRows = BillGeneralCategory.entries.mapNotNull { cat ->
         val billActual = billCategoryTotals[cat] ?: 0.0
@@ -199,13 +228,27 @@ fun computeBudgetSummary(
         )
     }
 
+    val personalRows = people.mapNotNull { (id, name) ->
+        val entry = getCategoryBudget(config, personalBudgetKey(id))
+        if (people.size < 2 && entry == null) return@mapNotNull null
+        BudgetRow(
+            key = personalBudgetKey(id),
+            label = "$name's personal spending",
+            kind = BudgetCategoryKind.VARIABLE,
+            target = entry?.target ?: 0.0,
+            actual = entry?.manualSpent ?: 0.0
+        )
+    }
+    val spendingRows = variableRows + personalRows
+
     val totalBillActual = billRows.sumOf { it.actual }
-    val totalVariableActual = variableRows.sumOf { it.actual }
-    val totalTarget = billRows.sumOf { it.target } + variableRows.sumOf { it.target }
+    val totalVariableActual = spendingRows.sumOf { it.actual }
+    val totalTarget = billRows.sumOf { it.target } + spendingRows.sumOf { it.target }
 
     return BudgetSummary(
         billRows = billRows,
         variableRows = variableRows,
+        personalRows = personalRows,
         totalTarget = totalTarget,
         totalActual = totalBillActual + totalVariableActual,
         totalBillActual = totalBillActual,
@@ -229,7 +272,7 @@ enum class BudgetMetric { ACTUAL, TARGET }
  * filtered to positive values and sorted largest-first.
  */
 fun budgetBreakdown(summary: BudgetSummary, metric: BudgetMetric): List<BudgetBreakdownSlice> =
-    (summary.billRows + summary.variableRows)
+    (summary.billRows + summary.variableRows + summary.personalRows)
         .map { row ->
             BudgetBreakdownSlice(
                 key = row.key,

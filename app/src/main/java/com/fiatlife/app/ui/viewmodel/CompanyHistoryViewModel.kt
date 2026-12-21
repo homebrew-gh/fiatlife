@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fiatlife.app.data.repository.BillRepository
 import com.fiatlife.app.data.repository.BillerRepository
-import com.fiatlife.app.data.repository.CypherLogSubscriptionRepository
 import com.fiatlife.app.domain.model.Bill
 import com.fiatlife.app.domain.model.BillFrequency
 import com.fiatlife.app.domain.model.BillStatusEvent
@@ -60,7 +59,6 @@ data class CompanyHistoryState(
     val paymentsByCompanyKey: Map<String, List<CompanyPaymentRow>> = emptyMap(),
     val statementsByCompanyKey: Map<String, List<CompanyStatementRow>> = emptyMap(),
     val billsByCompanyKey: Map<String, List<Bill>> = emptyMap(),
-    val cypherBillIds: Set<String> = emptySet(),
     val showArchived: Boolean = false,
     val message: String = ""
 )
@@ -68,7 +66,6 @@ data class CompanyHistoryState(
 @HiltViewModel
 class CompanyHistoryViewModel @Inject constructor(
     private val billRepository: BillRepository,
-    private val cypherLogSubscriptionRepository: CypherLogSubscriptionRepository,
     private val billerRepository: BillerRepository
 ) : ViewModel() {
     private val uiOverlay = MutableStateFlow(CompanyHistoryUiOverlay())
@@ -77,13 +74,8 @@ class CompanyHistoryViewModel @Inject constructor(
     val state: StateFlow<CompanyHistoryState> = combine(
         combine(
             billRepository.getAllBills(),
-            cypherLogSubscriptionRepository.getAllAsBills(),
             billerRepository.getAllBillers()
-        ) { nativeBills, cypherLogBills, billers ->
-            val cypherIds = cypherLogBills.map { it.bill.id }.toSet()
-            val allBills = nativeBills + cypherLogBills.map { it.bill }
-            buildState(allBills, cypherIds, billers)
-        }
+        ) { bills, billers -> buildState(bills, billers) }
             .flowOn(Dispatchers.Default)
             .distinctUntilChanged(),
         uiOverlay
@@ -94,7 +86,6 @@ class CompanyHistoryViewModel @Inject constructor(
             paymentsByCompanyKey = next.paymentsByCompanyKey,
             statementsByCompanyKey = next.statementsByCompanyKey,
             billsByCompanyKey = next.billsByCompanyKey,
-            cypherBillIds = next.cypherBillIds,
             showArchived = ui.showArchived,
             message = ui.message
         )
@@ -129,7 +120,6 @@ class CompanyHistoryViewModel @Inject constructor(
 
     private fun buildState(
         bills: List<Bill>,
-        cypherBillIds: Set<String>,
         billers: List<com.fiatlife.app.domain.model.Biller>
     ): CompanyHistoryState {
         val billersById = billers.associateBy { it.id }
@@ -207,8 +197,7 @@ class CompanyHistoryViewModel @Inject constructor(
             companies = companyRows,
             paymentsByCompanyKey = paymentsByCompany,
             statementsByCompanyKey = statementsByCompany,
-            billsByCompanyKey = billsByCompany,
-            cypherBillIds = cypherBillIds
+            billsByCompanyKey = billsByCompany
         )
     }
 
@@ -237,7 +226,7 @@ class CompanyHistoryViewModel @Inject constructor(
                         addedAt = now,
                         label = filename
                     )
-                    billRepository.saveBill(target.copy(statementEntries = nextStatements))
+                    billRepository.saveBill(target.copy(statementEntries = nextStatements), target)
                     uiOverlay.update { it.copy(message = "Statement uploaded to ${target.name}.") }
                 }
                 .onFailure { e ->
@@ -272,7 +261,7 @@ class CompanyHistoryViewModel @Inject constructor(
                 note = "Skipped one billing interval"
             )
         )
-        saveBillBySource(updated)
+        save(updated, bill)
     }
 
     fun cancelSubscription(companyKey: String, billId: String) {
@@ -287,7 +276,7 @@ class CompanyHistoryViewModel @Inject constructor(
                 note = "Subscription cancelled by user"
             )
         )
-        saveBillBySource(updated)
+        save(updated, bill)
     }
 
     fun reactivateSubscription(
@@ -316,7 +305,7 @@ class CompanyHistoryViewModel @Inject constructor(
                 note = "Subscription reactivated"
             )
         )
-        saveBillBySource(updated)
+        save(updated, bill)
     }
 
     fun setCompanyArchived(companyKey: String, companyName: String, archived: Boolean) {
@@ -340,11 +329,7 @@ class CompanyHistoryViewModel @Inject constructor(
     fun deleteCompany(companyKey: String, companyName: String) {
         viewModelScope.launch {
             val bills = state.value.billsByCompanyKey[companyKey].orEmpty()
-            val cypherIds = state.value.cypherBillIds
-            bills.forEach { bill ->
-                if (bill.id in cypherIds) cypherLogSubscriptionRepository.deleteSubscription(bill.id)
-                else billRepository.deleteBill(bill)
-            }
+            bills.forEach { billRepository.deleteBill(it) }
             when {
                 companyKey.startsWith("id:") -> {
                     billerRepository.deleteById(companyKey.removePrefix("id:"))
@@ -356,7 +341,7 @@ class CompanyHistoryViewModel @Inject constructor(
             }
             uiOverlay.update {
                 it.copy(
-                    message = "Deleted company \"$companyName\" and associated bills. Note: relay policy may keep historical Nostr events."
+                    message = "Deleted company \"$companyName\" and its bills."
                 )
             }
         }
@@ -369,19 +354,10 @@ class CompanyHistoryViewModel @Inject constructor(
         return bills.maxByOrNull { it.updatedAt }
     }
 
-    private fun saveBillBySource(updated: Bill) {
+    private fun save(updated: Bill, was: Bill) {
         viewModelScope.launch {
-            if (updated.id in state.value.cypherBillIds) {
-                val result = cypherLogSubscriptionRepository.saveSubscriptionDetailed(updated, null)
-                uiOverlay.update {
-                    it.copy(
-                        message = if (result.success) "Subscription updated." else "Update failed: ${result.reason}"
-                    )
-                }
-            } else {
-                billRepository.saveBill(updated)
-                uiOverlay.update { it.copy(message = "Subscription updated.") }
-            }
+            billRepository.saveBill(updated, was)
+            uiOverlay.update { it.copy(message = "Subscription updated.") }
         }
     }
 

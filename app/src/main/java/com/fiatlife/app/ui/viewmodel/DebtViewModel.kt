@@ -133,7 +133,7 @@ class DebtViewModel @Inject constructor(
             uiOverlay.update { it.copy(isSaving = true) }
             try {
                 val previous = state.value.accounts.find { it.id == account.id }
-                val saved = repository.saveCreditAccount(account)
+                val saved = repository.saveCreditAccount(account, was = uiOverlay.value.editingAccount)
                 val promptGoals = previous == null && saved.type == CreditAccountType.MORTGAGE
                 uiOverlay.update {
                     it.copy(

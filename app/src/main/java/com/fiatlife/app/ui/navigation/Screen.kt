@@ -128,12 +128,23 @@ sealed class Screen(
         unselectedIcon = Icons.AutoMirrored.Outlined.ShowChart
     )
 
+    data object Stuck : Screen(
+        route = "stuck",
+        title = "Review",
+        subtitle = "Changes that need you to choose",
+        selectedIcon = Icons.Filled.SyncProblem,
+        unselectedIcon = Icons.Outlined.SyncProblem
+    )
+
     companion object {
         /** Bottom tab items (Settings stays in the top bar). */
         val bottomNavItems = listOf(Dashboard, Spending, Bills, Accounts)
 
         /** Screens opened from a tab, with a back button; their parent tab stays highlighted. */
-        val backButtonScreens = setOf(Salary, Goals)
+        val backButtonScreens = setOf(Salary, Goals, Settings, Stuck)
+
+        /** Screens under the shared top bar that can show one person's figures. */
+        val personScreens = setOf(Dashboard, Salary, Bills)
 
         /** The bottom tab a screen belongs to, for highlighting. */
         fun parentTab(screen: Screen?): Screen? = when (screen) {
@@ -153,6 +164,7 @@ sealed class Screen(
             route == Goals.route -> Goals
             route == Spending.route -> Spending
             route == Settings.route -> Settings
+            route == Stuck.route -> Stuck
             route?.startsWith("bill_detail") == true -> BillDetail
             route?.startsWith("company_history/") == true -> CompanyHistoryDetail
             route == CompanyHistory.route -> CompanyHistory

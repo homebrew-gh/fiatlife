@@ -1,9 +1,9 @@
 package com.fiatlife.app.ui.screens.bills
 
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import com.fiatlife.app.ui.components.openFile
+import com.fiatlife.app.ui.components.sayFileMissing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -26,6 +26,7 @@ import com.fiatlife.app.domain.model.BillPayment
 import com.fiatlife.app.domain.model.StatementEntry
 import com.fiatlife.app.domain.model.CreditAccountType
 import com.fiatlife.app.domain.model.label
+import com.fiatlife.app.ui.components.billShareNotes
 import com.fiatlife.app.ui.components.CurrencyTextField
 import com.fiatlife.app.ui.components.MortgageSnapshotLines
 import com.fiatlife.app.ui.components.MoneyText
@@ -36,7 +37,6 @@ import com.fiatlife.app.ui.theme.LossRed
 import com.fiatlife.app.ui.theme.ProfitGreen
 import com.fiatlife.app.ui.viewmodel.BillDetailViewModel
 import kotlinx.coroutines.launch
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -48,10 +48,12 @@ fun BillDetailScreen(
 ) {
     val bill by viewModel.bill.collectAsStateWithLifecycle()
     val billWithSource by viewModel.billWithSource.collectAsStateWithLifecycle()
+    val people by viewModel.people.collectAsStateWithLifecycle()
     val linkedCreditAccount by viewModel.linkedCreditAccount.collectAsStateWithLifecycle()
     val creditAccounts by viewModel.creditAccounts.collectAsStateWithLifecycle()
     val bankAccounts by viewModel.bankAccounts.collectAsStateWithLifecycle()
     val billers by viewModel.billers.collectAsStateWithLifecycle()
+    val addedFiles by viewModel.addedFiles.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -189,6 +191,13 @@ fun BillDetailScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                             )
                         }
+                        billShareNotes(b, people).forEach {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
                         b.initialPurchaseDateMillis?.let { started ->
                             Text(
                                 text = "Started ${shortDateFormat.format(Date(started))}",
@@ -270,7 +279,7 @@ fun BillDetailScreen(
                 }
             }
 
-            if (linkedCreditAccount != null && billWithSource?.isCypherLog != true) {
+            if (linkedCreditAccount != null) {
                 item {
                     val account = linkedCreditAccount!!
                     SectionCard(title = "Credit account", icon = Icons.Filled.AccountBalance) {
@@ -466,36 +475,7 @@ fun BillDetailScreen(
                                 onView = {
                                     scope.launch {
                                         viewModel.getStatementBytes(entry.hash)
-                                            .onSuccess { bytes ->
-                                                val ext = when {
-                                                    entry.label.contains(".pdf", ignoreCase = true) -> "pdf"
-                                                    entry.label.contains("png", ignoreCase = true) -> "png"
-                                                    entry.label.contains("jpg", ignoreCase = true) -> "jpg"
-                                                    else -> "bin"
-                                                }
-                                                val file = File(context.cacheDir, "statement_${entry.hash.take(8)}.$ext")
-                                                file.writeBytes(bytes)
-                                                val uri = Uri.fromFile(file)
-                                                val mime = when (ext) {
-                                                    "pdf" -> "application/pdf"
-                                                    "png", "jpg" -> "image/*"
-                                                    else -> "application/octet-stream"
-                                                }
-                                                try {
-                                                    context.startActivity(
-                                                        Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
-                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                    )
-                                                } catch (_: Exception) {
-                                                    context.startActivity(
-                                                        Intent.createChooser(
-                                                            Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri),
-                                                            "Open statement"
-                                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    )
-                                                }
-                                            }
+                                            .onSuccess { bytes -> openFile(context, bytes) }.onFailure { sayFileMissing(context) }
                                     }
                                 }
                             )
@@ -547,14 +527,14 @@ fun BillDetailScreen(
                 creditAccounts = creditAccounts,
                 bankAccounts = bankAccounts,
                 billers = billers,
-                isEditingCypherLog = billWithSource?.isCypherLog == true,
-                statementCount = editingBill.statementEntries.size,
-                onDismiss = { showEditDialog = false },
-                onSave = { b, _ ->
+                people = people,
+                statementCount = editingBill.statementEntries.size + addedFiles.size,
+                onDismiss = { viewModel.forgetAddedFiles(); showEditDialog = false },
+                onSave = { b ->
                     viewModel.saveBill(b)
                     showEditDialog = false
                 },
-                onUploadAttachment = { _, _, _ -> }
+                onUploadAttachment = viewModel::uploadAttachment
             )
         }
     }

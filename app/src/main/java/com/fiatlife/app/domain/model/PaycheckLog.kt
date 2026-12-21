@@ -111,8 +111,9 @@ data class MonthlyTakeHomeProjection(
     val projectedDeductions: Double,
     val perPaycheckNet: Double,
     val loggedPaycheckCount: Int,
-    val remainingPaycheckCount: Int,
-    val scheduledPaychecksInMonth: Int,
+    /** Not a whole number when no payday is known to count from. */
+    val remainingPaycheckCount: Double,
+    val scheduledPaychecksInMonth: Double,
     val loggedOvertimeHours: Double,
     val loggedBonusTotal: Double,
     val source: MonthlyTakeHomeSource
@@ -236,21 +237,22 @@ object SalarySummary {
         return enumeratePaydays(anchor, config.payFrequency, start, end)
     }
 
+    /** A twelfth of a year's paychecks when no payday is known to count from. Mirrors web `paycheckCountInMonth`. */
     fun paycheckCountInMonth(
         config: SalaryConfig?,
         monthAnchorMillis: Long = System.currentTimeMillis()
-    ): Int {
-        if (config == null) return 0
+    ): Double {
+        if (config == null) return 0.0
         val scheduled = scheduledPaydaysInMonth(config, monthAnchorMillis)
-        if (scheduled.isNotEmpty()) return scheduled.size
+        if (scheduled.isNotEmpty()) return scheduled.size.toDouble()
         return when (config.payFrequency) {
-            PayFrequency.SEMIMONTHLY -> 2
-            PayFrequency.MONTHLY -> 1
+            PayFrequency.SEMIMONTHLY -> 2.0
+            PayFrequency.MONTHLY -> 1.0
             else -> {
-                val anchor = config.firstPaydayOfYearMillis ?: return 0
+                val anchor = config.firstPaydayOfYearMillis ?: return config.payFrequency.periodsPerYear / 12.0
                 val (start, end) = monthBoundsFromAnchor(monthAnchorMillis)
                 countPaychecksInRange(anchor, config.payFrequency, start, end)
-                    .coerceAtLeast(1)
+                    .coerceAtLeast(1).toDouble()
             }
         }
     }
@@ -287,15 +289,15 @@ object SalarySummary {
 
         val scheduled = scheduledPaydaysInMonth(config, monthAnchorMillis)
         val scheduledCount = if (scheduled.isNotEmpty()) {
-            scheduled.size
+            scheduled.size.toDouble()
         } else {
             paycheckCountInMonth(config, monthAnchorMillis)
         }
 
         val remainingCount = if (scheduled.isNotEmpty()) {
-            scheduled.count { startOfDay(it) !in loggedDays }
+            scheduled.count { startOfDay(it) !in loggedDays }.toDouble()
         } else {
-            (scheduledCount - logs.size).coerceAtLeast(0)
+            (scheduledCount - logs.size).coerceAtLeast(0.0)
         }
 
         val projectedRemainder = remainingCount * perPaycheckNet
@@ -305,7 +307,7 @@ object SalarySummary {
             (baseCalc.totalPreTaxDeductions + baseCalc.totalPostTaxDeductions)
 
         val source = when {
-            logs.isNotEmpty() && remainingCount == 0 -> MonthlyTakeHomeSource.LOGGED
+            logs.isNotEmpty() && remainingCount == 0.0 -> MonthlyTakeHomeSource.LOGGED
             logs.isNotEmpty() && remainingCount > 0 -> MonthlyTakeHomeSource.MIXED
             else -> MonthlyTakeHomeSource.ESTIMATED
         }

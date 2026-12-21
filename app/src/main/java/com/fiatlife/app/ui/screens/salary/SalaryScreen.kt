@@ -34,6 +34,8 @@ import com.fiatlife.app.ui.viewmodel.SalaryViewModel
 fun SalaryScreen(
     viewModel: SalaryViewModel = hiltViewModel()
 ) {
+    val household by viewModel.household.collectAsStateWithLifecycle()
+    household?.let { HouseholdPay(it, viewModel::openMine); return }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val calc = state.calculation
     val snackbarHostState = remember { SnackbarHostState() }

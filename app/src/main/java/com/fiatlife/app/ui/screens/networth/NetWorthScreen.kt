@@ -39,6 +39,7 @@ import com.fiatlife.app.domain.model.PhysicalCashAmounts
 import com.fiatlife.app.ui.components.SectionCard
 import com.fiatlife.app.ui.components.formatBalanceAsOf
 import com.fiatlife.app.ui.components.formatCurrency
+import com.fiatlife.app.ui.navigation.PersonBar
 import com.fiatlife.app.ui.navigation.Screen
 import com.fiatlife.app.ui.theme.LossRed
 import com.fiatlife.app.ui.theme.ProfitGreen
@@ -161,6 +162,7 @@ fun NetWorthScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            PersonBar()
             if (state.loading) {
                 Text("Loading net worth…", style = MaterialTheme.typography.bodyMedium)
             }
@@ -381,7 +383,8 @@ fun NetWorthScreen(
                         amount = amount,
                         notes = notes,
                         createdAt = base?.createdAt ?: 0L
-                    )
+                    ),
+                    base
                 )
                 cashDialogOpen = false
                 editingCash = null
@@ -414,7 +417,8 @@ fun NetWorthScreen(
                         notes = notes,
                         retirement = retirement,
                         createdAt = base?.createdAt ?: 0L
-                    )
+                    ),
+                    base
                 )
                 dialogOpen = false
                 editing = null

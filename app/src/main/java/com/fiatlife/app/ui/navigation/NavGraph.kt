@@ -11,14 +11,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,6 +24,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.fiatlife.app.ui.components.AppBanner
+import com.fiatlife.app.ui.components.PersonSwitch
 import com.fiatlife.app.ui.components.SyncStatusBar
 import com.fiatlife.app.ui.navigation.Screen
 import com.fiatlife.app.ui.screens.bills.BillDetailScreen
@@ -45,12 +40,12 @@ import com.fiatlife.app.ui.screens.goals.GoalsScreen
 import com.fiatlife.app.ui.screens.networth.NetWorthScreen
 import com.fiatlife.app.ui.screens.salary.SalaryScreen
 import com.fiatlife.app.ui.screens.settings.SettingsScreen
+import com.fiatlife.app.ui.screens.settings.StuckScreen
 import com.fiatlife.app.ui.viewmodel.MainAppViewModel
-import android.widget.Toast
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FiatLifeNavGraph(onLogout: () -> Unit = {}) {
+fun FiatLifeNavGraph() {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -64,7 +59,6 @@ fun FiatLifeNavGraph(onLogout: () -> Unit = {}) {
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { MainAppSnackbarHost() },
         topBar = {
             if (!hideGlobalTopBar) {
                 MainAppTopBar(
@@ -121,10 +115,13 @@ fun FiatLifeNavGraph(onLogout: () -> Unit = {}) {
         }
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
-            MainAppSyncBar()
+            val review = { navController.navigate(Screen.Stuck.route) { launchSingleTop = true } }
+            if (!hideGlobalTopBar && currentScreen != Screen.Stuck) MainAppSyncBar(review)
+            if (currentScreen in Screen.personScreens) PersonBar()
             NavHost(
                 navController = navController,
-                startDestination = Screen.Dashboard.route
+                startDestination = Screen.Dashboard.route,
+                modifier = Modifier.weight(1f)
             ) {
                 composable(Screen.Dashboard.route) {
                     DashboardScreen(navController = navController)
@@ -154,7 +151,10 @@ fun FiatLifeNavGraph(onLogout: () -> Unit = {}) {
                     BudgetScreen()
                 }
                 composable(Screen.Settings.route) {
-                    SettingsScreen(onLogout = onLogout)
+                    SettingsScreen()
+                }
+                composable(Screen.Stuck.route) {
+                    StuckScreen()
                 }
                 composable(
                     route = Screen.BillDetail.route,
@@ -188,6 +188,8 @@ fun FiatLifeNavGraph(onLogout: () -> Unit = {}) {
                     )
                 }
             }
+            // These screens draw their own top bar, up under the clock.
+            if (hideGlobalTopBar) MainAppSyncBar(review)
         }
     }
 }
@@ -212,8 +214,8 @@ private fun MainAppTopBar(
             subtitle = subtitle,
             isConnected = mainState.isConnected,
             hasData = mainState.hasData,
-            isSyncing = mainState.isManualSyncing,
-            onSyncClick = { mainViewModel.manualSyncFromRelay() },
+            isSyncing = mainState.isSyncing,
+            onSyncClick = mainViewModel::sync,
             onBack = onBack,
             actions = {
                 IconButton(onClick = onSettingsClick) {
@@ -225,50 +227,16 @@ private fun MainAppTopBar(
 }
 
 @Composable
-private fun MainAppSyncBar() {
+private fun MainAppSyncBar(onReview: () -> Unit) {
     val mainViewModel: MainAppViewModel = hiltViewModel()
     val mainState by mainViewModel.state.collectAsStateWithLifecycle()
-
-    SyncStatusBar(
-        pending = mainState.pendingSync,
-        failed = mainState.failedSync,
-        onRetry = { mainViewModel.retryFailedSync() },
-    )
+    SyncStatusBar(mainState.waiting, mainState.stuck, mainState.problem, onReview)
 }
 
+/** Whose figures to show, for screens that can show one person's. */
 @Composable
-private fun MainAppSnackbarHost() {
+fun PersonBar() {
     val mainViewModel: MainAppViewModel = hiltViewModel()
     val mainState by mainViewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    var manualSyncStarted by remember { mutableStateOf(false) }
-    val snackbarHostState = remember { SnackbarHostState() }
-    var lastFailedSync by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(mainState.isManualSyncing) {
-        if (mainState.isManualSyncing) {
-            manualSyncStarted = true
-            Toast.makeText(context, "Syncing with relay…", Toast.LENGTH_SHORT).show()
-        } else if (manualSyncStarted) {
-            manualSyncStarted = false
-            Toast.makeText(context, "Sync complete", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    LaunchedEffect(mainState.failedSync) {
-        val failed = mainState.failedSync
-        if (failed > lastFailedSync) {
-            val result = snackbarHostState.showSnackbar(
-                message = "$failed change${if (failed == 1) "" else "s"} not synced",
-                actionLabel = "Retry",
-                duration = SnackbarDuration.Long,
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                mainViewModel.retryFailedSync()
-            }
-        }
-        lastFailedSync = failed
-    }
-
-    SnackbarHost(snackbarHostState)
+    PersonSwitch(mainState.people, mainState.person, mainState.me, mainViewModel::show)
 }

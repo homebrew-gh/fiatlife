@@ -97,7 +97,7 @@ class GoalsViewModel @Inject constructor(
         viewModelScope.launch {
             uiOverlay.update { it.copy(isSaving = true) }
             try {
-                repository.saveGoal(goal)
+                repository.saveGoal(goal, uiOverlay.value.editingGoal)
                 uiOverlay.update {
                     it.copy(isSaving = false, showAddDialog = false, editingGoal = null)
                 }

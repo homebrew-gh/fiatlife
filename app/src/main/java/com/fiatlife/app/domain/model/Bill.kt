@@ -281,8 +281,27 @@ data class Bill(
     /** When set, this bill is paid from this bank account (Settings → Payment accounts). */
     val payFromBankAccountId: String? = null,
     /** When set, this bill is paid from this credit/loan account (Debt tab). */
-    val payFromCreditAccountId: String? = null
+    val payFromCreditAccountId: String? = null,
+    /** Whose bill it is in a shared household (a user id); null counts as whoever entered it. */
+    val personUserId: String? = null,
+    /** Whether someone outside the household pays it: none, full, or partial with [coveredAmount]. */
+    val coverage: String = "none",
+    val coveredAmount: Double? = null,
+    val coveredBy: String = ""
 ) {
+    /** What the household itself pays of [full]: all of it, less the part someone else covers. */
+    fun carriedAmount(full: Double): Double = when (coverage) {
+        "full" -> 0.0
+        "partial" -> (full - (coveredAmount ?: 0.0)).coerceAtLeast(0.0)
+        else -> full
+    }
+
+    /** The bill as totals count it. Lists show the bill itself, in full. Mirrors web `carriedBill`. */
+    fun carried(): Bill =
+        if (coverage != "full" && coverage != "partial") this
+        else copy(amount = carriedAmount(effectiveAmountDue()), creditCardDetails = null)
+
+
     /** Resolved subcategory: [subcategory] if set, else derived from legacy [category]. */
     val effectiveSubcategory: BillSubcategory
         get() = subcategory ?: fromLegacyCategory(category)
@@ -389,10 +408,14 @@ data class Bill(
             occurrence = applyDueDayForMonthBased(occurrence, dueDay.coerceIn(1, 31), unit)
         }
 
+        // Nothing was due before the first date of a bill that counts from the day it was added. A new
+        // monthly or yearly bill still counts in full: this feeds the monthly totals.
+        val counted = countsFromAdded() && frequency != BillFrequency.MONTHLY && frequency != BillFrequency.ANNUALLY
+        val first = if (renewalDateMillis == null && !isCreditOrLoan() && counted) firstDueSinceAdded(System.currentTimeMillis()) else Long.MIN_VALUE
         var count = 0
         var cursor = occurrence
         while (cursor in monthStart..monthEnd) {
-            count++
+            if (cursor >= first) count++
             cursor = addRecurrence(cursor, unit, interval)
             cursor = applyDueDayForMonthBased(cursor, dueDay.coerceIn(1, 31), unit)
         }
@@ -400,10 +423,9 @@ data class Bill(
     }
 
     /** Next due date (start of day) in ms. Handles MONTHLY; other frequencies use similar logic. */
-    fun nextDueDateMillis(): Long? {
+    fun nextDueDateMillis(now: Long = System.currentTimeMillis()): Long? {
         if (!isRecurring) return oneTimeDueDateMillis()
         if (isCreditOrLoan()) {
-            val now = System.currentTimeMillis()
             // Revolving debt: date only advances when the prior due date has passed.
             return creditLoanUpcomingDue(now)
         }
@@ -412,7 +434,7 @@ data class Bill(
             val (unit, interval) = recurrenceConfig()
             var next: Long = explicitRenewal
             if (isPaid) {
-                val reference = lastPaidDate ?: System.currentTimeMillis()
+                val reference = lastPaidDate ?: now
                 while (next <= reference) {
                     next = addRecurrence(next, unit, interval)
                     next = applyDueDayForMonthBased(next, dueDay.coerceIn(1, 31), unit)
@@ -421,25 +443,26 @@ data class Bill(
             return next
         }
         // No explicit renewal: don't advance the displayed due date until user marks paid for current cycle.
-        val next = nextDueFromFrequency() ?: return null
-        val now = System.currentTimeMillis()
+        val next = nextDueFromFrequency(now) ?: return null
         val (unit, interval) = recurrenceConfig()
         val previous = addRecurrence(next, unit, -interval)
         val previousDue = applyDueDayForMonthBased(previous, dueDay.coerceIn(1, 31), unit)
-        val currentCycleDue = if (previousDue <= now) previousDue else next
+        // A bill that counts from the day it was added was never due before its first date.
+        val existed = !countsFromAdded() || previousDue >= firstDueSinceAdded(now)
+        val currentCycleDue = if (previousDue <= now && existed) previousDue else next
         val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
         val paidAndPastReset = lastPaidDate != null && now >= lastPaidDate + sevenDaysMs
         // Payment in history for this cycle (on or after previousDue) → show next cycle even without 7-day reset.
         val paidForCycleInHistory = paymentHistory.any { it.date >= previousDue && it.amount > 0.0 }
         return when {
-            isPaidForCurrentCycle() -> next
+            isPaidForCurrentCycle(now) -> next
             paidAndPastReset -> next
             paidForCycleInHistory -> next
             else -> currentCycleDue
         }
     }
 
-    private fun nextDueFromFrequency(): Long? {
+    private fun nextDueFromFrequency(now: Long): Long? {
         val anchor = initialPurchaseDateMillis
         if (anchor != null) {
             val (unit, interval) = recurrenceConfig()
@@ -448,14 +471,14 @@ data class Bill(
             var next = applyDueDayForMonthBased(startOfDayMillis(anchor), dueDay.coerceIn(1, 31), unit)
             next = addRecurrence(next, unit, interval)
             next = applyDueDayForMonthBased(next, dueDay.coerceIn(1, 31), unit)
-            while (next <= System.currentTimeMillis()) {
+            while (next <= now) {
                 next = addRecurrence(next, unit, interval)
                 next = applyDueDayForMonthBased(next, dueDay.coerceIn(1, 31), unit)
             }
             return next
         }
 
-        val cal = java.util.Calendar.getInstance()
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
         val day = dueDay.coerceIn(1, 31)
         when (frequency) {
             BillFrequency.MONTHLY -> {
@@ -464,7 +487,7 @@ data class Bill(
                 cal.set(java.util.Calendar.MINUTE, 0)
                 cal.set(java.util.Calendar.SECOND, 0)
                 cal.set(java.util.Calendar.MILLISECOND, 0)
-                if (cal.timeInMillis <= System.currentTimeMillis())
+                if (cal.timeInMillis <= now)
                     cal.add(java.util.Calendar.MONTH, 1)
                 cal.set(java.util.Calendar.DAY_OF_MONTH, day.coerceIn(1, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
                 return cal.timeInMillis
@@ -476,36 +499,34 @@ data class Bill(
                 cal.set(java.util.Calendar.MINUTE, 0)
                 cal.set(java.util.Calendar.SECOND, 0)
                 cal.set(java.util.Calendar.MILLISECOND, 0)
-                if (cal.timeInMillis <= System.currentTimeMillis())
+                if (cal.timeInMillis <= now)
                     cal.add(java.util.Calendar.YEAR, 1)
                 return cal.timeInMillis
             }
             else -> {
-                cal.set(java.util.Calendar.DAY_OF_MONTH, day.coerceIn(1, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
-                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                cal.set(java.util.Calendar.MINUTE, 0)
-                cal.set(java.util.Calendar.SECOND, 0)
-                cal.set(java.util.Calendar.MILLISECOND, 0)
-                while (cal.timeInMillis <= System.currentTimeMillis()) {
-                    when (frequency) {
-                        BillFrequency.WEEKLY -> cal.add(java.util.Calendar.WEEK_OF_YEAR, 1)
-                        BillFrequency.BIWEEKLY -> cal.add(java.util.Calendar.WEEK_OF_YEAR, 2)
-                        BillFrequency.BIMONTHLY -> cal.add(java.util.Calendar.MONTH, 2)
-                        BillFrequency.QUARTERLY -> cal.add(java.util.Calendar.MONTH, 3)
-                        BillFrequency.SEMIANNUALLY -> cal.add(java.util.Calendar.MONTH, 6)
-                        else -> cal.add(java.util.Calendar.MONTH, 1)
-                    }
-                    cal.set(java.util.Calendar.DAY_OF_MONTH, day.coerceIn(1, cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)))
-                }
-                return cal.timeInMillis
+                // Every week, two weeks, or 2, 3 or 6 months: the due day alone doesn't say which one.
+                val (unit, interval) = copy(recurrenceUnit = null, recurrenceIntervalCount = 1).recurrenceConfig()
+                var next = firstDueSinceAdded(now)
+                while (next <= now) next = applyDueDayForMonthBased(addRecurrence(next, unit, interval), day, unit)
+                return next
             }
         }
     }
 
+    /** Whether this bill's dates count from the day it was added (SCHEMA §6.1, Sam's ruling). */
+    private fun countsFromAdded(): Boolean =
+        initialPurchaseDateMillis == null
+
+    /** The first due day on or after the day the bill was added. */
+    private fun firstDueSinceAdded(now: Long): Long {
+        val added = startOfDayMillis(if (createdAt > 0) createdAt else now)
+        val due = dueDateForMonth(added)
+        return if (due >= added) due else shiftCreditLoanCycle(due, 1)
+    }
+
     /** Most recent due date (start of day) that is <= now; null if none. Used to detect past due. */
-    fun lastDueDateMillis(): Long? {
+    fun lastDueDateMillis(now: Long = System.currentTimeMillis()): Long? {
         if (isCreditOrLoan()) {
-            val now = System.currentTimeMillis()
             val currentDue = dueDateForMonth(now)
             if (now > endOfDayMillis(currentDue) && !hasQualifyingPaymentForCycle(currentDue)) {
                 return currentDue
@@ -515,20 +536,22 @@ data class Bill(
         }
         if (!isRecurring) {
             val due = oneTimeDueDateMillis() ?: return null
-            return if (due <= System.currentTimeMillis()) due else null
+            return if (due <= now) due else null
         }
         if (renewalDateMillis != null) {
             if (!isPaid) {
                 val due = renewalDateMillis
-                return if (due <= System.currentTimeMillis()) due else null
+                return if (due <= now) due else null
             }
-            val next = nextDueDateMillis() ?: return null
+            val next = nextDueDateMillis(now) ?: return null
             val (unit, interval) = recurrenceConfig()
             val previous = addRecurrence(next, unit, -interval)
-            return if (previous <= System.currentTimeMillis()) previous else null
+            return if (previous <= now) previous else null
         }
 
-        val next = nextDueDateMillis() ?: return null
+        val next = nextDueDateMillis(now) ?: return null
+        // An unpaid due date that has come is itself the latest one.
+        if (next <= now) return next
         val cal = java.util.Calendar.getInstance()
         cal.timeInMillis = next
         when (frequency) {
@@ -540,17 +563,18 @@ data class Bill(
             BillFrequency.SEMIANNUALLY -> cal.add(java.util.Calendar.MONTH, -6)
             BillFrequency.ANNUALLY -> cal.add(java.util.Calendar.YEAR, -1)
         }
-        val lastDue = cal.timeInMillis
-        return if (lastDue <= System.currentTimeMillis()) lastDue else null
+        // Back to the 31st after a month that stopped at the 30th.
+        val unit = if (frequency == BillFrequency.WEEKLY || frequency == BillFrequency.BIWEEKLY) BillRecurrenceUnit.WEEK else BillRecurrenceUnit.MONTH
+        val lastDue = applyDueDayForMonthBased(cal.timeInMillis, dueDay.coerceIn(1, 31), unit)
+        return if (lastDue <= now) lastDue else null
     }
 
     /** True if this bill is not paid and the due date (end of due day) has passed. */
-    fun isPastDue(): Boolean {
+    fun isPastDue(now: Long = System.currentTimeMillis()): Boolean {
         if (isCancelled) return false
         if (isCreditOrLoan()) {
             // No payment ever recorded in the app => don't assume missed payments (e.g. card added after due date).
             if (paymentHistory.isEmpty() && lastPaidDate == null) return false
-            val now = System.currentTimeMillis()
             val currentDue = dueDateForMonth(now)
             if (now <= endOfDayMillis(currentDue)) return false
             if (hasQualifyingPaymentForCycle(currentDue)) return false
@@ -562,19 +586,19 @@ data class Bill(
             } || (lastPaidDate?.let { it > endOfDayMillis(currentDue) && it <= now } == true)
             return !paidAfterDue
         }
-        if (isPaidForCurrentCycle()) return false
+        if (isPaidForCurrentCycle(now)) return false
         if (!isRecurring) {
             val due = oneTimeDueDateMillis() ?: return false
             val endOfDueDay = due + 86_400_000L - 1
-            return System.currentTimeMillis() > endOfDueDay
+            return now > endOfDueDay
         }
         // For anchored recurrence, bill cannot be overdue before the first cycle due date.
         initialPurchaseDateMillis?.let { anchor ->
             val firstDue = firstDueDateFromAnchor(anchor)
             val firstDueEnd = firstDue + 86_400_000L - 1
-            if (System.currentTimeMillis() <= firstDueEnd) return false
+            if (now <= firstDueEnd) return false
         }
-        val lastDue = lastDueDateMillis() ?: return false
+        val lastDue = lastDueDateMillis(now) ?: return false
         // Never mark a bill overdue before its first cycle after creation/start date.
         val startAnchor = initialPurchaseDateMillis ?: createdAt.takeIf { it > 0 }
         if (startAnchor != null && lastDue < startOfDayMillis(startAnchor)) return false
@@ -583,7 +607,7 @@ data class Bill(
             paymentHistory.any { it.date >= lastDue && it.amount > 0.0 }
         if (paidForThisCycle) return false
         val endOfDueDay = lastDue + 86400_000L - 1
-        return System.currentTimeMillis() > endOfDueDay
+        return now > endOfDueDay
     }
 
     /**

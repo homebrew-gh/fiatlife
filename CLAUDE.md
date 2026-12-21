@@ -4,7 +4,7 @@ Privacy-first personal finance app (paycheck/tax calculator, bills, goals, budge
 
 There are **two clients over the same relay data**, and they must stay compatible:
 
-- **Android app** (`app/`) — Kotlin, the original client.
+- **Android app** (`app/`) — Kotlin, the original client. From 2.0.0 it reads and writes through `server/` (`data/server/`); its relay and Blossom code is left in place, unused.
 - **Web app + server** (`apps/web/`) — React SPA + Rust backend, shipped to StartOS up to 0.4.0; from 2.0.0 `packages/start9/` ships the SPA on `server/` instead.
 
 ## Layout
@@ -12,11 +12,13 @@ There are **two clients over the same relay data**, and they must stay compatibl
 ```
 app/                      Android app (only Gradle module; settings.gradle.kts includes :app)
   src/main/java/com/fiatlife/app/
-    data/blossom|local|network|nostr|notification|repository|security|sync
+    data/server/          FiatLife server client: ServerSession (sign-in), RecordStore (cache + offline queue), Syncer, RecordMap (JSON mapping)
+    data/notification|repository|security
+    data/blossom|local|network|nostr   the relay app's; unused except the signers in nostr/
     di/                   Hilt modules (AppModule, DatabaseModule incl. Room migrations)
     domain/model/         Domain models + pure business logic (tax math, net worth, SimpleFIN…)
     ui/components|navigation|screens|theme|viewmodel
-  src/test/               JVM unit tests (domain/model only)
+  src/test/               JVM unit tests; data/server tests run a real server (cargo build --locked in server/ first)
 apps/web/web/             React 18 + Vite + TypeScript + Tailwind SPA (src/lib = domain logic, src/routes, src/components)
 apps/web/server/          Rust (axum/tokio) backend: seals nsec at rest, talks to relay, SimpleFIN, BTC price, Blossom
 apps/web/Dockerfile       Builds SPA + server into one image
@@ -49,10 +51,12 @@ Start9 (`packages/start9`): `npm ci && make x86-import` → `fiatlife_x86_64.s9p
 ## Architecture & conventions (Android)
 
 - **MVVM + clean-ish layering**: Compose screens → Hilt `@HiltViewModel`s (`ui/viewmodel`) → `@Singleton` repositories (`data/repository`) → Room DAOs + `NostrClient`. Business logic belongs in `domain/model` as pure Kotlin so it's unit-testable.
-- **DI**: Hilt everywhere (`@Inject constructor`, modules in `di/`). WorkManager workers use `androidx.hilt.work` (`BillReminderWorker`, `SimpleFinSyncWorker`).
+- **DI**: Hilt everywhere (`@Inject constructor`, modules in `di/`). WorkManager workers use `androidx.hilt.work` (`BillReminderWorker`, which syncs before it picks the day's reminders).
 - **Room as a JSON cache**: entities mostly store the whole domain object as `jsonData` (kotlinx-serialization) plus a few indexed columns (`id`, `category`/`type`, `updatedAt`). Domain models are `@Serializable` data classes.
+- **Databases**: `fiatlife_server.db` (`ServerDatabase`) is a cache of the server. The relay app's `fiatlife_db` and its preferences are never opened or cleared: a pasted key there may be someone's only copy.
 - **Room migrations**: `exportSchema = false`, no destructive fallback. When adding/changing an entity: bump `version` in `FiatLifeDatabase`, add a `MIGRATION_N_N+1` in `di/DatabaseModule.kt`, and register it in `addMigrations(...)`. Never edit an old migration.
-- **Repository pattern**: save = upsert locally first, then (if `nostrClient.hasSigner`) `publishEncryptedAppData("fiatlife/<type>/<uuid>", json)`; publish failures are logged, not thrown. `syncFromNostr()` pulls kind-30078 events, decrypts, and writes to Room. Decode defensively (see `GoalRepository.decodeGoalSafely`) — unknown/broken payloads are skipped, not fatal. Use `Log` with a file-level `TAG`.
+- **Repositories (2.0.0)**: save = `RecordStore.save(type, value)`, which writes the phone's copy and queues the edit; `Syncer` sends it with `expected_version` and reads the change feed. A clash waits on the Review screen (`StuckScreen`). New fields go in `RecordMap`.
+- **Repository pattern (relay app, unused)**: save = upsert locally first, then (if `nostrClient.hasSigner`) `publishEncryptedAppData("fiatlife/<type>/<uuid>", json)`; publish failures are logged, not thrown. `syncFromNostr()` pulls kind-30078 events, decrypts, and writes to Room. Decode defensively (see `GoalRepository.decodeGoalSafely`) — unknown/broken payloads are skipped, not fatal. Use `Log` with a file-level `TAG`.
 - **Nostr**: kind 30078 parameterized-replaceable events, `d` tag = `fiatlife/<type>/<id>` (`fiatlife/salary` is singular). Content is NIP-44 v2 encrypted to the user's own pubkey. Auth via NIP-42. Signers implement `NostrSigner`: `LocalSigner` (in-app key) or `AmberSigner` (NIP-55 external signer). Deletes = tombstone `{"deleted":true}` + NIP-09 kind-5. CypherLog subscription events are interop data — see `docs/CYPHERLOG_*`.
 - **UI**: Jetpack Compose + Material 3, strong skipping enabled. Navigation via `navigation-compose` (`ui/navigation`).
 

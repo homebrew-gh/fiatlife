@@ -1,8 +1,10 @@
 package com.fiatlife.app.ui.viewmodel
 
+import com.fiatlife.app.data.server.Person
 import com.fiatlife.app.domain.model.BillWithSource
 import com.fiatlife.app.domain.model.CreditAccountType
 import com.fiatlife.app.domain.model.currentMortgagePaymentSnapshot
+import com.fiatlife.app.ui.components.billShareNotes
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -20,6 +22,8 @@ data class BillCardUiModel(
     val showPastDue: Boolean = false,
     val amountDue: Double = 0.0,
     val treatMortgageRentAsMortgage: Boolean = false,
+    /** Whose it is, and who else pays. */
+    val notes: List<String> = emptyList(),
     val mortgageSnapshot: com.fiatlife.app.domain.model.MortgagePaymentSnapshot? = null
 )
 
@@ -30,7 +34,8 @@ private val billCardDateFormat = ThreadLocal.withInitial {
 internal fun buildBillCardUiModel(
     item: BillWithSource,
     creditAccountsById: Map<String, com.fiatlife.app.domain.model.CreditAccount>,
-    now: Long = System.currentTimeMillis()
+    now: Long = System.currentTimeMillis(),
+    people: List<Person> = emptyList()
 ): BillCardUiModel {
     val bill = item.bill
     val linkedId = bill.linkedCreditAccountId
@@ -75,6 +80,7 @@ internal fun buildBillCardUiModel(
         showPastDue = showPastDue,
         amountDue = linkedAccount?.effectiveAmountDue() ?: bill.effectiveAmountDue(),
         treatMortgageRentAsMortgage = linkedAccount?.type == CreditAccountType.MORTGAGE,
+        notes = billShareNotes(bill, people),
         mortgageSnapshot = linkedAccount?.let { currentMortgagePaymentSnapshot(it) }
     )
 }
