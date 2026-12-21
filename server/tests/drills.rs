@@ -106,6 +106,7 @@ mod process {
             let child = Command::new(BIN)
                 .args(["serve", "--data", data, "--listen", &format!("127.0.0.1:{port}"), "--public-url", &format!("http://127.0.0.1:{port}")])
                 .env("RUST_LOG", "error")
+                .env("FIATLIFE_BTC_PRICE", "off")
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()

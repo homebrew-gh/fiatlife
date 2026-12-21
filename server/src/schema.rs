@@ -355,4 +355,11 @@ CREATE TABLE import_items (
   PRIMARY KEY (household_id, user_id, address)
 );
 ",
+}, Migration {
+    id: "fiatlife_0003",
+    // When SimpleFIN was last asked (whatever came of it), and failures in a row.
+    sql: "
+ALTER TABLE simplefin_connections ADD COLUMN last_attempt_utc TEXT;
+ALTER TABLE simplefin_connections ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+",
 }];

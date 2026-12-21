@@ -11,31 +11,45 @@ use std::sync::Arc;
 
 use homebrew_server::App;
 
+pub mod btc;
 pub mod cards;
 pub mod check;
 pub mod files;
 pub mod import;
 pub mod jobs;
 pub mod mcp;
+pub mod net;
 pub mod routes;
 pub mod rules;
 pub mod schema;
+pub mod simplefin;
 pub mod types;
 
 /// The app description the crate runs.
 pub fn app() -> App {
+    app_with(Arc::new(net::Real), btc::Prices::from_env())
+}
+
+/// The app on a given network: the real one, or a test's.
+pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
     let mut a = App::new("fiatlife", env!("CARGO_PKG_VERSION"), schema::MIGRATIONS);
     a.records = types::record_types();
     // Household records are shared work (SCHEMA §1.4, proposal F7).
     a.edit_policy = homebrew_server::records::EditPolicy::HouseholdContributors;
-    a.routes = Some(Arc::new(|t| {
+    let n = net.clone();
+    a.routes = Some(Arc::new(move |t| {
         routes::register(t);
         files::register(t);
         import::register(t);
+        simplefin::register(t, n.clone());
     }));
-    a.jobs = vec![("bill_due_scan", jobs::bill_due_scan_handler())];
-    a.events = vec![jobs::BILL_DUE];
-    a.scheduler = vec![jobs::producer()];
+    a.jobs = vec![
+        ("bill_due_scan", jobs::bill_due_scan_handler()),
+        ("simplefin_sync", simplefin::sync_handler(net.clone())),
+        ("btc_price", btc::price_handler(net, prices.clone())),
+    ];
+    a.events = vec![jobs::BILL_DUE, simplefin::FAILED];
+    a.scheduler = vec![jobs::producer(), simplefin::producer(), btc::producer(prices)];
     a.mcp_tools = mcp::tools();
     a.file_refs = vec![("record_files", "sha256")];
     a.checks = vec![Arc::new(check::due_dates), Arc::new(check::sharing)];

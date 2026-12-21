@@ -16,7 +16,9 @@ async fn TestInvServerNeverPublishesRecords() {
         // The importer checks an export's signatures (B14: from the zip alone), so it may name events.
         let importer = f.path().starts_with(&import);
         for word in ["ws://", "wss://", "TcpStream", "reqwest", "tungstenite", "nostr::", "EventBuilder", "outbound", "30078", "sign_with"] {
-            let allowed = importer && ["nostr::", "30078"].contains(&word);
+            // One file may reach out, and only through the crate's clients.
+            let net = f.file_name() == "net.rs";
+            let allowed = importer && ["nostr::", "30078"].contains(&word) || net && word == "outbound";
             assert!(allowed || !text.contains(word), "[F9][B14] {} mentions {word}", f.path().display());
         }
         files += 1;

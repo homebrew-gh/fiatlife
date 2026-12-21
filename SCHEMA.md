@@ -1,6 +1,6 @@
 # FiatLife server: specification and schema
 
-Status: **schema approved by Sam, 21 Dec 2026.** Built so far: the server core (M1) and the importer (M2, in progress). Milestone bars are in [`MILESTONES.md`](MILESTONES.md), the rules that must
+Status: **schema approved by Sam, 21 Dec 2026.** Built so far: the server core (M1), the importer (M2) and the integrations (M4, in progress). Milestone bars are in [`MILESTONES.md`](MILESTONES.md), the rules that must
 stay true in [`INVARIANTS.md`](INVARIANTS.md), and anything that changes or extends a shared
 mechanism (BACKEND.md, the shared crate, PLAN.md, the export format) in
 [`PROPOSALS.md`](PROPOSALS.md). Sam's answers to the open questions are in [§11](#11-decisions-answered-by-sam-20-dec-2026).
@@ -646,6 +646,8 @@ CREATE TABLE simplefin_connections (
   fetches_today       INTEGER NOT NULL DEFAULT 0,
   fetch_day           TEXT,                 -- home-zone date fetches_today counts
   imported_from       TEXT,                 -- 'nostr:<event id>' when it came from the export
+  last_attempt_utc    TEXT,                 -- when SimpleFIN was last asked, whatever came of it
+  failures            INTEGER NOT NULL DEFAULT 0,  -- in a row
   PRIMARY KEY (household_id, user_id)
 );
 
@@ -718,9 +720,9 @@ crate's restore:
 | `GET /households/{slug}/bills/due?within_days=30` | `read` | Live, uncancelled bills the caller can see with `next_due_date` ≤ today + `within_days` (0–366), overdue first: `{"due": [{ref, id, person, coverage, name, amount, carried_amount, next_due_date, days_until, auto_pay}], "debt": [{ref, id, person, name, amount, next_due_date, days_until}], "total": {count, amount, carried_amount}, "by_person": {"<user id>": {…as total}, "joint": {…}}}`. Takes `owner=` (§1.6). `debt` is credit accounts' minimum payments by their `due_day`, leaving out an account that a live bill already stands for (`credit_account_id`), so nothing counts twice; `total` and `by_person` count both lists |
 | `GET /households/{slug}/net-worth` | `read` | From records the caller can see only: `{cash, physical_cash, invested, bitcoin_sats, bitcoin_usd, btc_price: {usd, as_of_utc, source} \| null, home_value, mortgage_debt, other_debt, assets, debt, total, by_person: {"<user id>": {…same fields}, "joint": {…}}}`; takes `owner=` (§1.6), money as strings, the same sums as `netWorth.ts` and Android's net-worth code today (shared vectors, F5) |
 | `GET /households/{slug}/companies/{id}/history` | `read` | The company's bills and payments the caller can see, newest first, with totals: what `companyHistory.ts` computes today |
-| `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, accounts: [simplefin_accounts rows]}`. Never the URL |
-| `POST /households/{slug}/simplefin/connect` | session | `{setup_token}`: claims the access URL from SimpleFIN through the outbound client, stores it (§2.16), then queues a sync. A failure is one fixed text |
-| `POST /households/{slug}/simplefin/sync` | session | Queues `simplefin_sync` now (deduped; the daily cap in §6.2 still applies) |
+| `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, next_sync_after_utc, accounts: [simplefin_accounts rows]}`; without one, `{connected: false, accounts: []}`. Never the URL |
+| `POST /households/{slug}/simplefin/connect` | session | `{setup_token}`: claims the access URL from SimpleFIN through the outbound client, stores it (§2.16), then queues a sync. Replaces any connection the caller has. A failure is one fixed text |
+| `POST /households/{slug}/simplefin/sync` | session | Queues `simplefin_sync` now. `202` with the connection and `queued`, which is false inside the hour after the last fetch or when one is already waiting |
 | `DELETE /households/{slug}/simplefin` | session, step-up | Deletes the credential, the connection and its account list. Linked accounts keep their last balances |
 | `POST /households/{slug}/share` | session, owner of every record named | `{visibility, types?: [...], ids?: [...]}`: changes the visibility of many of the caller's own records in one transaction, with the same checks as one edit (children follow their parent; a record that wider records point at can't be narrowed) (§1.6) |
 | `GET /btc/price` | `read` | The cached price `{usd, as_of_utc, source}` (§6.3) or `404` before the first fetch |
@@ -792,7 +794,7 @@ Kinds every app has (crate): `notify`, `backup_db`, `cleanup`. FiatLife adds:
 | Kind | `dedupe_key` | Does |
 |---|---|---|
 | `bill_due_scan` | `bill_due_scan:<household id>:<local date>` | Once a day: recomputes `next_due_date` for bills whose date has passed, then queues `bill_due` notices (§7) |
-| `simplefin_sync` | `simplefin_sync:<household id>:<user id>:<hour>` | Fetches balances for one connection and applies them (§6.2) |
+| `simplefin_sync` | `simplefin_sync:<household id>:<user id>` | Fetches balances for one connection and applies them (§6.2) |
 | `btc_price` | `btc_price:<UTC hour>` | Refreshes the cached BTC/USD price (§6.3) |
 
 What an import cut short leaves behind is removed at startup, before anything is served, not by a job
@@ -801,7 +803,8 @@ What an import cut short leaves behind is removed at startup, before anything is
 The scheduler is the crate's (HS §3.10): startup, then every minute, in the home zone
 (`FIATLIFE_TIMEZONE`, else the machine's, else UTC). Each pass queues today's `bill_due_scan` per
 household, `simplefin_sync` per connection every 6 hours (as Android's `SimpleFinSyncWorker` does
-today), and `btc_price` hourly.
+today, counted from the last time it was asked), and `btc_price` hourly while someone has a bitcoin
+wallet.
 
 Job writes are fenced commits (B §12). A write a job makes to a record goes through the same
 `expected_version` path as a person's, so it never overwrites a newer edit; it records
@@ -822,6 +825,8 @@ Where the web and Android code disagreed, or never finished, Sam ruled on 21 Dec
   is skipped (the 31st: 28 February, then 31 March). Android already does this; the web app didn't.
 - **Weekly and biweekly bills with no start or renewal date** count from the first `due_day` on or
   after the day the bill was added, and are never due before it.
+- **Bills every 2, 3 or 6 months with no start or renewal date** count the same way. Both old apps
+  counted from the current month, so such a bill showed as due almost monthly.
 
 ### 6.2 SimpleFIN sync
 
@@ -829,23 +834,31 @@ Where the web and Android code disagreed, or never finished, Sam ruled on 21 Dec
   internet; never a local address).
 - **At most 24 fetches per connection per home-zone day** (SimpleFIN Bridge's limit, shared by
   every client today), counted in `simplefin_connections.fetches_today`; a sync over the cap is
-  skipped, not failed. No fetch within an hour of the last one (`MIN_REFETCH_MS` today).
+  skipped, not failed. No fetch within an hour of the last one (`MIN_REFETCH_MS` today). A fetch is
+  counted before it is made, so a crash can't give one back, and a failed one counts too. An imported
+  connection starts from the old app's last fetch.
+- Only `https`, to a public address; the name and password travel apart from the address, so no error
+  can show them. An answer that arrives after the person disconnected or connected again is dropped.
 - Applies balances only to the person's own records linked by `simplefin_account_key`:
   bank accounts get `balance`, `available_balance`, `balance_as_of_utc`; credit accounts get
   `simplefin_balance`, `simplefin_balance_as_of_utc` and `current_balance`, under today's rule
   ("a manual balance stands until the institution reports a different amount",
   `debtAccountsNeedingBalanceUpdate`). An older balance date never replaces a newer one.
-- Each changed record is one write with its current version; a clash with a person's edit retries
-  on the next sync.
+- The changes are made on the records as they are when the answer arrives, each as one edit, so what
+  a person changed meanwhile stays; an edit they make on an older copy gets the usual `409`. A record
+  that can't be changed is skipped without stopping the rest.
 - A failure records `last_result = 'failed'` and, after three in a row, a `simplefin_failed`
-  notice (§7). Remote error text goes to the log only.
+  notice (§7), once until a sync works again. An address that no longer opens is `needs_reentry`: told
+  at once, and not tried again until the person reconnects. SimpleFIN's own error text can name a
+  bank, so it is neither shown nor logged, only counted.
 
 ### 6.3 BTC price
 
 Today's order: the person's own mempool (`FIATLIFE_MEMPOOL_URL`, set on StartOS when the mempool
 package is installed; reached as an admin integration, so it must be in
 `FIATLIFE_OUTBOUND_ALLOW`), then mempool.space, then Coinbase. Requests carry no user data. The
-price is cached in `server_meta` (`btc_price_json`); it is not a record.
+price is cached in `server_meta` (`btc_price_json`); it is not a record. When nobody answers, the last
+price stays, with its time. `FIATLIFE_BTC_PRICE=off` turns the requests off.
 
 ## 7. Notification events
 

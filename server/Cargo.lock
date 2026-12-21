@@ -488,6 +488,7 @@ name = "fiatlife"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "homebrew-server",
  "jiff",
  "nostr",
@@ -496,6 +497,8 @@ dependencies = [
  "serde_json",
  "time",
  "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

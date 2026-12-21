@@ -14,7 +14,7 @@ fn check(dir: &std::path::Path) -> (bool, String) {
 
 #[tokio::test]
 async fn TestCheckOnEmptyDatabase() {
-    let ts = TestServer::new(fiatlife::app());
+    let ts = TestServer::new(app());
     let (_, _, dir) = ts.stop();
     let (ok, out) = check(dir.path());
     assert!(ok, "{out}");

@@ -102,6 +102,10 @@ fn describe(m: &str, path: &str) -> String {
         ("POST", "/households/{slug}/import/export-zip", "Import an Export everything zip (household owner; ?dry_run=true writes nothing; ?timezone); answers the report"),
         ("GET", "/households/{slug}/import/runs", "The caller's past imports, newest first"),
         ("GET", "/households/{slug}/import/runs/{id}", "One past import with its report"),
+        ("GET", "/households/{slug}/simplefin", "The caller's SimpleFIN connection and the accounts it last returned; never its address"),
+        ("POST", "/households/{slug}/simplefin/connect", "Connect SimpleFIN with a setup token, replacing any connection the caller has"),
+        ("POST", "/households/{slug}/simplefin/sync", "Fetch the caller's balances now, if the last fetch was over an hour ago"),
+        ("DELETE", "/households/{slug}/simplefin", "Disconnect the caller's SimpleFIN (needs a step-up)"),
         ("GET", "/btc/price", "The latest bitcoin price, or 404 when there is none"),
     ];
     if path == "/mcp" {

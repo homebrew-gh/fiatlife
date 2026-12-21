@@ -276,6 +276,20 @@ the target gets `{"private": true}` instead of the id. SCHEMA §1.3 has the full
 tells the other person that a private account exists, and nothing else about it. The target itself
 still answers exactly as missing.
 
+## F13. A job that fails part way should write nothing
+
+**Status: proposed 21 Dec 2026, not yet accepted.** Found while building M4.
+
+**Problem.** The crate's `jobs::commit` runs the job's writes and the "done" mark in one transaction,
+but when the job's own part returns an error, `commit` still commits what it had written so far
+(`Ok(Err(e))` inside `db.write`). BACKEND §16 rule 5 says a write is all or nothing.
+
+**Proposal.** `commit` rolls back when the job's part fails. A small change and one test in
+`homebrew-server`, which CypherLog would get too.
+
+**Until then.** FiatLife wraps its jobs in a savepoint (`jobs::commit_whole`), so it isn't affected.
+CypherLog's jobs haven't been checked.
+
 ## Findings in today's code
 
 Not proposals, and not fixed in this pass (spec only). Each is something the import or the rework

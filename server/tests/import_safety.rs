@@ -255,7 +255,7 @@ async fn TestImportStagingCleanedEveryWay() {
     std::fs::create_dir_all(at(&lost).parent().unwrap()).unwrap();
     std::fs::write(at(&lost), b"lost").unwrap();
     std::fs::write(root.join("staging/import-1234"), format!("{kept}\n{lost}\n../../../etc/passwd\n")).unwrap();
-    let ts = w.ts.restart(fiatlife::app()).map_err(|e| e.0).unwrap();
+    let ts = w.ts.restart(app()).map_err(|e| e.0).unwrap();
     empty(&ts);
     assert!(at(&kept).exists() && !at(&lost).exists(), "[F7] a crashed run's own files go, the household's stay");
 }

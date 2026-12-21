@@ -12,9 +12,9 @@ section numbers in [`SCHEMA.md`](SCHEMA.md), Sam's decisions (`Q1`) in SCHEMA §
 |---|---|---|---|
 | M0 | Spec | this repo | Complete (confirmed by Sam, 21 Dec 2026) |
 | M1 | Server core on the shared crate | `server/` + crate changes (PROPOSALS F1–F4, F12) | Complete (closed by Sam, 21 Dec 2026) |
-| M2 | Importer, on synthetic exports | `server/` | In progress (21 Dec 2026) |
-| M3 | Sam's real import | Sam's machine, then the box | Not started |
-| M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | Not started |
+| M2 | Importer, on synthetic exports | `server/` | Complete (closed by Sam, 21 Dec 2026) |
+| M3 | Sam's real import | Sam's machine, then the box | In progress (21 Dec 2026) |
+| M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | In progress (21 Dec 2026) |
 | M5 | Web app on the server | `apps/web/web` | Not started |
 | M6 | Android app on the server | `app/` | Not started; after M7 (Q2) |
 | M7 | Start9 package and switch-over | `packages/start9/` | Not started; replaces the old application (Q1, Q3) |
@@ -137,7 +137,7 @@ Sam runs it; the implementer prepares the steps and reads only the report Sam ch
   The setup and unlock screens for the sealed key are gone from the new build.
 - Money crosses the API as strings; the web domain math (`src/lib`) is unchanged apart from that
   mapping, and its tests pass. They include the shared vectors (`docs/vectors/`, F10), so month ends
-  and weekly bills with no start date follow Sam's rulings (SCHEMA §6.1).
+  and weekly and every-few-months bills with no start date follow Sam's rulings (SCHEMA §6.1).
 - Bills from CypherLog show as ordinary bills; the CypherLog-specific write path is gone.
 - The import screen (upload a zip, dry run, read the report, run) exists for the household owner.
 - With F11: a Mine / Theirs / Combined switch on the dashboard, net worth, bills and paycheck

@@ -25,6 +25,9 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 time = "0.3"
 jiff = "0.2"
+url = "2"
+base64 = "0.22"
+tracing = "0.1"
 # Checks the signatures in an export (SCHEMA §8.1); nothing is ever sent.
 nostr = { version = "0.44", default-features = false, features = ["std"] }
 

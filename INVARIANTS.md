@@ -133,7 +133,8 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 - The SimpleFIN routes and job never return, log or put into a job payload the URL; a failed
   fetch shows one fixed text.
 - Tests: `TestInvSimpleFinUrlNeverLeaves` (grep for the URL across every place listed, after an
-  import, a sync, a failed sync, a backup and an export), `TestImportRedactedSecretMakesNoCredential`,
+  import, a backup and an export), `TestInvSimpleFinUrlStaysSealed` (the same after a connect, syncs
+  and failed syncs), `TestImportRedactedSecretMakesNoCredential`,
   `TestInvSimpleFinCredentialBoundToRow`.
 
 ### F7. The zip never outlives its run
@@ -249,12 +250,13 @@ A rule with no passing test keeps its milestone "In review".
 | B2 | `TestInvDerivedFollowsSource` (derived) | Passing (21 Dec 2026) |
 | B3 | `TestInvExternalIDNoCrossOwner` (records), `TestInvImportIDsPerPerson` (import) | Passing (21 Dec 2026) |
 | B4 | `TestInvUnknownFieldsSurvive` (records), `imported_unknown_fields_survive_edits` (import) | Passing (21 Dec 2026) |
-| B5 | `TestInvFailedWriteLeavesNothing`, `TestInvFailureInjectionCoversEveryWritePath` (writes), `TestImportFailureLeavesNothing`, `TestImportValidatesEverythingFirst` (import_safety) | Passing (21 Dec 2026) |
+| B5 | `TestInvFailedWriteLeavesNothing`, `TestInvFailureInjectionCoversEveryWritePath` (writes), `TestImportFailureLeavesNothing`, `TestImportValidatesEverythingFirst` (import_safety), `a_failed_write_changes_nothing` (integrations), `a_failed_scan_changes_nothing` (notices) | Passing (21 Dec 2026) |
 | B6 | `TestInvTokensCantBecomePeople` (auth) | Passing (21 Dec 2026) |
 | B7 | `TestInvRouteTableCoversEveryRoute` (auth), `TestOpenAPIMatchesRoutes` (openapi) | Passing (21 Dec 2026) |
+| B8 | `TestInvSimpleFinDisconnectNeedsStepUp` (integrations) | Passing (21 Dec 2026) |
 | B11 | `TestInvCookieWritesNeedOriginAndJSON` (auth), the import upload included | Passing (21 Dec 2026) |
-| B13 | `TestInvJobsFencedCommit` (notices); the SimpleFIN and price jobs are M4 | Passing (21 Dec 2026) |
-| B14 | `TestInvImportMakesNoRequests` (import), the source check in `TestInvServerNeverPublishesRecords` (outside). SimpleFIN and the price are M4 | Passing for the importer (21 Dec 2026) |
+| B13 | `TestInvJobsFencedCommit` (notices), `TestInvJobWritesUseExpectedVersion`, `a_late_answer_is_dropped` (integrations) | Passing (21 Dec 2026) |
+| B14 | `TestInvImportMakesNoRequests` (import), the source check in `TestInvServerNeverPublishesRecords` (outside). `TestInvOutboundOnlyWhereAllowed` (integrations) | Passing (21 Dec 2026) |
 | B16 | `TestInvMigrationsRerunnable` (migrations) | Passing (21 Dec 2026) |
 | B17 | `TestDrillRestore` (drills, `--features drills`) | Passing (21 Dec 2026) |
 | B18 | `TestDrillKillLoop` (drills, `--features drills`) | Passing (21 Dec 2026) |
@@ -264,13 +266,14 @@ A rule with no passing test keeps its milestone "In review".
 | F3 | `TestImportRoundTripsEveryPayload`, `TestImportKeepsEveryFileReference`, `the_real_exporters_zip_imports` (import) | Passing (21 Dec 2026) |
 | F4 | `TestImportTombstonesNeverLive`, `TestImportCypherLogDeletedHonoured`, `TestImportCypherLogDuplicatesMergeToOne` (import) | Passing (21 Dec 2026) |
 | F5 | `TestImportRefusesBadZips`, `TestImportRefusesOthersExport`, `TestImportValidatesEverythingFirst` (import_safety) | Passing (21 Dec 2026) |
-| F6 | `TestInvSimpleFinUrlNeverLeaves`, `TestImportRedactedSecretMakesNoCredential` (import_safety); using the credential is M4 | Passing for the importer (21 Dec 2026) |
+| F6 | `TestInvSimpleFinUrlNeverLeaves`, `TestImportRedactedSecretMakesNoCredential` (import_safety), `TestInvSimpleFinUrlStaysSealed`, `TestInvSimpleFinCredentialBoundToRow` (integrations) | Passing (21 Dec 2026) |
 | F7 | `TestImportStagingCleanedEveryWay`, `TestImportFailureLeavesNothing`, `TestImportReportHoldsNoContent` (import_safety), and after every kill in `TestDrillKillLoop` | Passing (21 Dec 2026) |
 | F8 | `TestImportOwnershipAndProvenance`, `TestImportNeedsOwnerSession` (import) | Passing (21 Dec 2026) |
 | F9 | `TestInvServerNeverPublishesRecords` (outside) | Passing (21 Dec 2026) |
 | F10 | `TestInvDueDatesMatchTheRule` (bills), `TestBillScheduleVectors`, `TestNetWorthVectors` (vectors), `TestInvCheckFindsNoDrift`, `check_before_the_days_scan_is_quiet` (notices). **Open:** the web and Android suites don't read the vectors files yet | Passing in part (21 Dec 2026) |
 | F11 | `TestInvMoneySumsAreExact` (vectors); `TestImportMoneySpellings` (import_safety) | Passing (21 Dec 2026) |
-| F12 | `TestInvNotificationsCarryNoContent`, `TestInvDueNoticesSentOnce` (notices); `simplefin_failed` is M4 | Passing (21 Dec 2026) |
+| F12 | `TestInvNotificationsCarryNoContent`, `TestInvDueNoticesSentOnce` (notices), `TestInvSimpleFinFailureNoticeOnce` (integrations). Checked by email; the crate's own tests cover the other channel kinds, which get the same fixed text | Passing (21 Dec 2026) |
+| F13 | `TestInvSimpleFinRateLimit`, `TestInvSimpleFinTouchesOnlyLinkedOwnRecords`, `TestInvSimpleFinBalanceRules`, `an_imported_connection_syncs` (integrations) | Passing (21 Dec 2026) |
 | F14 | `TestInvOnePerPerson` (smoke) | Passing (21 Dec 2026) |
 | F15 | `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`, `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvMaskedReferenceRevealsNothing` (household), `TestInvBillsAlwaysShared`, `TestInvCoveredBillsLeaveTotals` (bills) | Passing (21 Dec 2026) |
 

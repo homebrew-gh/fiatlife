@@ -1,6 +1,7 @@
 //! Shared test setup: a household with every role, and one record of every type.
 #![allow(dead_code)]
 
+pub mod bridge;
 pub mod export;
 pub mod rebuild;
 
@@ -21,8 +22,13 @@ pub struct World {
     pub admin: Person,
 }
 
+/// The app with nothing to reach: no test ever leaves this computer.
+pub fn app() -> homebrew_server::App {
+    fiatlife::app_with(bridge::Bridge::new(), Default::default())
+}
+
 pub fn world() -> World {
-    world_with(fiatlife::app())
+    world_with(app())
 }
 
 /// The same world on an app the test changed first.

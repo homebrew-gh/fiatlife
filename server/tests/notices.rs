@@ -165,7 +165,7 @@ async fn TestInvJobsFencedCommit() {
     use tokio::sync::Notify;
     let started = Arc::new(Notify::new());
     let go = Arc::new(Notify::new());
-    let mut app = fiatlife::app();
+    let mut app = app();
     let real = fiatlife::jobs::bill_due_scan_handler();
     let (s2, g2) = (started.clone(), go.clone());
     // The real bill_due_scan, held back until the test lets it go.
@@ -207,4 +207,24 @@ async fn TestInvJobsFencedCommit() {
     w2.ts.enqueue("bill_due_scan", json!({"household_id": hid, "date": "x"}));
     w2.ts.run_jobs().await;
     assert!(w2.ts.count("SELECT count(*) FROM due_notices") >= 3, "[B19] the control scan wrote nothing");
+}
+
+/// [B5] A scan that fails part way writes nothing: its due dates, notices and "scanned" mark come
+/// together on the next try.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_scan_changes_nothing() {
+    let w = world();
+    let ts = &w.ts;
+    notice_world(&w).await;
+    ts.sql(|c| c.execute("UPDATE bills SET next_due_date = '2099-01-01'", []).unwrap());
+    let snap = || dump(ts, &["jobs"]);
+    let before = snap();
+    ts.sql(|c| c.execute_batch("CREATE TEMP TRIGGER boom BEFORE INSERT ON due_notices BEGIN SELECT RAISE(ABORT, 'injected'); END;").unwrap());
+    ts.enqueue("bill_due_scan", json!({"household_id": w.home, "date": "x"}));
+    ts.run_jobs().await;
+    ts.sql(|c| c.execute_batch("DROP TRIGGER boom").unwrap());
+    assert_eq!(snap(), before, "[B5] half a scan was saved");
+    ts.advance(60);
+    ts.run_jobs().await;
+    assert!(ts.count("SELECT count(*) FROM due_notices") > 0 && check_lines(ts).1, "[B19]");
 }

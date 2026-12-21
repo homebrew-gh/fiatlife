@@ -71,7 +71,7 @@ async fn TestInvRouteTableCoversEveryRoute() {
         assert_eq!(class(key), Some(Access::Token(want)), "[B7] {key}");
     }
     // Bulk sharing is a person's act: no token reaches it.
-    for r in ["POST /api/v1/households/{slug}/share", "POST /api/v1/households/{slug}/import/export-zip", "GET /api/v1/households/{slug}/import/runs", "GET /api/v1/households/{slug}/import/runs/{id}"] {
+    for r in ["POST /api/v1/households/{slug}/share", "GET /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/simplefin/connect", "POST /api/v1/households/{slug}/simplefin/sync", "DELETE /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/import/export-zip", "GET /api/v1/households/{slug}/import/runs", "GET /api/v1/households/{slug}/import/runs/{id}"] {
         assert_eq!(class(r), Some(Access::Session), "[B7] {r}");
     }
     // A request outside the table answers 404 or 405, never an unclassified handler.
@@ -188,6 +188,10 @@ async fn TestInvCookieWritesNeedOriginAndJSON() {
     }
     routes.push(("POST", format!("/api/v1/households/home/bills/{}/pay", of(&made, "bill")), json!({"paid_date": "2024-05-01", "amount": "1", "expected_version": 1})));
     routes.push(("POST", "/api/v1/households/home/share".into(), json!({"visibility": "private", "types": ["goal"]})));
+    let sf = "/api/v1/households/home/simplefin";
+    routes.push(("POST", format!("{sf}/connect"), json!({"setup_token": "aHR0cHM6Ly94LmV4YW1wbGUv"})));
+    routes.push(("POST", format!("{sf}/sync"), json!({})));
+    routes.push(("DELETE", sf.into(), json!({})));
     for (m, p, body) in &routes {
         let bytes = body.to_string();
         for (what, hs) in &bad {
@@ -236,7 +240,7 @@ async fn TestInvCookieWritesNeedOriginAndJSON() {
 #[tokio::test]
 async fn TestInvEveryConfiguredAddressIsOwn() {
     let also = ["https://box.local", "https://203.0.113.9:8443"];
-    let ts = TestServer::with_config(fiatlife::app(), |c| c.also_urls = also.iter().map(|s| s.to_string()).collect());
+    let ts = TestServer::with_config(app(), |c| c.also_urls = also.iter().map(|s| s.to_string()).collect());
     let owner = ts.person("olive", false);
     ts.household("home", &owner);
     let ck = format!("{}={}", ts.state.cfg.session_cookie(), owner.session);
