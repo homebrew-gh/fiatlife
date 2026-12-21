@@ -101,12 +101,22 @@ pub fn is_credit(b: &Map<String, Value>) -> bool {
     set("credit_card_details") || set("credit_account_id")
 }
 
-/// The first due day on or after the day a bill was added: where a weekly bill with no start date
-/// counts from (SCHEMA §6.1; the old apps could loop forever on one).
+/// The first due day on or after the day a bill was added: where a bill with no start date counts
+/// from when its day alone doesn't say which week or month it falls in (SCHEMA §6.1).
 fn first_due(day: u8, added: &str) -> Option<Date> {
     let added = parse_date(added)?;
     let this = month_day(added, 0, day)?;
     if this >= added { Some(this) } else { month_day(added, 1, day) }
+}
+
+/// Months between the due dates of a bill due every 2, 3 or 6 months.
+fn months(frequency: &str) -> Option<i64> {
+    match frequency {
+        "BIMONTHLY" => Some(2),
+        "QUARTERLY" => Some(3),
+        "SEMIANNUALLY" => Some(6),
+        _ => None,
+    }
 }
 
 /// The next date after today, when nothing has been paid.
@@ -138,15 +148,13 @@ fn from_frequency(b: &Map<String, Value>, day: u8, added: &str, today: Date) -> 
             first.checked_add(Duration::days(k * period))
         }
         _ => {
-            let months = match frequency {
-                "BIMONTHLY" => 2,
-                "QUARTERLY" => 3,
-                "SEMIANNUALLY" => 6,
-                _ => 1,
+            let (first, every) = match months(frequency) {
+                Some(n) => (first_due(day, added)?, n),
+                None => (month_day(today, 0, day)?, 1),
             };
-            let mut next = month_day(today, 0, day)?;
+            let mut next = first;
             while next <= today {
-                next = month_day(next, months, day)?;
+                next = month_day(next, every, day)?;
             }
             Some(next)
         }
@@ -185,9 +193,10 @@ fn due_date(b: &Map<String, Value>, payments: &[(String, String)], added: &str, 
     }
     let next = from_frequency(b, day, added, today)?;
     let previous = step(next, unit, -n, day)?;
-    // A weekly bill with no start date was never due before its first date.
-    let weekly = matches!(text(b, "frequency"), Some("WEEKLY" | "BIWEEKLY")) && date(b, "initial_purchase_date").is_none();
-    let existed = !weekly || first_due(day, added).is_some_and(|f| previous >= f);
+    // A bill that counts from the day it was added was never due before its first date.
+    let f = text(b, "frequency").unwrap_or("MONTHLY");
+    let counted = (matches!(f, "WEEKLY" | "BIWEEKLY") || months(f).is_some()) && date(b, "initial_purchase_date").is_none();
+    let existed = !counted || first_due(day, added).is_some_and(|f| previous >= f);
     let current = if previous <= today && existed { previous } else { next };
     // A bill marked paid counts as paid for seven days; after that, or once this period has a
     // payment, the next date shows.
@@ -229,7 +238,7 @@ pub fn percent(v: i128, pct: f64) -> i128 {
     to_cents(((v as f64) * pct / 100.0).round() as i128)
 }
 
-fn to_cents(v: i128) -> i128 {
+pub fn to_cents(v: i128) -> i128 {
     let c = UNIT / 100;
     (v + v.signum() * c / 2) / c * c
 }
