@@ -902,7 +902,8 @@ the whole zip, writing nothing, when:
 - `records.json` or `manifest.json` isn't format 1, or `manifest.counts.by_type` doesn't equal what
   `records.json` holds (EF says they always match);
 - `pubkey` differs between the two files, or isn't one of the importing person's Nostr keys
-  (`user_nostr_keys`), so nobody can import someone else's export into their account;
+  (`user_nostr_keys`), so nobody can import someone else's export into their account (this one answers
+  its own text, `this export belongs to a different Nostr key`; every other refusal `invalid export file`);
 - a record's `event_id` isn't a line of `raw.jsonl`, or that line's id or signature doesn't verify,
   or its pubkey, kind or `d` tag differs from the record's;
 - a `files/<sha256>` entry's bytes don't hash to its name;

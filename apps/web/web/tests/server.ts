@@ -36,14 +36,14 @@ export function goldenKey(): string {
   return NPUB ?? (JSON.parse(out.stdout) as { pubkey: string }).pubkey;
 }
 
-export async function startServer({ golden = true } = {}): Promise<TestServer> {
+export async function startServer({ golden = true, key = true } = {}): Promise<TestServer> {
   if (!existsSync(BIN)) throw new Error(`no server at ${BIN}: run cargo build --locked in server/`);
   const data = mkdtempSync(join(tmpdir(), "fiatlife-web-test-"));
   const run = (args: string[], input = "") => {
     const r = spawnSync(BIN, [...args, "--data", data, "--timezone", "America/New_York"], { input, encoding: "utf8" });
     if (r.status !== 0) throw new Error(`${args[0]}: ${r.stderr}`);
   };
-  run(["bootstrap", "--username", "sam", "--npub", goldenKey(), "--password-stdin", "--household", "home", "--title", "Home"], `${PASSWORD}\n`);
+  run(["bootstrap", "--username", "sam", ...(key ? ["--npub", goldenKey()] : []), "--password-stdin", "--household", "home", "--title", "Home"], `${PASSWORD}\n`);
   if (golden) run(["import", "--household", "home", "--user", "sam", "--zip", GOLDEN]);
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;

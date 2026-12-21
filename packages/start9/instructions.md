@@ -19,8 +19,9 @@ are in [Start9's guide](https://docs.start9.com/start-os/trust-ca.html). In shor
 
 ## New here
 
-1. Before starting the service, run **Create First Account**. Choose your **npub**, to sign in with
-   your Nostr key, or **A password**, which the action shows once.
+1. Before starting the service, run **Create First Account**. It shows your password once, so save it.
+   Add your **npub** if you also want to sign in with a Nostr key, or add keys later under
+   **Settings → Nostr keys**.
 2. Start the service, open the **Web UI** and sign in.
 3. Add the second person in the app under **Settings → Invite someone**.
 
@@ -29,13 +30,13 @@ are in [Start9's guide](https://docs.start9.com/start-os/trust-ca.html). In shor
 1. **Before updating**, open the old app's Settings and use **Export everything**. Tick the SimpleFIN
    box if you want that connection moved. The zip is your finances in plain text: keep it private.
 2. Update. Nothing on your relays is deleted.
-3. Run **Create First Account** with the **npub** the zip was made with. The import checks this.
+3. Run **Create First Account** with the **npub** the zip was made with. The import checks this. You sign
+   in with the password it shows, so that key doesn't have to be in your browser.
 4. Start the service, sign in, and under **Settings → Import** choose the zip. **Check the zip** shows
    what would come in and changes nothing; then import.
 5. When everything is there and your Nostr key is safe in a signer app, run **Remove Old Key**.
 
-The Android app for this version isn't out yet, and the current one only talks to relays. Until then,
-use the web app in the phone's browser.
+Use the Android app from version 2.0.0 on. Older ones only talk to relays.
 
 ## Addresses
 

@@ -114,8 +114,8 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 - Each refusal in SCHEMA §8.1 (layout, format, counts disagreeing with the manifest, a pubkey that
   isn't the importer's, an event id missing from `raw.jsonl`, a bad id or signature, a kind or
   `d` tag that disagrees, a blob whose bytes don't match its name, a zip bomb or a path escape)
-  leaves the database, `files/` and `staging/` exactly as they were, and answers one fixed error
-  that doesn't echo the zip's content.
+  leaves the database, `files/` and `staging/` exactly as they were, and answers a fixed error (one
+  for a key that isn't the importer's, one for everything else) that doesn't echo the zip's content.
 - A record that can't be mapped (a value no rule in §8.5 accepts) refuses the whole run in the
   validation pass, before anything is written, and the report names its `d` tag.
 - Tests: `TestImportRefusesBadZips` (one case per refusal, each seen to fail before its guard

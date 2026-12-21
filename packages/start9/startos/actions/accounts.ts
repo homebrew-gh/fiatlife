@@ -1,5 +1,6 @@
 import { utils } from '@start9labs/start-sdk'
 import { storeJson } from '../fileModels/store.json'
+import { firstAccountArgs } from '../firstAccount'
 import { sdk } from '../sdk'
 import { dataDir, mounts, timezone, uiAddresses, uiPort } from '../utils'
 
@@ -23,14 +24,6 @@ async function cli(effects: Parameters<typeof uiAddresses>[0], args: string[], i
   })
 }
 
-const slugOf = (title: string) =>
-  title
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || 'home'
-
 export const createAdmin = sdk.Action.withInput(
   'create-admin',
 
@@ -53,16 +46,10 @@ export const createAdmin = sdk.Action.withInput(
       placeholder: 'sam',
       patterns: [{ regex: '^[a-z0-9_-]{1,64}$', description: 'Lowercase letters, digits, "-" or "_"' }],
     }),
-    method: Value.select({
-      name: 'Sign In With',
-      description:
-        'Nostr: sign in with your key (browser extension or signer app). To import your export, choose this and enter the npub it was made with. Password: this action makes one and shows it once.',
-      default: 'nostr',
-      values: { nostr: 'My Nostr key (npub)', password: 'A password' },
-    }),
     npub: Value.text({
-      name: 'Your npub',
-      description: 'Only for "My Nostr key". Your public key, npub1… or hex.',
+      name: 'Your npub (optional)',
+      description:
+        'To bring in an export from FiatLife 0.4, enter the public key it was made with: the import checks it. It also lets you sign in with that Nostr key. You get a password either way.',
       required: false,
       default: null,
       placeholder: 'npub1…',
@@ -81,25 +68,13 @@ export const createAdmin = sdk.Action.withInput(
   async () => null,
 
   async ({ effects, input }) => {
-    const args = ['bootstrap', '--username', input.username, '--household', slugOf(input.household), '--title', input.household.trim()]
-    let password: string | null = null
-    if (input.method === 'nostr') {
-      if (!input.npub) throw new Error('Enter your npub, or choose "A password".')
-      args.push('--npub', input.npub)
-    } else {
-      password = utils.getDefaultString({ charset: 'a-k,m-z,A-H,J-N,P-Z,2-9', len: 24 })
-      args.push('--password-stdin')
-    }
-    await cli(effects, args, password ? `${password}\n` : undefined)
+    const password = utils.getDefaultString({ charset: 'a-k,m-z,A-H,J-N,P-Z,2-9', len: 24 })
+    await cli(effects, firstAccountArgs(input), `${password}\n`)
     return {
       version: '1',
       title: 'Account created',
-      message: password
-        ? `Start FiatLife, open the Web UI and sign in as "${input.username}" with this password. It is shown only once; change it in the app.`
-        : `Start FiatLife, open the Web UI and sign in with your Nostr key.`,
-      result: password
-        ? { type: 'single', value: password, masked: true, copyable: true, qr: false }
-        : null,
+      message: `Save this password now: it is shown only once. Start FiatLife, open the Web UI and sign in as "${input.username}" with it${input.npub ? ', or with your Nostr key' : ''}.`,
+      result: { type: 'single', value: password, masked: true, copyable: true, qr: false },
     }
   },
 )

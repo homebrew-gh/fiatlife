@@ -1,5 +1,6 @@
 /** Signing in, joining and leaving, against a real server. */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, nip44, SimplePool } from "nostr-tools";
 import { useWebSocketImplementation } from "nostr-tools/pool";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import WebSocket from "ws";
 import * as session from "../src/lib/server/session";
 import { withBunker, type Signer } from "../src/lib/server/signers";
 import { startRelay } from "./relay";
-import { PASSWORD, startServer, type TestServer } from "./server";
+import { GOLDEN, PASSWORD, startServer, type TestServer } from "./server";
 
 useWebSocketImplementation(WebSocket);
 
@@ -134,5 +135,55 @@ describe("a second person", () => {
     expect(await session.invitations()).toEqual([]);
     vi.stubGlobal("fetch", server.browser());
     await expect(session.acceptInvitation({ token: link!.split("=")[1]!, username: "pat", displayName: "", password: "another made-up one" })).rejects.toThrow(/invitation/i);
+  });
+});
+
+describe("importing an export", () => {
+  const zip = (bytes: Uint8Array) => new Blob([new Uint8Array(bytes)]);
+
+  it("says when it was made with another key, and when it isn't an export", async () => {
+    server.stop();
+    server = await startServer({ golden: false, key: false });
+    vi.stubGlobal("fetch", server.browser());
+    await session.signInWithPassword("sam", PASSWORD);
+    session.openHousehold("home");
+    await expect(session.importZip(zip(readFileSync(GOLDEN)), true)).rejects.toThrow(/different Nostr key/);
+    await expect(session.importZip(zip(new Uint8Array([1, 2, 3])), true)).rejects.toThrow(/isn't a complete/);
+  });
+
+  it("takes one made with the account's key", async () => {
+    await session.signInWithPassword("sam", PASSWORD);
+    session.openHousehold("home");
+    expect(await session.importZip(zip(readFileSync(GOLDEN)), true)).toMatchObject({ status: "ok", dry_run: true });
+  });
+});
+
+describe("the Nostr keys on an account", () => {
+  const EVERYDAY = generateSecretKey();
+  const keys = async () => (await session.nostrKeys()).map((k) => k.pubkey);
+
+  it("a second key is added by signing with it, and then signs in", async () => {
+    await session.signInWithPassword("sam", PASSWORD);
+    await session.addNostrKey(signer(EVERYDAY), "Browser", PASSWORD);
+    expect(await session.nostrKeys()).toEqual([expect.anything(), expect.objectContaining({ pubkey: getPublicKey(EVERYDAY), label: "Browser" })]);
+    await session.signOut();
+    await session.signInWithNostr(signer(EVERYDAY));
+    expect(await session.profile()).toMatchObject({ username: "sam" });
+  });
+
+  it("not without the password, and not twice", async () => {
+    await session.signInWithPassword("sam", PASSWORD);
+    await expect(session.addNostrKey(signer(EVERYDAY), "Browser", "wrong wrong wrong")).rejects.toThrow(/password is not right/i);
+    expect(await keys()).toEqual([getPublicKey(SAM)]);
+    await expect(session.addNostrKey(signer(SAM), "Again", PASSWORD)).rejects.toThrow(/already/i);
+  });
+
+  it("a removed key no longer signs in", async () => {
+    await session.signInWithPassword("sam", PASSWORD);
+    await session.addNostrKey(signer(EVERYDAY), "Browser", PASSWORD);
+    await expect(session.removeNostrKey(getPublicKey(EVERYDAY), "wrong wrong wrong")).rejects.toThrow(/password is not right/i);
+    await session.removeNostrKey(getPublicKey(EVERYDAY), PASSWORD);
+    expect(await keys()).toEqual([getPublicKey(SAM)]);
+    await expect(session.signInWithNostr(signer(EVERYDAY))).rejects.toThrow(/no account/i);
   });
 });
