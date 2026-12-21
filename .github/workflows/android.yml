@@ -1,7 +1,6 @@
 name: Android
 
-# Compile + unit tests only. Release APKs are built and signed locally
-# (CI has no stable signing key, so its APKs can't update an installed app).
+# Compile + unit tests only. Signed release APKs come from release.yml.
 on:
   push:
     branches: [main]

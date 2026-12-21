@@ -1,0 +1,275 @@
+# Build a FiatLife release and publish it on GitHub: the StartOS package for x86_64 and aarch64 (arm
+# boxes such as a Raspberry Pi) and the signed Android APK, together on one release page.
+#
+# Run it from the Actions tab: Release > Run workflow, on main. See docs/RELEASE_GUIDE.md. The version
+# comes from server/Cargo.toml, and the tag is v<version>. Nothing is tagged or published unless every
+# build succeeds.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   FIATLIFE_STARTOS_DEV_KEY           the StartOS developer key (~/.startos/developer.key.pem) the
+#                                      installed package was signed with; StartOS only installs an
+#                                      update signed by the same key
+#   FIATLIFE_RELEASE_KEYSTORE_BASE64   the Android release keystore (.jks), base64-encoded
+#   FIATLIFE_RELEASE_STORE_PASSWORD    keystore password
+#   FIATLIFE_RELEASE_KEY_ALIAS         key alias
+#   FIATLIFE_RELEASE_KEY_PASSWORD      key password
+# Optional repository variable:
+#   START_CLI_VERSION                  a start-cli release tag to install (default: newest)
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: "Include the Android app"
+        type: boolean
+        default: true
+      notes:
+        description: "Release notes (leave blank to list the merged pull requests since the last release)"
+        required: false
+        default: ""
+      prerelease:
+        description: "Mark as a pre-release"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check versions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Read and check versions
+        id: v
+        env:
+          ANDROID: ${{ inputs.android }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Releases are built from main. Pick main under Run workflow."
+            exit 1
+          fi
+          scripts/release-version.sh "$ANDROID" >> "$GITHUB_OUTPUT"
+
+  startos:
+    name: StartOS package (${{ matrix.arch }})
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            make: x86-import
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            make: arm-import
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check signing secret
+        env:
+          DEV_KEY: ${{ secrets.FIATLIFE_STARTOS_DEV_KEY }}
+        run: |
+          if ! grep -q "BEGIN" <<< "$DEV_KEY"; then
+            echo "::error::Missing or malformed secret FIATLIFE_STARTOS_DEV_KEY. Paste the whole PEM file, including the BEGIN and END lines."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq squashfs-tools squashfs-tools-ng jq > /dev/null
+
+      - name: Install start-cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START_CLI_VERSION: ${{ vars.START_CLI_VERSION }}
+        run: |
+          asset="start-cli_$(uname -m)-linux"
+          api="https://api.github.com/repos/Start9Labs/start-technologies/releases"
+          if [[ -n "$START_CLI_VERSION" ]]; then
+            url="$(curl -fsS -H "Authorization: token $GH_TOKEN" "$api/tags/$START_CLI_VERSION" | jq -r --arg a "$asset" '[.assets[] | select(.name==$a)] | first | .browser_download_url')"
+          else
+            url="$(curl -fsS -H "Authorization: token $GH_TOKEN" "$api" | jq -r --arg a "$asset" '[.[].assets[] | select(.name==$a)] | first | .browser_download_url')"
+          fi
+          if [[ -z "$url" || "$url" == "null" ]]; then
+            echo "::error::Could not find $asset in Start9Labs/start-technologies releases."
+            exit 1
+          fi
+          curl -fsSL "$url" -o "$RUNNER_TEMP/start-cli"
+          sudo install -m 755 "$RUNNER_TEMP/start-cli" /usr/local/bin/start-cli
+          start-cli --version
+
+      - name: Install signing key
+        env:
+          DEV_KEY: ${{ secrets.FIATLIFE_STARTOS_DEV_KEY }}
+        run: |
+          umask 077
+          mkdir -p ~/.startos packages/start9/.startos
+          # Older start-cli reads developer.key.pem, newer reads id.key.pem plus a workspace key.
+          printf '%s\n' "$DEV_KEY" > ~/.startos/developer.key.pem
+          cp ~/.startos/developer.key.pem ~/.startos/id.key.pem
+          cp ~/.startos/developer.key.pem packages/start9/.startos/build.key.pem
+
+      - name: Build and pack
+        working-directory: packages/start9
+        env:
+          MAKE_TARGET: ${{ matrix.make }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          npm ci
+          make "$MAKE_TARGET"
+          scripts/test-image.sh
+          start-cli s9pk inspect "fiatlife_$ARCH.s9pk" manifest | jq -r '"\(.id) \(.version)"'
+          mkdir -p ../../out
+          cp "fiatlife_$ARCH.s9pk" ../../out/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: startos-${{ matrix.arch }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f ~/.startos/developer.key.pem ~/.startos/id.key.pem packages/start9/.startos/build.key.pem
+
+  android:
+    name: Android app
+    needs: version
+    if: inputs.android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FIATLIFE_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.FIATLIFE_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FIATLIFE_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.FIATLIFE_RELEASE_KEY_PASSWORD }}
+        run: |
+          missing=()
+          [[ -n "$KEYSTORE_BASE64" ]] || missing+=(FIATLIFE_RELEASE_KEYSTORE_BASE64)
+          [[ -n "$STORE_PASSWORD" ]] || missing+=(FIATLIFE_RELEASE_STORE_PASSWORD)
+          [[ -n "$KEY_ALIAS" ]] || missing+=(FIATLIFE_RELEASE_KEY_ALIAS)
+          [[ -n "$KEY_PASSWORD" ]] || missing+=(FIATLIFE_RELEASE_KEY_PASSWORD)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Missing repository secrets: ${missing[*]}."
+            exit 1
+          fi
+          # The Gradle build falls back to a debug key when this file isn't there, so it must be.
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Test and build the signed APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.FIATLIFE_RELEASE_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.FIATLIFE_RELEASE_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.FIATLIFE_RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+
+      - name: Verify signature and stage
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          src=app/build/outputs/apk/release/app-release.apk
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$apksigner" verify --print-certs "$src" | tee "$RUNNER_TEMP/certs.txt"
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/certs.txt"; then
+            echo "::error::The APK is signed with an Android debug key, not the release key."
+            exit 1
+          fi
+          mkdir -p out
+          cp "$src" "out/fiatlife-$TAG.apk"
+          awk -F': ' '/certificate SHA-256 digest/{print $2; exit}' "$RUNNER_TEMP/certs.txt" > out/apk-cert-sha256.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  publish:
+    name: Publish
+    needs: [version, startos, android]
+    # The Android app may be left out on purpose, but never because it failed.
+    if: ${{ !cancelled() && needs.startos.result == 'success' && (needs.android.result == 'success' || (needs.android.result == 'skipped' && !inputs.android)) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          NOTES_INPUT: ${{ inputs.notes }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          cd assets
+          cert=""
+          if [[ -f apk-cert-sha256.txt ]]; then
+            cert="$(cat apk-cert-sha256.txt)"
+            rm apk-cert-sha256.txt
+          fi
+          sha256sum * > SHA256SUMS
+          {
+            if [[ -n "$NOTES_INPUT" ]]; then printf '%s\n\n' "$NOTES_INPUT"; fi
+            echo "**StartOS:** sideload \`fiatlife_x86_64.s9pk\` (most boxes) or \`fiatlife_aarch64.s9pk\` (arm boxes such as a Raspberry Pi). Coming from 0.4, use Export everything in the old app first."
+            echo
+            if [[ -n "$cert" ]]; then
+              echo "**Android:** install \`fiatlife-$TAG.apk\`, and trust your server's root certificate on the phone. Signing certificate SHA-256: \`$cert\`"
+            else
+              echo "**Android:** this release has no Android app. Use the web app in the phone's browser."
+            fi
+            echo
+            echo "Checksums are in \`SHA256SUMS\`."
+          } > "$RUNNER_TEMP/notes.md"
+          args=(release create "$TAG" ./*
+            --target "$GITHUB_SHA"
+            --title "FiatLife $VERSION"
+            --notes-file "$RUNNER_TEMP/notes.md")
+          [[ -z "$NOTES_INPUT" ]] && args+=(--generate-notes)
+          [[ "$PRERELEASE" == "true" ]] && args+=(--prerelease)
+          gh "${args[@]}"
