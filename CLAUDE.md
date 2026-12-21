@@ -5,7 +5,7 @@ Privacy-first personal finance app (paycheck/tax calculator, bills, goals, budge
 There are **two clients over the same relay data**, and they must stay compatible:
 
 - **Android app** (`app/`) — Kotlin, the original client.
-- **Web app + server** (`apps/web/`) — React SPA + Rust backend, shipped to StartOS via `packages/start9/`.
+- **Web app + server** (`apps/web/`) — React SPA + Rust backend, shipped to StartOS up to 0.4.0; from 2.0.0 `packages/start9/` ships the SPA on `server/` instead.
 
 ## Layout
 
@@ -38,7 +38,7 @@ Android (JDK 17; `local.properties` points at the SDK):
 ./gradlew installDebug
 ```
 
-Release APKs are built and signed **locally** (`SIGNING_STORE_FILE` etc. env vars; falls back to the debug keystore). CI only compiles and runs unit tests.
+Releases (StartOS package + signed APK) are built on GitHub by the hand-started **Release** workflow; see `docs/RELEASE_GUIDE.md`. A local `assembleRelease` signs with `SIGNING_STORE_FILE` etc., and falls back to the debug keystore.
 
 Web (`apps/web/web`): `npm ci`, `npm run dev`, `npm run typecheck`, `npm run build` (CI runs `build`, which is `tsc -b && vite build`). That build is today's relay app. `npm run build:server` / `dev:server` build the same screens for FiatLife's own server (`server/`), and `npm test` runs the web tests against a real one (first `cargo build --locked` in `server/`).
 

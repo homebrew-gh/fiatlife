@@ -17,7 +17,7 @@ section numbers in [`SCHEMA.md`](SCHEMA.md), Sam's decisions (`Q1`) in SCHEMA §
 | M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | Complete (closed by Sam, 21 Dec 2026) |
 | M5 | Web app on the server | `apps/web/web` | Complete (closed by Sam, 21 Dec 2026); see [`docs/M5_REVIEW.md`](docs/M5_REVIEW.md) |
 | M6 | Android app on the server | `app/` | Not started; after M7 (Q2) |
-| M7 | Start9 package and switch-over | `packages/start9/` | Not started; replaces the old application (Q1, Q3) |
+| M7 | Start9 package and switch-over | `packages/start9/` | In progress (21 Dec 2026): built and tested off the box; not installed yet |
 | M8 | Cards and links across apps | `server/` (+ peers) | Not started; unblocks CypherLog M5 and PLAN's thin slice |
 
 Every milestone's bar also includes: `cargo test` and `cargo clippy -- -D warnings` pass in
@@ -194,6 +194,15 @@ in the order M1, M2, M3, M4, M5, M7, M6; the numbers are kept so references don'
   relay settings are gone. The old Android app isn't used for new entries until M6 replaces it. Nothing is deleted from any relay.
 - StartOS backup and restore are run against the image, and a restore makes clients resync (B17 on
   the package).
+
+**Where it stands (21 Dec 2026).** The package is built as `2.0.0:0`, and `packages/start9/scripts/test-image.sh`
+runs its image on made-up data: sign-in and a saved change at five kinds of address, the import, the
+Mempool price, backup, restore with a resync, account reset, and 0.4's files left alone. Removing 0.4's
+`state.json` and `cookie.key` is the **Remove Old Key** action, which Sam runs after confirming the key
+is in a signer. Releases come from one hand-started GitHub workflow (`docs/RELEASE_GUIDE.md`).
+Left, all on the box: installing over 0.4.0:19, the actions run from StartOS, each address it lists
+(Tor in Tor Browser included), a StartOS backup and restore, and M3's real import. `apps/web/server` is
+deleted after that.
 
 ## M8. Cards and links across apps
 

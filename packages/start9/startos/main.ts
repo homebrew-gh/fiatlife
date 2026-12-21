@@ -1,62 +1,20 @@
+import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
-import {
-  mempoolInterfaceId,
-  mempoolInternalUrl,
-  mempoolPackageId,
-} from './mempool'
+import { mempoolInterfaceId, mempoolInternalUrl, mempoolPackageId } from './mempool'
 import { sdk } from './sdk'
-import {
-  nostrRelayInterfaceId,
-  nostrRelayInternalUrl,
-  nostrRelayPackageId,
-} from './relay'
-import { uiPort } from './utils'
-import { current } from './versions/current'
-
-function relayUrlsFromInterface(urls: string[] | null | undefined) {
-  const internal =
-    urls?.find((u) => u.startsWith('ws://') && u.includes('.startos')) ??
-    urls?.find((u) => u.startsWith('ws://')) ??
-    nostrRelayInternalUrl
-  const suggested = urls?.find((u) => u.startsWith('wss://')) ?? null
-  return { internal, suggested }
-}
+import { mounts, timezone, uiAddresses, uiPort } from './utils'
 
 export const main = sdk.setupMain(async ({ effects }) => {
   console.info(i18n('Starting FiatLife'))
 
-  const formattedUrls =
-    (await sdk.serviceInterface
-      .get(
-        effects,
-        { id: nostrRelayInterfaceId, packageId: nostrRelayPackageId },
-        (i) => i?.addressInfo?.format() ?? null,
-      )
-      .const()) ?? null
-
-  const { internal: internalRelayUrl, suggested: suggestedRelayUrl } =
-    relayUrlsFromInterface(formattedUrls)
-
-  const subcontainer = await sdk.SubContainer.of(
-    effects,
-    { imageId: 'main' },
-    sdk.Mounts.of().mountVolume({
-      volumeId: 'main',
-      subpath: null,
-      mountpoint: '/data',
-      readonly: false,
-    }),
-    'fiatlife-sub',
-  )
-
-  const env: Record<string, string> = {
-    FL_INTERNAL_RELAY_URL: internalRelayUrl,
-    // Recorded in exports' manifest.json so an export says which package made it.
-    FL_PACKAGE_VERSION: current.options.version,
-  }
-  if (suggestedRelayUrl) {
-    env.FL_SUGGESTED_RELAY_URL = suggestedRelayUrl
-  }
+  // Reading both with const() restarts the server when either changes.
+  const chosen = (await storeJson.read((s) => s.publicUrl).const(effects)) ?? ''
+  const addresses = (await uiAddresses(effects).const()) ?? []
+  const publicUrl = chosen || addresses[0] || `http://localhost:${uiPort}`
+  // The server answers at every address StartOS gives the web UI (LAN, StartTunnel, Tor, …);
+  // the chosen one is only what links (invitations, password resets) are built from (P8).
+  const also = addresses.filter((a) => a !== publicUrl)
+  console.info(`Link address: ${publicUrl}; also answering at: ${also.join(', ') || 'none'}`)
 
   // Only set when Mempool is installed, so the server doesn't wait on a dead host.
   const mempoolUrls =
@@ -67,25 +25,43 @@ export const main = sdk.setupMain(async ({ effects }) => {
         (i) => i?.addressInfo?.format() ?? null,
       )
       .const()) ?? null
-  if (mempoolUrls) {
-    env.FL_MEMPOOL_URL =
-      mempoolUrls.find((u) => u.startsWith('http://') && u.includes('.startos')) ??
-      mempoolInternalUrl
-  }
+  const mempool = mempoolUrls
+    ? (mempoolUrls.find((u) => u.startsWith('http://') && u.includes('.startos')) ?? mempoolInternalUrl)
+    : null
+
+  const subcontainer = await sdk.SubContainer.of(
+    effects,
+    { imageId: 'main' },
+    mounts(),
+    'fiatlife-sub',
+  )
 
   return sdk.Daemons.of(effects).addDaemon('primary', {
     subcontainer,
     exec: {
-      command: ['/usr/local/bin/fiatlife-web'],
-      env,
+      command: ['/usr/local/bin/fiatlife-run', 'serve'],
+      env: {
+        FIATLIFE_PUBLIC_URL: publicUrl,
+        FIATLIFE_ALSO_URLS: also.join(','),
+        FIATLIFE_TIMEZONE: timezone,
+        // The server refuses private addresses unless they are listed.
+        ...(mempool
+          ? { FIATLIFE_MEMPOOL_URL: mempool, FIATLIFE_OUTBOUND_ALLOW: new URL(mempool).hostname }
+          : {}),
+      },
     },
     ready: {
       display: i18n('Web UI'),
-      fn: () =>
-        sdk.healthCheck.checkPortListening(effects, uiPort, {
-          successMessage: i18n('The FiatLife web UI is ready'),
-          errorMessage: i18n('The FiatLife web UI is not ready'),
-        }),
+      fn: async () => {
+        try {
+          const res = await fetch(`http://localhost:${uiPort}/api/v1/health`)
+          return res.ok
+            ? { result: 'success', message: i18n('The FiatLife web UI is ready') }
+            : { result: 'failure', message: i18n('The FiatLife web UI is not ready') }
+        } catch {
+          return { result: 'starting', message: i18n('Starting FiatLife') }
+        }
+      },
     },
     requires: [],
   })

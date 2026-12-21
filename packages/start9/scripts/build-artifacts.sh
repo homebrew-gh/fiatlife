@@ -1,28 +1,22 @@
 #!/usr/bin/env bash
-# Build the web frontend and Rust server on the host (no Docker RUN steps).
+# Build the Vite site on the host and stage a runtime image context
+# (the server itself is compiled inside the image, against Debian bookworm).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-WEB="$ROOT/apps/web/web"
-SERVER="$ROOT/apps/web/server"
-OUT="$ROOT/apps/web/.pack"
+IMAGE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../image" && pwd)"
+OUT="$ROOT/packages/start9/.pack"
 
-echo ">> npm run build (web)"
-(cd "$WEB" && npm run build)
-
-echo ">> cargo build --release (server)"
-(cd "$SERVER" && cargo build --release)
-
-TARGET_DIR="${CARGO_TARGET_DIR:-$SERVER/target}"
-BIN="$TARGET_DIR/release/fiatlife-web"
-if [[ ! -f "$BIN" ]]; then
-  echo "Error: $BIN not found after cargo build" >&2
-  exit 1
-fi
+echo ">> vite build"
+(cd "$ROOT/apps/web/web" && npm ci && npm run build:server)
 
 mkdir -p "$OUT"
-cp "$BIN" "$OUT/fiatlife-web"
 rm -rf "$OUT/dist"
-cp -a "$WEB/dist" "$OUT/dist"
-cp "$(dirname "$0")/../Dockerfile.pack" "$OUT/Dockerfile"
+cp -a "$ROOT/apps/web/web/dist-server" "$OUT/dist"
+rm -rf "$OUT/server"
+mkdir -p "$OUT/server"
+cp -a "$ROOT/server/Cargo.toml" "$ROOT/server/Cargo.lock" "$ROOT/server/src" "$OUT/server/"
+cp "$IMAGE/entrypoint.sh" "$IMAGE/Dockerfile.runtime" "$OUT/"
+mv "$OUT/Dockerfile.runtime" "$OUT/Dockerfile"
+chmod 755 "$OUT/entrypoint.sh"
 echo ">> wrote $OUT"

@@ -1,89 +1,56 @@
-# FiatLife StartOS package (0.4.x)
+# FiatLife StartOS package (2.x)
 
-Bundles [`apps/web/`](../../apps/web/) into a `.s9pk` for **StartOS 0.4.x**.
+Runs the FiatLife server ([`server/`](../../server/), on the shared `homebrew-server` crate) as a
+`.s9pk` for **StartOS 0.4.x**. The server serves the web app (`npm run build:server` in
+`apps/web/web`) and keeps its data folder at `/data/server` on the `main` volume.
 
-The web UI reads from your **existing Nostr relay** (same nsec + relay as the Android app). It does not bundle a relay or Blossom server.
+- **Addresses:** the package reads every address StartOS gives the Web UI and passes them to the server
+  (`FIATLIFE_PUBLIC_URL`, `FIATLIFE_ALSO_URLS`), restarting it when they change.
+- **Actions:** Create First Account, Choose Link Address (which address links use), Reset an Account,
+  Remove Old Key (0.4's `state.json` and `cookie.key`, which the upgrade leaves in place).
+- **Backups** snapshot the database first and restore through `fiatlife restore`, which makes every
+  device reload.
+- **Mempool** is used for the BTC price when installed. There is no relay dependency.
+
+Releases are built on GitHub: see [`docs/RELEASE_GUIDE.md`](../../docs/RELEASE_GUIDE.md).
 
 ## Prereqs
 
-1. **start-cli** 0.4+ — [packaging guide](https://docs.start9.com/packaging/0.4.0.x/environment-setup.html)
+1. **start-cli** 0.4+: [packaging guide](https://docs.start9.com/packaging/0.4.0.x/environment-setup.html)
 2. **Node.js 20+**, npm, Docker
-3. **squashfs-tools** + **squashfs-tools-ng** (`mksquashfs`, `tar2sqfs`)
-4. **mmdebstrap** + **debian-archive-keyring** (for the import build path)
+3. **squashfs-tools** and **squashfs-tools-ng** (`mksquashfs`, `tar2sqfs`)
 
 ```bash
-sudo apt install mmdebstrap debian-archive-keyring squashfs-tools squashfs-tools-ng
+sudo apt install squashfs-tools squashfs-tools-ng
 ```
 
-## Build (recommended — same as NoMoXcel)
+## Build
 
-Uses host-built artifacts + `docker import` instead of `docker buildx` (avoids the `unknown shorthand flag: 'f'` error on some hosts):
+Builds the site on the host, then a local image (the server compiles inside it, on the Rust version
+`server/rust-toolchain.toml` pins), so `docker buildx` isn't needed:
 
 ```bash
 cd packages/start9
 npm ci
-make x86-import    # → fiatlife_x86_64.s9pk
-```
-
-If the Docker image already exists locally:
-
-```bash
-make x86-pack
+make x86-import    # → fiatlife_x86_64.s9pk (make arm-import on an arm machine)
 make verify
+scripts/test-image.sh   # runs the image on made-up data: addresses, import, backup, restore
 ```
-
-For **aarch64** Start9 hardware: `make arm-import` → `fiatlife_aarch64.s9pk`
-
-If `docker buildx` works on your machine, `make x86` also works (standard path).
 
 ## Sideload
 
 StartOS → **Sideload** → upload `fiatlife_x86_64.s9pk` (or `_aarch64` on Pi hardware).
 
-Or install over LAN:
-
-```yaml
-# ~/.startos/config.yaml
-host: http://your-start9.local
-```
-
-```bash
-make x86-import install
-```
-
-### Sideload updates (not reinstall)
-
-StartOS only treats a sideload as an **update** when the package **version string is higher** than what is installed.
-
-For wrapper-only webapp changes (no data migration), bump `version` **in place** in `startos/versions/current.ts` (for example `0.4.0:7` → `0.4.0:8`) and rebuild. Do **not** add a new file to `other` — that shrinks `canMigrateFrom` and StartOS fails with `uninit target range ! is unsatisfiable`.
-
-Only add a historical version file to `other` when that version has its own `up` migration that must run on the way to current.
-
-```bash
-start-cli s9pk inspect fiatlife_x86_64.s9pk manifest | jq '{version, canMigrateFrom, canMigrateTo}'
-```
-
-`canMigrateFrom` should be `<=0.4.0:N` (N = current downstream). If it is `<=0.4.0:0`, the graph is wrong.
-
-Version format is `<upstream>:<downstream>` (ExVer). FiatLife wrapper bumps only change the part after the colon.
-
-## Local dev (web + server)
-
-```bash
-# Terminal 1 — backend (serves built SPA from apps/web/web/dist)
-cd apps/web/server && cargo run
-
-# Terminal 2 — frontend
-cd apps/web/web && npm install && npm run dev
-```
-
-Open http://localhost:5173 (Vite proxies `/api` to port 3000).
+StartOS treats a sideload as an update only when the version is higher than the installed one, and only
+when it is signed by the same developer key. For a package-only change, raise the number after the colon
+in `startos/versions/current.ts` (`2.0.0:0` → `2.0.0:1`). Don't add a file under `other` unless that
+version has a migration of its own.
 
 ## Layout
 
 | Path | Purpose |
 |------|---------|
-| `startos/` | TypeScript SDK (manifest, main, interfaces) |
-| `scripts/` | Host-build + docker-import pack helpers |
+| `startos/` | TypeScript SDK (manifest, main, actions, interfaces) |
+| `image/` | Image that builds and runs the server and serves the built site |
+| `scripts/` | Host-build and local-image pack helpers |
 | `instructions.md` | Shown at install time |
-| `../../apps/web/` | Rust Axum backend + React SPA |

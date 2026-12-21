@@ -1,35 +1,55 @@
 # FiatLife
 
-Personal finance tracker — bills, paycheck breakdowns, debt, and savings goals. Syncs through your own NIP-42 authenticated Nostr relay with NIP-44 encryption, using the **same keypair and relay as the Android app**.
+Your household's bills, pay, budget, debt, goals, accounts and net worth, kept on your own StartOS
+server.
 
-## What this package does
+## Trust this server's certificate first
 
-- Stores your Nostr secret key (nsec) **encrypted at rest** on your Start9 server.
-- Connects to your Nostr relay and syncs FiatLife kind `30078` app data and CypherLog kind `37004` subscriptions.
-- Bills, paycheck, debt (with payoff planner), goals, settings, and company history — full web parity with Android.
+StartOS signs its own `https://` addresses. Each phone and computer has to trust this server's root
+certificate once, or FiatLife won't open cleanly at home or over StartTunnel. Steps for every device
+are in [Start9's guide](https://docs.start9.com/start-os/trust-ca.html). In short:
 
-## What this package does **not** do
+1. On the device, open `http://your-server-name.local` (**http**, not https) and download the
+   certificate. In StartOS it is also under **System → About this Server**.
+2. **Android 13+:** Settings → Security → More security settings → Encryption & credentials → Install a
+   certificate → **CA certificate** → Install anyway, and pick the file. Then use Chrome: Firefox needs
+   the extra steps in the guide.
+3. **iPhone:** download it in Safari, install the profile under Settings → General → VPN & Device
+   Management, then turn it on under Settings → General → About → Certificate Trust Settings.
 
-- It does **not** run a Nostr relay — install **Nostr RS Relay** separately or use an external `wss://` relay.
-- It does **not** include Blossom — bill/debt statement attachments are Android-only until Blossom is added.
+## New here
 
-## Setup
+1. Before starting the service, run **Create First Account**. Choose your **npub**, to sign in with
+   your Nostr key, or **A password**, which the action shows once.
+2. Start the service, open the **Web UI** and sign in.
+3. Add the second person in the app under **Settings → Invite someone**.
 
-1. Install and configure a **Nostr relay** (same one your Android app uses).
-2. Open the **Web UI** from StartOS.
-3. On first launch:
-   - Paste your Android **nsec**.
-   - Choose a passphrase (encrypts the key on this server only).
-   - Enter your relay URL, or rely on auto-detected `nostr-rs-relay` if installed on StartOS.
-4. Unlock on each visit. Your data loads from the relay.
+## Coming from FiatLife 0.4
 
-## Relay on StartOS
+1. **Before updating**, open the old app's Settings and use **Export everything**. Tick the SimpleFIN
+   box if you want that connection moved. The zip is your finances in plain text: keep it private.
+2. Update. Nothing on your relays is deleted.
+3. Run **Create First Account** with the **npub** the zip was made with. The import checks this.
+4. Start the service, sign in, and under **Settings → Import** choose the zip. **Check the zip** shows
+   what would come in and changes nothing; then import.
+5. When everything is there and your Nostr key is safe in a signer app, run **Remove Old Key**.
 
-If **Nostr RS Relay** is installed, FiatLife auto-connects at `ws://nostr-rs-relay.startos:8080`. LAN `.local` URLs entered during setup are rewritten to this internal address inside the container.
+The Android app for this version isn't out yet, and the current one only talks to relays. Until then,
+use the web app in the phone's browser.
 
-For a different relay package, use **Settings** → internal URL from that package's interface panel (`ws://package.startos:PORT`).
+## Addresses
 
-## Security
+FiatLife works at every address StartOS gives its Web UI: `.local` and the LAN IP at home, StartTunnel
+or a domain away from home, Tor (in Tor Browser). Use the `https://` ones: browsers won't keep you
+signed in over plain `http://`. You sign in once at each. **Choose Link Address** only picks which
+address goes into invitation and password-reset links.
 
-- Passphrase required to unlock; nsec is zeroed on lock or idle timeout.
-- Sessions use signed `HttpOnly` cookies over StartOS HTTPS.
+## Locked out
+
+Stop the service and run **Reset an Account**. It signs that account out everywhere and gives a
+one-time link to set a new password. Start the service and open the link within 24 hours.
+
+## Backups
+
+StartOS backups carry everything: the database, attachments and settings. After a restore, every
+device reloads its data from the server.

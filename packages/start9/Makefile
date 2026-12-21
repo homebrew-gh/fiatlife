@@ -1,17 +1,13 @@
 # StartOS 0.4.x package (TypeScript SDK + start-cli).
 #
-# Prereqs: Node.js/npm, start-cli, Docker (or use image-import fallback below).
-#
-#   make x86-import   # build image + pack → fiatlife_x86_64.s9pk (recommended)
+#   make x86-import   # host vite build + docker image + pack → fiatlife_x86_64.s9pk
 #   make x86-pack     # pack only (image must exist)
 #   make x86          # docker buildx path (needs docker-buildx-plugin)
 #   make install      # install latest .s9pk to ~/.startos/config.yaml host
-#
-# Docs: https://docs.start9.com/packaging/0.4.0.x/
 
 ARCHES := x86 arm
 
-.PHONY: verify image-import clean-rootfs x86-import arm-import x86-pack arm-pack
+.PHONY: verify image-import x86-import arm-import x86-pack arm-pack
 
 x86-import: check-deps image-import
 	@chmod +x scripts/pack-local-image.sh
@@ -30,17 +26,14 @@ arm-pack: check-deps
 	@scripts/pack-local-image.sh aarch64
 
 image-import: check-deps
-	@chmod +x scripts/build-image-import.sh scripts/docker.sh
-	@scripts/build-image-import.sh "start9/fiatlife/main:0.4.0"
+	@chmod +x scripts/build-image-import.sh scripts/build-artifacts.sh scripts/docker.sh
+	@scripts/build-image-import.sh "start9/fiatlife/main:local"
 	@echo "Local Docker image ready."
 
 verify: check-deps
-	@test -f fiatlife_x86_64.s9pk || (echo "Error: fiatlife_x86_64.s9pk not found. Run: make x86-import or make x86-pack" && exit 1)
+	@test -f fiatlife_x86_64.s9pk || (echo "Error: fiatlife_x86_64.s9pk not found. Run: make x86-import" && exit 1)
 	start-cli s9pk inspect fiatlife_x86_64.s9pk manifest >/dev/null
 	@echo "OK: fiatlife_x86_64.s9pk"
-
-clean-rootfs:
-	@sudo rm -rf ../../apps/web/.pack/rootfs
 
 include s9pk.mk
 
