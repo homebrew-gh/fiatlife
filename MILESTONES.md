@@ -14,8 +14,8 @@ section numbers in [`SCHEMA.md`](SCHEMA.md), Sam's decisions (`Q1`) in SCHEMA §
 | M1 | Server core on the shared crate | `server/` + crate changes (PROPOSALS F1–F4, F12) | Complete (closed by Sam, 21 Dec 2026) |
 | M2 | Importer, on synthetic exports | `server/` | Complete (closed by Sam, 21 Dec 2026) |
 | M3 | Sam's real import | Sam's machine, then the box | In progress (21 Dec 2026) |
-| M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | In progress (21 Dec 2026) |
-| M5 | Web app on the server | `apps/web/web` | Not started |
+| M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | Complete (closed by Sam, 21 Dec 2026) |
+| M5 | Web app on the server | `apps/web/web` | In progress (21 Dec 2026); ready for review, see [`docs/M5_REVIEW.md`](docs/M5_REVIEW.md) |
 | M6 | Android app on the server | `app/` | Not started; after M7 (Q2) |
 | M7 | Start9 package and switch-over | `packages/start9/` | Not started; replaces the old application (Q1, Q3) |
 | M8 | Cards and links across apps | `server/` (+ peers) | Not started; unblocks CypherLog M5 and PLAN's thin slice |

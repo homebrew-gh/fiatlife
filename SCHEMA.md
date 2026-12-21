@@ -1,6 +1,6 @@
 # FiatLife server: specification and schema
 
-Status: **schema approved by Sam, 21 Dec 2026.** Built so far: the server core (M1), the importer (M2) and the integrations (M4, in progress). Milestone bars are in [`MILESTONES.md`](MILESTONES.md), the rules that must
+Status: **schema approved by Sam, 21 Dec 2026.** Built so far: the server core (M1), the importer (M2) and the integrations (M4). Milestone bars are in [`MILESTONES.md`](MILESTONES.md), the rules that must
 stay true in [`INVARIANTS.md`](INVARIANTS.md), and anything that changes or extends a shared
 mechanism (BACKEND.md, the shared crate, PLAN.md, the export format) in
 [`PROPOSALS.md`](PROPOSALS.md). Sam's answers to the open questions are in [§11](#11-decisions-answered-by-sam-20-dec-2026).
@@ -204,7 +204,7 @@ person can't see (B §16 rule 2). Separate views are just "records owned by one 
   `household`; creating or narrowing a bill to `private` is `400 validation error: visibility`, and
   the importer writes bills as `household` (as it does every record, Q5). In a one-person
   household this changes nothing; when a second person joins, they see every bill. A bill names
-  whose it is with `person_user_id` (a household member, or NULL for "both of us"), which is what
+  whose it is with `person_user_id` (a household member; an untagged bill is its owner's: Sam, 21 Dec 2026), which is what
   `by_person` groups bills by; it says nothing about who may see it.
 - **Bills someone else pays.** A bill can be marked as covered by someone outside the household
   (Sam's example: a son paying back the cost of his phone line). `coverage` is `none`, `full` or
@@ -298,7 +298,7 @@ CREATE TABLE bills (
   pay_from_bank_account_id    TEXT REFERENCES bank_accounts(id),
   pay_from_credit_account_id  TEXT REFERENCES credit_accounts(id),
   origin                      TEXT NOT NULL DEFAULT 'fiatlife' CHECK (origin IN ('fiatlife', 'cypherlog')),
-  person_user_id              TEXT REFERENCES users(id),   -- whose bill (§1.6); NULL = both / the household
+  person_user_id              TEXT REFERENCES users(id),   -- whose bill (§1.6); NULL = its owner's
   coverage                    TEXT NOT NULL DEFAULT 'none' CHECK (coverage IN ('none', 'full', 'partial')),
   covered_amount              TEXT,                    -- money; required when coverage = 'partial', NULL otherwise
   covered_by                  TEXT,                    -- who pays it ("Son"); free text, at most 200 characters

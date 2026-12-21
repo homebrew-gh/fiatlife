@@ -40,7 +40,7 @@ Android (JDK 17; `local.properties` points at the SDK):
 
 Release APKs are built and signed **locally** (`SIGNING_STORE_FILE` etc. env vars; falls back to the debug keystore). CI only compiles and runs unit tests.
 
-Web (`apps/web/web`): `npm ci`, `npm run dev`, `npm run typecheck`, `npm run build` (CI runs `build`, which is `tsc -b && vite build`).
+Web (`apps/web/web`): `npm ci`, `npm run dev`, `npm run typecheck`, `npm run build` (CI runs `build`, which is `tsc -b && vite build`). That build is today's relay app. `npm run build:server` / `dev:server` build the same screens for FiatLife's own server (`server/`), and `npm test` runs the web tests against a real one (first `cargo build --locked` in `server/`).
 
 Server (`apps/web/server`): `cargo test --locked` (CI), `cargo run`. Configured by `FL_*` env vars (`FL_DATA_DIR`, `FL_STATIC_DIR`, `FL_PORT`, …; see `src/config.rs` and the Dockerfile).
 
