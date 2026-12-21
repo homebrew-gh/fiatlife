@@ -2,16 +2,17 @@ package com.fiatlife.app.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.fiatlife.app.data.nostr.NostrClient
 import com.fiatlife.app.data.repository.SalaryRepository
 import com.fiatlife.app.data.repository.stateWhileSubscribed
+import com.fiatlife.app.data.server.HouseholdView
 import com.fiatlife.app.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
 
@@ -44,14 +45,39 @@ data class SalaryState(
     val message: String = ""
 )
 
+/** One person's shared pay, for the household to read. */
+data class PersonPay(val id: String, val name: String, val shared: Boolean, val month: Double, val gross: Double, val net: Double, val logs: List<PaycheckLogEntry>)
+
+/** [one] is true for a single person's pay, false for everyone's. */
+data class HouseholdPayState(val people: List<PersonPay>, val year: Int, val one: Boolean)
+
 @HiltViewModel
 class SalaryViewModel @Inject constructor(
     private val repository: SalaryRepository,
-    private val nostrClient: NostrClient
+    private val view: HouseholdView
 ) : ViewModel() {
 
-    private val hasLocalEdits = MutableStateFlow(false)
+    /** Set when the chosen view isn't the signed-in person's own paycheck. */
+    val household: StateFlow<HouseholdPayState?> = combine(repository.getEveryonesPay(), view.people, view.person) { pay, people, person ->
+        if (people.size < 2 || person == view.me) return@combine null
+        val now = System.currentTimeMillis()
+        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        HouseholdPayState(people.filter { person == null || it.id == person }.map { p ->
+            val config = pay[p.id]
+            val logs = config?.let { SalarySummary.logsForYear(it, year) }.orEmpty()
+            val month = config?.let { SalarySummary.computeMonthlyTakeHome(it, now).totalTakeHome } ?: 0.0
+            PersonPay(p.id, p.name, config != null, month, logs.sumOf { it.grossPay }, logs.sumOf { it.netPay }, logs)
+        }, year, person != null)
+    }.stateWhileSubscribed(viewModelScope, null)
+
+    fun openMine() = view.show(view.me)
+
     private val localState = MutableStateFlow(SalaryState())
+    val state: StateFlow<SalaryState> = localState.asStateFlow()
+
+    /** The saved paycheck the screen's copy was made from: the difference is what gets saved. */
+    private var base = SalaryConfig()
+    private var edited = false
     private var persistJob: Job? = null
 
     companion object {
@@ -59,55 +85,15 @@ class SalaryViewModel @Inject constructor(
     }
 
     init {
-        // Seed the working copy from stored/relay data so edits start from the
-        // loaded config rather than an empty default (which would wipe fields on save).
-        viewModelScope.launch {
-            repository.getSalaryConfig()
-                .filterNotNull()
-                .collect { repoConfig ->
-                    val local = localState.value.config
-                    val repoIsNewer = repoConfig.updatedAt > local.updatedAt
-                    if (!hasLocalEdits.value || repoIsNewer) {
-                        if (hasLocalEdits.value && repoIsNewer) {
-                            // Newer data arrived from the relay; supersede the stale pending edit.
-                            hasLocalEdits.value = false
-                            persistJob?.cancel()
-                        }
-                        localState.update { state ->
-                            recalcAll(
-                                state.copy(
-                                    config = repoConfig,
-                                    calculation = PaycheckCalculator.calculate(repoConfig)
-                                )
-                            )
-                        }
-                    }
-                }
-        }
+        viewModelScope.launch { repository.getSalaryConfig().filterNotNull().collect(::take) }
     }
 
-    val state: StateFlow<SalaryState> = combine(
-        repository.getSalaryConfig()
-            .map { config ->
-                config?.let { cfg -> cfg to PaycheckCalculator.calculate(cfg) }
-            }
-            .flowOn(Dispatchers.Default)
-            .distinctUntilChanged(),
-        localState,
-        hasLocalEdits
-    ) { repoPair, local, edits ->
-        if (repoPair != null) {
-            val (config, calculation) = repoPair
-            val useRepo = !edits || config.updatedAt > local.config.updatedAt
-            if (useRepo) {
-                recalcAll(local.copy(config = config, calculation = calculation))
-            } else {
-                local
-            }
-        } else {
-            local
-        }
-    }.stateWhileSubscribed(viewModelScope, SalaryState())
+    /** Show the saved paycheck as it is now, unless there are edits on the way to it. */
+    private fun take(saved: SalaryConfig) {
+        if (edited) return
+        base = saved
+        localState.update { recalcAll(it.copy(config = saved, calculation = PaycheckCalculator.calculate(saved))) }
+    }
 
     fun setActiveTab(tab: SalaryTab) {
         localState.update { it.copy(activeTab = tab) }
@@ -410,7 +396,6 @@ class SalaryViewModel @Inject constructor(
                 config.copy(directDeposits = updated)
             }
             DepositEditTarget.WHATIF -> {
-                hasLocalEdits.value = true
                 localState.update { state ->
                     updateWhatIfDeposits(state) { deposits ->
                         val updated = deposits.toMutableList()
@@ -433,7 +418,6 @@ class SalaryViewModel @Inject constructor(
                 config.copy(directDeposits = config.directDeposits.filter { it.id != depositId })
             }
             DepositEditTarget.WHATIF -> {
-                hasLocalEdits.value = true
                 localState.update { state ->
                     updateWhatIfDeposits(state) { deposits ->
                         deposits.filter { it.id != depositId }
@@ -464,13 +448,15 @@ class SalaryViewModel @Inject constructor(
         persistJob = viewModelScope.launch { persistConfig() }
     }
 
-    private suspend fun persistConfig() {
-        // Always write to the local DB. The repository defers only the relay publish
-        // until the initial sync completes, so edits are never lost to the sync window.
+    private suspend fun persistConfig() = withContext(NonCancellable) {
         localState.update { it.copy(isSaving = true) }
         try {
-            repository.saveSalaryConfig(localState.value.config)
-            hasLocalEdits.value = false
+            val now = localState.value.config
+            repository.saveSalaryConfig(now, base)
+            // What was typed meanwhile is a change to what was just saved.
+            base = now
+            edited = localState.value.config != now
+            repository.getSalaryConfig().first()?.let(::take)
             localState.update { it.copy(isSaving = false) }
         } catch (e: Exception) {
             localState.update {
@@ -480,7 +466,7 @@ class SalaryViewModel @Inject constructor(
     }
 
     private fun updateConfig(update: (SalaryConfig) -> SalaryConfig) {
-        hasLocalEdits.value = true
+        edited = true
         localState.update { state ->
             val newConfig = update(state.config)
             val newState = state.copy(

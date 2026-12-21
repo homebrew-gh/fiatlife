@@ -9,18 +9,20 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.fiatlife.app.data.local.dao.BillDao
-import com.fiatlife.app.data.local.dao.CreditAccountDao
+import com.fiatlife.app.data.server.RecordStore
+import com.fiatlife.app.data.server.RecordTypes
+import com.fiatlife.app.data.server.Syncer
 import com.fiatlife.app.domain.model.Bill
 import com.fiatlife.app.domain.model.CreditAccount
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
 import java.util.Calendar
 import java.time.LocalDate
+import javax.inject.Inject
 
-private val Context.notifPrefsStore by preferencesDataStore(name = "bill_notif_prefs")
+/** One store for the whole app: two open on the same file is an error. */
+internal val Context.notifPrefsStore by preferencesDataStore(name = "bill_notif_prefs")
 
 val KEY_NOTIF_ENABLED = booleanPreferencesKey("bill_notif_enabled")
 val KEY_NOTIF_DETAIL_LEVEL = stringPreferencesKey("bill_notif_detail_level")
@@ -39,14 +41,76 @@ fun parseReminderDays(prefs: Preferences): Set<Int> {
 
 enum class NotifDetailLevel { PRIVATE, DETAILED }
 
+/** What to remind the person of today: a [bill], or a card or loan [account] that has no bill of its own. */
+data class DueReminder(val days: Int, val bill: Bill? = null, val account: CreditAccount? = null)
+
+/** Picks today's reminders from the phone's copy, after asking the server what changed. */
+class ReminderPicker @Inject constructor(private val syncer: Syncer, private val store: RecordStore) {
+    /** [reminderDays]: how many days before a due date to remind. */
+    suspend fun pick(reminderDays: Set<Int>, now: Long = System.currentTimeMillis()): List<DueReminder> {
+        store.open()
+        // Paid or changed elsewhere since? With no answer, the phone's own copy still reminds.
+        syncer.run()
+        return due(reminderDays, now)
+    }
+
+    private suspend fun due(reminderDays: Set<Int>, now: Long): List<DueReminder> {
+        val out = mutableListOf<DueReminder>()
+        val bills = store.all<Bill>(RecordTypes.BILL)
+        val creditAccounts = store.all<CreditAccount>(RecordTypes.CREDIT_ACCOUNT)
+        val accountsById = creditAccounts.associateBy { it.id }
+
+        val todayStart = startOfDay(now)
+        val today = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+
+        for (bill in bills) {
+            if (bill.isCancelled) continue
+            // Someone else pays it.
+            if (bill.coverage == "full") continue
+            if (bill.isPaidForCurrentCycle(now)) continue
+            // Match UI: don't remind for credit/loan with $0 balance (nothing due to pay).
+            if (bill.isCreditOrLoan()) {
+                val balance = bill.linkedCreditAccountId?.let { accountsById[it]?.currentBalance }
+                    ?: bill.creditCardDetails?.currentBalance ?: 0.0
+                if (balance <= 0.0) continue
+            }
+
+            val nextDue = bill.nextDueDateMillis(now) ?: continue
+            val daysUntil = ((nextDue - todayStart) / 86_400_000L).toInt()
+            if (daysUntil in reminderDays) {
+                out += DueReminder(daysUntil, bill = bill)
+            }
+        }
+
+        // Debt/credit accounts not linked to a bill: payment due reminders
+        for (account in creditAccounts) {
+            if (account.linkedBillId != null) continue
+            if (account.effectiveMonthlyPayment() <= 0) continue
+            // A day past the end of a month means its last day.
+            fun dueIn(month: java.time.YearMonth) = month.atDay(account.dueDay.coerceIn(1, month.lengthOfMonth()))
+            val thisMonth = java.time.YearMonth.from(today)
+            val nextDue = dueIn(thisMonth).takeUnless { it.isBefore(today) } ?: dueIn(thisMonth.plusMonths(1))
+            val daysUntil = java.time.temporal.ChronoUnit.DAYS.between(today, nextDue).toInt()
+            if (daysUntil in reminderDays) {
+                out += DueReminder(daysUntil, account = account)
+            }
+        }
+        return out
+    }
+
+    /** Midnight in ms, same reference as the screens use for "days until due". */
+    private fun startOfDay(now: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = now
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+}
+
 @HiltWorker
 class BillReminderWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
-    private val billDao: BillDao,
-    private val creditAccountDao: CreditAccountDao,
-    private val notificationManager: BillNotificationManager,
-    private val json: Json
+    private val picker: ReminderPicker,
+    private val notificationManager: BillNotificationManager
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
@@ -58,70 +122,10 @@ class BillReminderWorker @AssistedInject constructor(
         val detailed = detailStr == NotifDetailLevel.DETAILED.name
         val reminderDays = parseReminderDays(prefs)
 
-        val bills = billDao.getAll().first()
-        val creditAccounts = creditAccountDao.getAll().first()
-        val accountsById = creditAccounts.mapNotNull { e ->
-            try {
-                json.decodeFromString<CreditAccount>(e.jsonData).let { acc -> acc.id to acc }
-            } catch (_: Exception) { null }
-        }.toMap()
-
-        val now = System.currentTimeMillis()
-        val todayStart = startOfTodayMillis()
-        val today = LocalDate.now()
-
-        for (entity in bills) {
-            val bill = try {
-                json.decodeFromString<Bill>(entity.jsonData)
-            } catch (_: Exception) { continue }
-
-            if (bill.isCancelled) continue
-            if (bill.isPaidForCurrentCycle(now)) continue
-            // Match UI: don't remind for credit/loan with $0 balance (nothing due to pay).
-            if (bill.isCreditOrLoan()) {
-                val balance = bill.linkedCreditAccountId?.let { accountsById[it]?.currentBalance }
-                    ?: bill.creditCardDetails?.currentBalance ?: 0.0
-                if (balance <= 0.0) continue
-            }
-
-            val nextDue = bill.nextDueDateMillis() ?: continue
-            val daysUntil = ((nextDue - todayStart) / 86_400_000L).toInt()
-            if (daysUntil in reminderDays) {
-                notificationManager.showBillReminder(bill, daysUntil, detailed)
-            }
-        }
-
-        // Debt/credit accounts not linked to a bill: payment due reminders
-        for (entity in creditAccounts) {
-            val account = try {
-                json.decodeFromString<CreditAccount>(entity.jsonData)
-            } catch (_: Exception) { continue }
-            if (account.linkedBillId != null) continue
-            if (account.effectiveMonthlyPayment() <= 0) continue
-            val dueDay = account.dueDay.coerceIn(1, 28)
-            val thisMonth = today.withDayOfMonth(dueDay)
-            val nextDue = if (thisMonth.isBefore(today)) thisMonth.plusMonths(1) else thisMonth
-            val daysUntil = java.time.temporal.ChronoUnit.DAYS.between(today, nextDue).toInt()
-            if (daysUntil in reminderDays) {
-                notificationManager.showDebtReminder(
-                    account.name,
-                    account.effectiveMonthlyPayment(),
-                    daysUntil,
-                    account.id,
-                    detailed
-                )
-            }
+        for (due in picker.pick(reminderDays)) {
+            due.bill?.let { notificationManager.showBillReminder(it, due.days, detailed) }
+            due.account?.let { notificationManager.showDebtReminder(it.name, it.effectiveMonthlyPayment(), due.days, it.id, detailed) }
         }
         return Result.success()
-    }
-
-    /** Start of today (midnight) in ms, same reference as UI for "days until due". */
-    private fun startOfTodayMillis(): Long {
-        val cal = Calendar.getInstance()
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-        return cal.timeInMillis
     }
 }

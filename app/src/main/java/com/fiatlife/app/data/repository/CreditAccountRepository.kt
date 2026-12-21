@@ -1,11 +1,8 @@
 package com.fiatlife.app.data.repository
 
-import android.util.Log
-import com.fiatlife.app.data.blossom.BlossomClient
-import com.fiatlife.app.data.local.dao.CreditAccountDao
-import com.fiatlife.app.data.local.entity.CreditAccountEntity
-import com.fiatlife.app.data.nostr.NostrClient
-import com.fiatlife.app.data.nostr.NostrEvent
+import com.fiatlife.app.data.server.RecordStore
+import com.fiatlife.app.data.server.RecordTypes.BILL
+import com.fiatlife.app.data.server.RecordTypes.CREDIT_ACCOUNT
 import com.fiatlife.app.domain.model.Bill
 import com.fiatlife.app.domain.model.BillPayment
 import com.fiatlife.app.domain.model.BillFrequency
@@ -17,100 +14,30 @@ import com.fiatlife.app.domain.model.CreditStatementUpdate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val TAG = "CreditAccountRepo"
-
 @Singleton
 class CreditAccountRepository @Inject constructor(
-    private val creditAccountDao: CreditAccountDao,
+    private val store: RecordStore,
     private val billRepository: BillRepository,
-    private val nostrClient: NostrClient,
-    private val blossomClient: BlossomClient,
-    private val json: Json
+    private val files: FileRepository
 ) {
-    companion object {
-        private const val NOSTR_D_TAG_PREFIX = "fiatlife/credit/"
-    }
+    fun getAllCreditAccounts(): Flow<List<CreditAccount>> = store.watch<CreditAccount>(CREDIT_ACCOUNT).decodeOnBackground()
 
-    fun getAllCreditAccounts(): Flow<List<CreditAccount>> {
-        return creditAccountDao.getAll().map { entities ->
-            entities.map { json.decodeFromString<CreditAccount>(it.jsonData) }
-        }.decodeOnBackground()
-    }
+    fun getCreditAccountById(id: String): Flow<CreditAccount?> = getAllCreditAccounts().map { list -> list.firstOrNull { it.id == id } }
 
-    fun getCreditAccountById(id: String): Flow<CreditAccount?> {
-        return creditAccountDao.getByIdAsFlow(id).map { entity ->
-            entity?.let { json.decodeFromString<CreditAccount>(it.jsonData) }
-        }.decodeOnBackground()
-    }
-
-    suspend fun saveCreditAccount(
-        account: CreditAccount,
-        inferPayment: Boolean = true
-    ): CreditAccount {
-        val previous = account.id.takeIf { it.isNotBlank() }?.let { id ->
-            creditAccountDao.getById(id)?.let { entity ->
-                runCatching { json.decodeFromString<CreditAccount>(entity.jsonData) }.getOrNull()
-            }
-        }
-        val withId = if (account.id.isEmpty()) {
-            account.copy(
-                id = UUID.randomUUID().toString(),
-                createdAt = System.currentTimeMillis(),
-                updatedAt = System.currentTimeMillis()
-            )
-        } else {
-            account.copy(updatedAt = System.currentTimeMillis())
-        }
-        val jsonStr = json.encodeToString(CreditAccount.serializer(), withId)
-        creditAccountDao.upsert(
-            CreditAccountEntity(
-                id = withId.id,
-                jsonData = jsonStr,
-                type = withId.type.name,
-                updatedAt = withId.updatedAt
-            )
-        )
-        if (nostrClient.hasSigner) {
-            try {
-                nostrClient.publishEncryptedAppData("$NOSTR_D_TAG_PREFIX${withId.id}", jsonStr)
-                Log.d(TAG, "Published credit account ${withId.id.take(8)}…")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to publish credit account: ${e.message}")
-            }
-        }
-        val ensured = ensureBillForAccount(withId)
+    /** [was] is the account the screen started from, so only what the person changed is saved. */
+    suspend fun saveCreditAccount(account: CreditAccount, inferPayment: Boolean = true, was: CreditAccount? = null): CreditAccount {
+        val previous = account.id.takeIf { it.isNotBlank() }?.let { store.get<CreditAccount>(CREDIT_ACCOUNT, it) }
+        val now = System.currentTimeMillis()
+        val withId = if (account.id.isEmpty()) account.copy(id = UUID.randomUUID().toString(), createdAt = now, updatedAt = now) else account.copy(updatedAt = now)
+        store.save(CREDIT_ACCOUNT, withId, was?.takeIf { it.id == withId.id })
+        // From here on, with whatever else has changed on the account meanwhile.
+        val ensured = ensureBillForAccount(store.get(CREDIT_ACCOUNT, withId.id) ?: withId)
         if (inferPayment) inferCreditPaymentFromBalanceDrop(previous, ensured)
         return ensured
-    }
-
-    /** Save a SimpleFIN balance update as-is, like web `saveSyncedAccount`: no bill or payment changes. */
-    suspend fun saveSyncedCreditAccount(account: CreditAccount) {
-        val updated = account.copy(updatedAt = System.currentTimeMillis())
-        val jsonStr = json.encodeToString(CreditAccount.serializer(), updated)
-        creditAccountDao.upsert(
-            CreditAccountEntity(
-                id = updated.id,
-                jsonData = jsonStr,
-                type = updated.type.name,
-                updatedAt = updated.updatedAt
-            )
-        )
-        if (nostrClient.hasSigner) {
-            try {
-                nostrClient.publishEncryptedAppData("$NOSTR_D_TAG_PREFIX${updated.id}", jsonStr)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to publish synced credit account: ${e.message}")
-            }
-        }
     }
 
     suspend fun updateStatement(
@@ -123,7 +50,7 @@ class CreditAccountRepository @Inject constructor(
             statementAmountDue = update.statementAmountDue?.coerceAtLeast(0.0),
             dueDay = update.dueDay.coerceIn(1, 31)
         )
-        val saved = saveCreditAccount(updated, inferPayment = false)
+        val saved = saveCreditAccount(updated, inferPayment = false, was = account)
         if (update.paymentAmount > 0.0) {
             val billId = saved.linkedBillId
             val bill = billId?.let { billRepository.getBillById(it).first() }
@@ -459,249 +386,15 @@ class CreditAccountRepository @Inject constructor(
         return updated
     }
 
-    suspend fun uploadAttachment(
-        data: ByteArray,
-        contentType: String,
-        filename: String
-    ): Result<String> {
-        return blossomClient.uploadBlob(data, contentType, filename).map { it.sha256 }
-    }
-
-    suspend fun downloadAttachment(sha256: String): Result<ByteArray> {
-        return blossomClient.getBlob(sha256)
-    }
+    suspend fun uploadAttachment(data: ByteArray, contentType: String, filename: String): Result<String> = files.add(data)
+    suspend fun downloadAttachment(sha256: String): Result<ByteArray> = files.get(sha256)
 
     suspend fun deleteCreditAccount(account: CreditAccount) {
-        account.annualFeeLinkedBillId?.let { feeBillId ->
-            billRepository.getBillById(feeBillId).first()?.let { feeBill ->
-                billRepository.deleteBill(feeBill)
-            }
-        }
-        account.housingSatelliteBillIds().forEach { satelliteId ->
-            billRepository.getBillById(satelliteId).first()?.let { billRepository.deleteBill(it) }
-        }
-        creditAccountDao.delete(
-            CreditAccountEntity(id = account.id, jsonData = "", type = account.type.name)
-        )
-        if (nostrClient.hasSigner) {
-            val dTag = "$NOSTR_D_TAG_PREFIX${account.id}"
-            try {
-                nostrClient.publishEncryptedAppData(dTag, """{"deleted":true}""")
-                nostrClient.publishDeletion(NostrEvent.KIND_APP_SPECIFIC_DATA, dTag)
-                Log.d(TAG, "Published delete for credit account ${account.id.take(8)}…")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to publish credit account deletion: ${e.message}")
-            }
-        }
+        (listOfNotNull(account.annualFeeLinkedBillId) + account.housingSatelliteBillIds()).forEach { store.delete(BILL, it) }
+        store.delete(CREDIT_ACCOUNT, account.id)
     }
 
-    suspend fun syncFromNostr() {
-        if (!nostrClient.hasSigner) return
-        try {
-            withTimeout(90_000) {
-                val localBefore = creditAccountDao.getAllSnapshot().associateBy { it.id }
-                val deleteIds = mutableListOf<String>()
-                val upsertsById = mutableMapOf<String, CreditAccountEntity>()
-                nostrClient.subscribeToAppData(dTagPrefix = NOSTR_D_TAG_PREFIX).collect { (dTag, decrypted) ->
-                    try {
-                        val obj = json.parseToJsonElement(decrypted).jsonObject
-                        if (obj["deleted"]?.jsonPrimitive?.booleanOrNull == true) {
-                            val id = dTag.removePrefix(NOSTR_D_TAG_PREFIX)
-                            deleteIds.add(id)
-                            upsertsById.remove(id)
-                            return@collect
-                        }
-                        val account = json.decodeFromString<CreditAccount>(decrypted)
-                        if (account.id.isNotEmpty()) {
-                            upsertsById[account.id] = CreditAccountEntity(
-                                id = account.id,
-                                jsonData = decrypted,
-                                type = account.type.name,
-                                updatedAt = account.updatedAt
-                            )
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to parse credit account event: ${e.message}")
-                    }
-                }
-                creditAccountDao.applySyncBatch(upsertsById.values.toList(), deleteIds)
-                Log.d(TAG, "Synced ${upsertsById.size} credit account(s) from relay; deleted ${deleteIds.size}")
-                republishStrandedAccounts(localBefore, upsertsById, deleteIds)
-                val backfilled = backfillMissingLinkedBills()
-                if (backfilled > 0) {
-                    Log.d(TAG, "Backfilled $backfilled missing linked bill(s) for credit accounts")
-                }
-                val deduped = dedupeLinkedBillsForAccounts()
-                if (deduped > 0) {
-                    Log.d(TAG, "Removed $deduped duplicate linked credit/loan bill(s)")
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Credit account sync failed: ${e.message}")
-        }
-    }
-
-    /**
-     * Self-heal: push local credit accounts the relay doesn't reflect back up so
-     * other clients (e.g. the web app) can see them. Covers accounts whose
-     * original publish was never delivered (the outbox is in-memory only) and
-     * accounts whose local copy is newer than the relay's.
-     */
-    private suspend fun republishStrandedAccounts(
-        localBefore: Map<String, CreditAccountEntity>,
-        relayById: Map<String, CreditAccountEntity>,
-        deleteIds: List<String>
-    ) {
-        val deleted = deleteIds.toSet()
-        var pushed = 0
-        for ((id, local) in localBefore) {
-            if (id in deleted) continue
-            val relay = relayById[id]
-            if (relay != null && local.updatedAt <= relay.updatedAt) continue
-            if (relay != null) creditAccountDao.upsert(local)
-            runCatching {
-                nostrClient.publishEncryptedAppData("$NOSTR_D_TAG_PREFIX$id", local.jsonData)
-            }.onSuccess { pushed++ }
-                .onFailure { Log.w(TAG, "Self-heal republish failed for credit account ${id.take(8)}…: ${it.message}") }
-        }
-        if (pushed > 0) Log.d(TAG, "Self-heal re-published $pushed credit account(s) the relay was missing")
-    }
-
-    /**
-     * One-time-safe backfill: create/link a bill for any positive-balance account that has no valid linked bill.
-     * Idempotent for already-linked accounts.
-     */
-    suspend fun backfillMissingLinkedBills(): Int {
-        migrateLegacyCreditCardBills()
-        val accounts = creditAccountDao.getAllSnapshot().mapNotNull { entity ->
-            runCatching { json.decodeFromString<CreditAccount>(entity.jsonData) }
-                .onFailure { Log.w(TAG, "Skipping malformed credit account ${entity.id}: ${it.message}") }
-                .getOrNull()
-        }
-        val allBills = billRepository.getAllBills().first()
-        var created = 0
-        accounts.forEach { account ->
-            if (account.currentBalance <= 0.0) return@forEach
-            val hasValidLinkedBill = account.linkedBillId?.let { billId ->
-                billRepository.getBillById(billId).first() != null
-            } ?: false
-            val existingByLinkedAccount = allBills.firstOrNull { it.linkedCreditAccountId == account.id }
-            if (hasValidLinkedBill || existingByLinkedAccount != null) {
-                if (!hasValidLinkedBill && existingByLinkedAccount != null && account.linkedBillId != existingByLinkedAccount.id) {
-                    saveCreditAccount(account.copy(linkedBillId = existingByLinkedAccount.id))
-                }
-                return@forEach
-            }
-
-            val subcategory = billSubcategoryForAccount(account)
-            createAndLinkBill(account, subcategory)
-            created++
-        }
-        // Ensure annual fee bills exist even when balance is zero.
-        accounts.forEach { account ->
-            ensureAnnualFeeBill(account)
-        }
-        return created
-    }
-
-    /**
-     * Convert the old Bill-owned credit-card payload into a Debt account.
-     * The existing Bill id and all payment/statement history are retained.
-     */
-    private suspend fun migrateLegacyCreditCardBills(): Int {
-        val existingAccounts = creditAccountDao.getAllSnapshot().mapNotNull { entity ->
-            runCatching {
-                json.decodeFromString<CreditAccount>(entity.jsonData)
-            }.getOrNull()
-        }
-        val bills = billRepository.getAllBills().first()
-        var migrated = 0
-        for (bill in bills) {
-            val legacy = bill.creditCardDetails ?: continue
-            if (bill.linkedCreditAccountId != null) continue
-            if (existingAccounts.any {
-                    it.linkedBillId == bill.id ||
-                        it.name.equals(bill.name, ignoreCase = true)
-                }
-            ) continue
-
-            val now = System.currentTimeMillis()
-            val account = CreditAccount(
-                id = UUID.randomUUID().toString(),
-                name = bill.name,
-                type = CreditAccountType.CREDIT_CARD,
-                institution = bill.accountName,
-                apr = legacy.apr,
-                standardApr = legacy.apr,
-                currentBalance = legacy.currentBalance.coerceAtLeast(0.0),
-                statementAmountDue = bill.amount.coerceAtLeast(0.0),
-                dueDay = bill.dueDay,
-                linkedBillId = bill.id,
-                notes = bill.notes,
-                createdAt = bill.createdAt.takeIf { it > 0 } ?: now,
-                updatedAt = now,
-                statementEntries = bill.statementEntries,
-                attachmentHashes = bill.attachmentHashes,
-                minimumPaymentType = legacy.minimumPaymentType,
-                minimumPaymentValue = legacy.minimumPaymentValue
-            )
-            val saved = saveCreditAccount(account, inferPayment = false)
-            billRepository.saveBill(
-                bill.copy(
-                    amount = saved.effectiveAmountDue(),
-                    linkedCreditAccountId = saved.id,
-                    creditCardDetails = null,
-                    updatedAt = now
-                )
-            )
-            migrated++
-        }
-        return migrated
-    }
-
-    /**
-     * Ensure there is at most one bill linked to each credit account.
-     * Keeps the most recently updated bill and deletes older duplicates.
-     */
-    private suspend fun dedupeLinkedBillsForAccounts(): Int {
-        val accounts = creditAccountDao.getAllSnapshot().mapNotNull { entity ->
-            runCatching { json.decodeFromString<CreditAccount>(entity.jsonData) }.getOrNull()
-        }
-        val allBills = billRepository.getAllBills().first()
-        var removed = 0
-        accounts.forEach { account ->
-            val linked = allBills.filter { it.linkedCreditAccountId == account.id }
-            if (linked.size <= 1) return@forEach
-            val keep = linked.maxByOrNull { it.updatedAt } ?: return@forEach
-            linked.filter { it.id != keep.id }.forEach { dup ->
-                billRepository.deleteBill(dup)
-                removed++
-            }
-            if (account.linkedBillId != keep.id) {
-                saveCreditAccount(account.copy(linkedBillId = keep.id))
-            }
-        }
-        return removed
-    }
-
-    private suspend fun persistAccountWithoutEnsure(account: CreditAccount) {
-        val jsonStr = json.encodeToString(CreditAccount.serializer(), account)
-        creditAccountDao.upsert(
-            CreditAccountEntity(
-                id = account.id,
-                jsonData = jsonStr,
-                type = account.type.name,
-                updatedAt = account.updatedAt
-            )
-        )
-        if (nostrClient.hasSigner) {
-            try {
-                nostrClient.publishEncryptedAppData("$NOSTR_D_TAG_PREFIX${account.id}", jsonStr)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to publish credit account update: ${e.message}")
-            }
-        }
-    }
+    private suspend fun persistAccountWithoutEnsure(account: CreditAccount) = store.save(CREDIT_ACCOUNT, account)
 
     private fun dayOfMonthFromMillis(millis: Long): Int {
         val cal = java.util.Calendar.getInstance()

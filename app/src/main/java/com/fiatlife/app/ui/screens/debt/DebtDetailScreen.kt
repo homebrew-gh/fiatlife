@@ -1,11 +1,10 @@
 package com.fiatlife.app.ui.screens.debt
 
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import com.fiatlife.app.ui.components.openFile
+import com.fiatlife.app.ui.components.rememberFilePicker
+import com.fiatlife.app.ui.components.sayFileMissing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,7 +38,6 @@ import com.fiatlife.app.ui.components.formatBalanceAsOf
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.viewmodel.DebtDetailViewModel
 import kotlinx.coroutines.launch
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -57,18 +55,7 @@ fun DebtDetailScreen(
     var hasLoadedAccount by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            context.contentResolver.openInputStream(it)?.use { stream ->
-                val bytes = stream.readBytes()
-                val mimeType = context.contentResolver.getType(it) ?: "application/octet-stream"
-                val fileName = "statement_${System.currentTimeMillis()}"
-                account?.let { acc -> viewModel.uploadAndAddStatement(acc, bytes, mimeType, fileName) }
-            }
-        }
-    }
+    val filePicker = rememberFilePicker { bytes, type, name -> account?.let { viewModel.uploadAndAddStatement(it, bytes, type, name) } }
 
     LaunchedEffect(account) {
         if (account != null) {
@@ -343,7 +330,7 @@ fun DebtDetailScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
-                            onClick = { filePicker.launch("*/*") },
+                            onClick = { filePicker() },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Filled.AttachFile, contentDescription = null)
@@ -356,43 +343,14 @@ fun DebtDetailScreen(
                                 entry = entry,
                                 onView = {
                                     scope.launch {
-                                        viewModel.getStatementBytes(entry.hash).onSuccess { bytes ->
-                                            val ext = when {
-                                                entry.label.contains(".pdf", ignoreCase = true) -> "pdf"
-                                                entry.label.contains("png", ignoreCase = true) -> "png"
-                                                entry.label.contains("jpg", ignoreCase = true) -> "jpg"
-                                                else -> "bin"
-                                            }
-                                            val file = File(context.cacheDir, "statement_${entry.hash.take(8)}.$ext")
-                                            file.writeBytes(bytes)
-                                            val uri = Uri.fromFile(file)
-                                            val mime = when (ext) {
-                                                "pdf" -> "application/pdf"
-                                                "png", "jpg" -> "image/*"
-                                                else -> "application/octet-stream"
-                                            }
-                                            try {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
-                                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                )
-                                            } catch (_: Exception) {
-                                                context.startActivity(
-                                                    Intent.createChooser(
-                                                        Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri),
-                                                        "Open statement"
-                                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                )
-                                            }
-                                        }
+                                        viewModel.getStatementBytes(entry.hash).onSuccess { bytes -> openFile(context, bytes) }.onFailure { sayFileMissing(context) }
                                     }
                                 }
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         OutlinedButton(
-                            onClick = { filePicker.launch("*/*") },
+                            onClick = { filePicker() },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null)

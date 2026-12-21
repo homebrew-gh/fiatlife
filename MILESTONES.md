@@ -147,6 +147,8 @@ Sam runs it; the implementer prepares the steps and reads only the report Sam ch
 
 ## M6. Android app on the server
 
+Status: in review ([`docs/M6_REVIEW.md`](docs/M6_REVIEW.md)). Sam asked for it to start before the switch-over (21 Dec 2026). Left: the walk on a real phone against the box.
+
 Sam decided (Q2): Android moves in this rework, after the import and switch-over (M7). Work runs
 in the order M1, M2, M3, M4, M5, M7, M6; the numbers are kept so references don't shift.
 
@@ -164,8 +166,8 @@ in the order M1, M2, M3, M4, M5, M7, M6; the numbers are kept so references don'
   CAs, with cleartext off. Every connection goes through it: records, files, sign-in and background
   workers. With the CA not installed, the address screen says that, with the steps, instead of a bare
   connection error. Walked on a real phone at the box's `.local` address and its LAN IP.
-- Android's SimpleFIN worker and local bill reminders are switched off in favour of the server's
-  (M4); the relay code is switched off but left until Sam says to remove it.
+- Android's SimpleFIN worker is switched off in favour of the server's (M4). Bill reminders stay on
+  the phone, which asks the server what changed before each check (Sam, 21 Dec 2026); the relay code is switched off but left until Sam says to remove it.
 - `./gradlew :app:testDebugUnitTest` passes, including the shared vectors (F10); the debug build
   installs and a manual checklist is walked on a real device.
 

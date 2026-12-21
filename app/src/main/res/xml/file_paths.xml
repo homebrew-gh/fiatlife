@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the one copy made for opening a file in another app. -->
+<paths>
+    <cache-path name="open" path="open/" />
+</paths>

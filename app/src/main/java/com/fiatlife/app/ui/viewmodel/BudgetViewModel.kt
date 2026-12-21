@@ -4,103 +4,93 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fiatlife.app.data.repository.BillRepository
 import com.fiatlife.app.data.repository.BudgetRepository
-import com.fiatlife.app.data.repository.CypherLogSubscriptionRepository
 import com.fiatlife.app.data.repository.SalaryRepository
 import com.fiatlife.app.data.repository.stateWhileSubscribed
-import com.fiatlife.app.domain.model.Bill
-import com.fiatlife.app.domain.model.BillGeneralCategory
+import com.fiatlife.app.data.server.HouseholdView
 import com.fiatlife.app.domain.model.BudgetCategoryKind
 import com.fiatlife.app.domain.model.BudgetConfig
 import com.fiatlife.app.domain.model.BudgetSummary
-import com.fiatlife.app.domain.model.SalaryConfig
-import com.fiatlife.app.domain.model.SalarySummary
+import com.fiatlife.app.domain.model.billCategoryTotals
 import com.fiatlife.app.domain.model.computeBudgetSummary
 import com.fiatlife.app.domain.model.defaultBudgetConfig
+import com.fiatlife.app.domain.model.householdTakeHome
 import com.fiatlife.app.domain.model.rollBudgetPeriod
 import com.fiatlife.app.domain.model.setCategoryBudget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class BudgetUiState(
     val config: BudgetConfig = defaultBudgetConfig(),
     val summary: BudgetSummary = BudgetSummary(),
-    val hasSalary: Boolean = false,
     val hasData: Boolean = false,
-    val isSaving: Boolean = false
+    val isSaving: Boolean = false,
+    /** More than one person shares this budget. */
+    val together: Boolean = false,
+    /** People whose pay isn't shared, so isn't counted. */
+    val missingPay: List<String> = emptyList()
 )
 
 @HiltViewModel
 class BudgetViewModel @Inject constructor(
     private val budgetRepository: BudgetRepository,
-    private val billRepository: BillRepository,
-    private val cypherLogSubscriptionRepository: CypherLogSubscriptionRepository,
-    private val salaryRepository: SalaryRepository
+    billRepository: BillRepository,
+    salaryRepository: SalaryRepository,
+    view: HouseholdView
 ) : ViewModel() {
 
     private val monthAnchor = MutableStateFlow(System.currentTimeMillis())
-    private val localConfig = MutableStateFlow(defaultBudgetConfig())
-    private val hasLocalEdits = MutableStateFlow(false)
+    /** What the screen shows, and the shared copy it was made from: the difference is what gets saved. */
+    private data class Draft(val base: BudgetConfig, val config: BudgetConfig)
+    private val draft = MutableStateFlow(defaultBudgetConfig().let { Draft(it, it) })
     private val isSaving = MutableStateFlow(false)
     private var persistJob: Job? = null
 
-    companion object {
-        private const val AUTO_SAVE_MS = 500L
-    }
-
     init {
         MonthAnchor.startUpdates(viewModelScope, monthAnchor)
-        // Seed the working copy from stored/relay data, superseding stale local edits.
-        budgetRepository.getBudgetConfig()
-            .onEach { repoConfig ->
-                if (repoConfig == null) return@onEach
-                val rolled = rollBudgetPeriod(repoConfig)
-                val local = localConfig.value
-                val repoIsNewer = repoConfig.updatedAt > local.updatedAt
-                if (!hasLocalEdits.value || repoIsNewer) {
-                    if (hasLocalEdits.value && repoIsNewer) {
-                        hasLocalEdits.value = false
-                        persistJob?.cancel()
-                    }
-                    localConfig.value = rolled
-                }
-            }
-            .launchIn(viewModelScope)
+        viewModelScope.launch { budgetRepository.getBudgetConfig().filterNotNull().collect(::take) }
     }
 
-    private val billsFlow = combine(
+    /** Show the shared budget as it is now, unless there are edits on the way to it. */
+    private fun take(shared: BudgetConfig) {
+        val now = rollBudgetPeriod(shared)
+        draft.update { if (it.base == it.config) Draft(now, now) else it }
+    }
+
+    /** The household has one budget: every bill and everyone's shared pay count, whoever's figures other screens show. */
+    val state: StateFlow<BudgetUiState> = combine(
+        combine(draft, isSaving, ::Pair),
         billRepository.getAllBills(),
-        cypherLogSubscriptionRepository.getAllAsBills()
-    ) { native, cypherLog ->
-        (native + cypherLog.map { it.bill }).filterNot { it.isCancelled }
+        salaryRepository.getEveryonesPay(),
+        view.people,
+        monthAnchor
+    ) { (d, saving), bills, pay, people, anchor ->
+        val summary = computeBudgetSummary(d.config, billCategoryTotals(bills, anchor), householdTakeHome(pay.values, anchor), people.map { it.id to it.name })
+        BudgetUiState(
+            config = d.config,
+            summary = summary,
+            hasData = people.size > 1 || summary.takeHome > 0.0 || summary.billRows.any { it.actual > 0.0 } || summary.totalTarget > 0.0 || summary.totalVariableActual > 0.0,
+            isSaving = saving,
+            together = people.size > 1,
+            missingPay = people.filter { it.id !in pay }.map { it.name }
+        )
     }
-
-    val state: StateFlow<BudgetUiState> = run {
-        val inputs = combine(
-            localConfig,
-            billsFlow,
-            salaryRepository.getSalaryConfig(),
-            monthAnchor,
-            isSaving
-        ) { config, bills, salary, anchor, saving ->
-            buildState(config, bills, salary, anchor, saving)
-        }
-        inputs
-            .flowOn(Dispatchers.Default)
-            .distinctUntilChanged()
-            .stateWhileSubscribed(viewModelScope, BudgetUiState())
-    }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateWhileSubscribed(viewModelScope, BudgetUiState())
 
     fun updateTarget(key: String, kind: BudgetCategoryKind, target: Double) {
         edit { setCategoryBudget(it, key, kind, target = target) }
@@ -111,57 +101,26 @@ class BudgetViewModel @Inject constructor(
     }
 
     private fun edit(update: (BudgetConfig) -> BudgetConfig) {
-        hasLocalEdits.value = true
-        localConfig.update { update(it) }
-        schedulePersist()
-    }
-
-    private fun schedulePersist() {
+        draft.update { it.copy(config = update(it.config)) }
         persistJob?.cancel()
         persistJob = viewModelScope.launch {
             delay(AUTO_SAVE_MS)
-            persist()
+            withContext(NonCancellable) { persist() }
         }
     }
 
     private suspend fun persist() {
-        isSaving.update { true }
+        isSaving.value = true
         try {
-            budgetRepository.saveBudgetConfig(localConfig.value)
-            hasLocalEdits.value = false
+            val (base, now) = draft.value
+            budgetRepository.saveBudgetConfig(now, base)
+            // What was typed meanwhile is a change to what was just saved.
+            draft.update { it.copy(base = now) }
+            budgetRepository.getBudgetConfig().first()?.let(::take)
         } finally {
-            isSaving.update { false }
+            isSaving.value = false
         }
     }
-}
 
-private fun buildState(
-    config: BudgetConfig,
-    bills: List<Bill>,
-    salary: SalaryConfig?,
-    monthAnchor: Long,
-    saving: Boolean
-): BudgetUiState {
-    val billCategoryTotals: Map<BillGeneralCategory, Double> =
-        bills.groupBy { it.effectiveGeneralCategory }
-            .mapValues { (_, list) -> list.sumOf { b -> b.dueAmountInMonth(monthAnchor) } }
-
-    val takeHome = salary?.let {
-        SalarySummary.computeMonthlyTakeHome(it, monthAnchor).totalTakeHome
-    } ?: 0.0
-
-    val summary = computeBudgetSummary(config, billCategoryTotals, takeHome)
-    val hasSalary = takeHome > 0.0
-    val hasData = hasSalary ||
-        summary.billRows.isNotEmpty() ||
-        summary.totalTarget > 0.0 ||
-        summary.totalVariableActual > 0.0
-
-    return BudgetUiState(
-        config = config,
-        summary = summary,
-        hasSalary = hasSalary,
-        hasData = hasData,
-        isSaving = saving
-    )
+    private companion object { const val AUTO_SAVE_MS = 500L }
 }

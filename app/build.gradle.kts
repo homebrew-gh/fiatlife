@@ -15,8 +15,8 @@ android {
         applicationId = "com.fiatlife.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -78,6 +78,12 @@ android {
         // unstable params (List/Map/etc.) by comparing with instance equality.
         // Opt-in on Kotlin 2.0.10; default from 2.0.20. Big recomposition win.
         enableStrongSkippingMode = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // The tests start a real server; say where when it isn't in server/target/debug.
+        unitTests.all { it.workingDir = rootDir }
     }
 
     packaging {

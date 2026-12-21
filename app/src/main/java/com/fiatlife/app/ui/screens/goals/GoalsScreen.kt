@@ -420,16 +420,14 @@ private fun GoalDialog(
             TextButton(
                 onClick = {
                     onSave(
-                        FinancialGoal(
-                            id = goal?.id ?: "",
+                        (goal ?: FinancialGoal()).copy(
                             name = name,
                             category = category,
                             targetAmount = targetAmount.toDoubleOrNull() ?: 0.0,
                             currentAmount = currentAmount.toDoubleOrNull() ?: 0.0,
                             monthlyContribution = monthlyContribution.toDoubleOrNull() ?: 0.0,
                             notes = notes,
-                            color = category.suggestedColor,
-                            createdAt = goal?.createdAt ?: 0L
+                            color = category.suggestedColor
                         )
                     )
                 },

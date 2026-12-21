@@ -155,6 +155,8 @@ fun DashboardScreen(
                 loggedBonus = state.monthlyLoggedBonus,
                 perPaycheckEstimate = state.monthlyPerPaycheckEstimate,
                 hasSalary = state.hasSalary,
+                othersTakeHome = state.othersTakeHome,
+                mine = state.mine,
                 onClick = { navController.navigate(Screen.Salary.route) }
             )
         }
@@ -356,11 +358,13 @@ private fun MonthHeroCard(
     loggedTakeHome: Double,
     projectedRemainder: Double,
     loggedPaycheckCount: Int,
-    remainingPaycheckCount: Int,
+    remainingPaycheckCount: Double,
     loggedOvertimeHours: Double,
     loggedBonus: Double,
     perPaycheckEstimate: Double,
     hasSalary: Boolean,
+    othersTakeHome: Double,
+    mine: Boolean,
     onClick: () -> Unit
 ) {
     Card(
@@ -426,6 +430,7 @@ private fun MonthHeroCard(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = when {
+                    !hasSalary && !mine -> "Their pay isn't shared"
                     !hasSalary -> "Add paycheck info for take-home estimate"
                     source == MonthlyTakeHomeSource.LOGGED ->
                         "From $loggedPaycheckCount logged paycheck" +
@@ -437,6 +442,13 @@ private fun MonthHeroCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = onContainer.copy(alpha = 0.7f)
             )
+            if (othersTakeHome > 0.0) {
+                Text(
+                    text = "Includes ${othersTakeHome.formatCurrency()} from the rest of the household",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onContainer.copy(alpha = 0.7f)
+                )
+            }
             if (hasSalary && (loggedTakeHome > 0.0 || projectedRemainder > 0.0)) {
                 Spacer(modifier = Modifier.height(12.dp))
                 if (loggedTakeHome > 0.0) {
@@ -465,8 +477,8 @@ private fun MonthHeroCard(
                         Text(
                             text = buildString {
                                 append("Projected remainder")
-                                if (remainingPaycheckCount > 0) {
-                                    append(" ($remainingPaycheckCount × ${perPaycheckEstimate.formatCurrency()})")
+                                if (remainingPaycheckCount > 0 && remainingPaycheckCount % 1.0 == 0.0) {
+                                    append(" (${remainingPaycheckCount.toInt()} × ${perPaycheckEstimate.formatCurrency()})")
                                 }
                             },
                             style = MaterialTheme.typography.bodySmall,

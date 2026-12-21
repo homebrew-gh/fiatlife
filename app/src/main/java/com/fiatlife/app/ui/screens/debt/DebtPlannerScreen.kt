@@ -1,5 +1,6 @@
 package com.fiatlife.app.ui.screens.debt
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -165,7 +166,7 @@ fun DebtPlannerScreen(
                         steps = 79
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         EXTRA_PRESETS.forEach { amount ->

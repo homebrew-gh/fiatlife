@@ -10,6 +10,12 @@ import com.fiatlife.app.data.repository.CreditAccountRepository
 import com.fiatlife.app.data.repository.SimpleFinRefresh
 import com.fiatlife.app.data.repository.SimpleFinRepository
 import com.fiatlife.app.data.repository.stateWhileSubscribed
+import com.fiatlife.app.data.server.HouseholdView
+import com.fiatlife.app.data.server.RecordTypes.BANK_ACCOUNT
+import com.fiatlife.app.data.server.RecordTypes.BTC_WALLET
+import com.fiatlife.app.data.server.RecordTypes.CASH_HOLDING
+import com.fiatlife.app.data.server.RecordTypes.CREDIT_ACCOUNT
+import com.fiatlife.app.data.server.Syncer
 import com.fiatlife.app.domain.model.BankAccount
 import com.fiatlife.app.domain.model.BitcoinWallet
 import com.fiatlife.app.domain.model.BtcPrice
@@ -18,8 +24,6 @@ import com.fiatlife.app.domain.model.NetWorthSummary
 import com.fiatlife.app.domain.model.PhysicalCash
 import com.fiatlife.app.domain.model.computeNetWorth
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,7 +49,9 @@ class NetWorthViewModel @Inject constructor(
     private val walletRepository: BitcoinWalletRepository,
     private val physicalCashRepository: PhysicalCashRepository,
     private val priceRepository: BtcPriceRepository,
-    private val simpleFinRepository: SimpleFinRepository
+    private val simpleFinRepository: SimpleFinRepository,
+    private val syncer: Syncer,
+    private val view: HouseholdView
 ) : ViewModel() {
 
     private val _refreshing = MutableStateFlow(false)
@@ -57,11 +63,11 @@ class NetWorthViewModel @Inject constructor(
 
     val state: StateFlow<NetWorthState> = combine(
         combine(
-            bankAccountRepository.getAllBankAccounts(),
-            walletRepository.getAllWallets(),
-            physicalCashRepository.getAll()
+            view.shown(BANK_ACCOUNT, bankAccountRepository.getAllBankAccounts()) { it.id },
+            view.shown(BTC_WALLET, walletRepository.getAllWallets()) { it.id },
+            view.shown(CASH_HOLDING, physicalCashRepository.getAll()) { it.id }
         ) { bank, wallets, physical -> Triple(bank, wallets, physical) },
-        creditAccountRepository.getAllCreditAccounts(),
+        view.shown(CREDIT_ACCOUNT, creditAccountRepository.getAllCreditAccounts()) { it.id },
         priceRepository.price,
         priceRepository.error
     ) { holdings, credit, price, priceError ->
@@ -82,20 +88,15 @@ class NetWorthViewModel @Inject constructor(
         viewModelScope.launch { priceRepository.refresh() }
     }
 
-    /** BTC price, accounts and wallets from the relay, then bank balances from SimpleFIN. */
+    /** The BTC price and everyone's changes from the server, then have it ask SimpleFIN for balances. */
     fun refresh() {
         if (_refreshing.value) return
         viewModelScope.launch {
             _refreshing.value = true
             _refreshMessage.value = null
             try {
-                listOf(
-                    async { priceRepository.refresh(force = true) },
-                    async { bankAccountRepository.syncFromNostr() },
-                    async { creditAccountRepository.syncFromNostr() },
-                    async { walletRepository.syncFromNostr() },
-                    async { physicalCashRepository.syncFromNostr() }
-                ).awaitAll()
+                priceRepository.refresh()
+                syncer.run()
                 _refreshMessage.value = describe(simpleFinRepository.refresh())
             } finally {
                 _refreshing.value = false
@@ -108,7 +109,7 @@ class NetWorthViewModel @Inject constructor(
             val linked = state.value.bankAccounts.any { it.simplefinAccountKey != null } ||
                 state.value.creditAccounts.any { it.simplefinAccountKey != null }
             if (linked) {
-                "Open the web app once so it can share its SimpleFIN connection with this device."
+                "SimpleFIN isn't connected on your server. Connect it in Settings in FiatLife's web app."
             } else null
         }
         is SimpleFinRefresh.Recent -> {
@@ -133,23 +134,22 @@ class NetWorthViewModel @Inject constructor(
             if (result.unmatchedAccounts.isNotEmpty()) {
                 append("\n${result.unmatchedAccounts.joinToString()} ")
                 append(if (result.unmatchedAccounts.size == 1) "is" else "are")
-                append(" linked to a SimpleFIN account that wasn't returned. Link again in the web app's Settings.")
+                append(" linked to a SimpleFIN account that wasn't returned. Link it again in Settings in FiatLife's web app.")
             }
-            result.messages.forEach { append("\n").append(it) }
         }
         is SimpleFinRefresh.Failed -> result.message
     }
 
-    fun saveWallet(wallet: BitcoinWallet) {
-        viewModelScope.launch { walletRepository.saveWallet(wallet) }
+    fun saveWallet(wallet: BitcoinWallet, was: BitcoinWallet?) {
+        viewModelScope.launch { walletRepository.saveWallet(wallet, was) }
     }
 
     fun deleteWallet(wallet: BitcoinWallet) {
         viewModelScope.launch { walletRepository.deleteWallet(wallet) }
     }
 
-    fun savePhysicalCash(holding: PhysicalCash) {
-        viewModelScope.launch { physicalCashRepository.save(holding) }
+    fun savePhysicalCash(holding: PhysicalCash, was: PhysicalCash?) {
+        viewModelScope.launch { physicalCashRepository.save(holding, was) }
     }
 
     fun deletePhysicalCash(holding: PhysicalCash) {

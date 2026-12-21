@@ -51,7 +51,7 @@ class DebtDetailViewModel @Inject constructor(
 
     fun saveAccount(account: CreditAccount) {
         viewModelScope.launch {
-            repository.saveCreditAccount(account)
+            repository.saveCreditAccount(account, was = this@DebtDetailViewModel.account.value)
         }
     }
 
@@ -73,7 +73,7 @@ class DebtDetailViewModel @Inject constructor(
                     statementEntries = account.statementEntries + entry,
                     attachmentHashes = account.attachmentHashes + sha256
                 )
-                repository.saveCreditAccount(updated)
+                repository.saveCreditAccount(updated, was = account)
             }
         }
     }

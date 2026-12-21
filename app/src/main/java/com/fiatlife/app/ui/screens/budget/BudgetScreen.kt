@@ -54,7 +54,7 @@ private val CATEGORY_COLOR_ORDER: List<String> =
 private val CATEGORY_COLORS: Map<String, Color> =
     CATEGORY_COLOR_ORDER.mapIndexed { i, key -> key to CHART_PALETTE[i % CHART_PALETTE.size] }.toMap()
 
-private fun colorForKey(key: String): Color = CATEGORY_COLORS[key] ?: CHART_PALETTE[0]
+private fun colorForKey(key: String): Color = CATEGORY_COLORS[key] ?: CHART_PALETTE[key.hashCode().mod(CHART_PALETTE.size)]
 
 @Composable
 fun BudgetScreen(
@@ -91,6 +91,17 @@ fun BudgetScreen(
             )
         }
 
+        if (state.together) {
+            item {
+                Text(
+                    text = "One budget for the household: every bill, and the pay each person shares." +
+                        if (state.missingPay.isEmpty()) "" else " ${state.missingPay.joinToString(" and ")} ${if (state.missingPay.size == 1) "doesn't" else "don't"} share pay, so it isn't counted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         if (state.hasData) {
             item {
                 BreakdownCard(
@@ -113,6 +124,17 @@ fun BudgetScreen(
                 onTargetChange = { viewModel.updateTarget(row.key, BudgetCategoryKind.VARIABLE, it) },
                 onSpentChange = { viewModel.updateSpent(row.key, it) }
             )
+        }
+
+        if (summary.personalRows.isNotEmpty()) {
+            item { SectionHeader(title = "Personal spending", subtitle = "Each person's own money, to spend without accounting for it.") }
+            items(summary.personalRows, key = { "own-${it.key}" }) { row ->
+                VariableBudgetCard(
+                    row = row,
+                    onTargetChange = { viewModel.updateTarget(row.key, BudgetCategoryKind.VARIABLE, it) },
+                    onSpentChange = { viewModel.updateSpent(row.key, it) }
+                )
+            }
         }
 
         item {

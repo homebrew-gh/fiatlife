@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "server/**"
+      - "docs/vectors/**"
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
@@ -13,6 +15,8 @@ on:
   pull_request:
     paths:
       - "app/**"
+      - "server/**"
+      - "docs/vectors/**"
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
@@ -27,7 +31,7 @@ jobs:
   test:
     name: Compile & unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
 
@@ -39,6 +43,17 @@ jobs:
       # Uses the Gradle wrapper; only main writes to the cache. v6+ caching needs
       # Gradle's commercial terms accepted, so stay on v5.
       - uses: gradle/actions/setup-gradle@v5
+
+      # Some tests run against a real server. Its rust-toolchain.toml pins the version; rustup installs it on first use.
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: server
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+
+      - run: cargo build --locked
+        working-directory: server
 
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon

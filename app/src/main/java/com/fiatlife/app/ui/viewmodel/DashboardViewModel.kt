@@ -2,7 +2,6 @@ package com.fiatlife.app.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.fiatlife.app.data.nostr.NostrClient
 import com.fiatlife.app.data.repository.BankAccountRepository
 import com.fiatlife.app.data.repository.BillRepository
 import com.fiatlife.app.data.repository.BitcoinWalletRepository
@@ -10,10 +9,16 @@ import com.fiatlife.app.data.repository.PhysicalCashRepository
 import com.fiatlife.app.data.repository.BtcPriceRepository
 import com.fiatlife.app.data.repository.BudgetRepository
 import com.fiatlife.app.data.repository.CreditAccountRepository
-import com.fiatlife.app.data.repository.CypherLogSubscriptionRepository
 import com.fiatlife.app.data.repository.GoalRepository
 import com.fiatlife.app.data.repository.SalaryRepository
 import com.fiatlife.app.data.repository.stateWhileSubscribed
+import com.fiatlife.app.data.server.HouseholdView
+import com.fiatlife.app.data.server.RecordTypes.BANK_ACCOUNT
+import com.fiatlife.app.data.server.RecordTypes.BILL
+import com.fiatlife.app.data.server.RecordTypes.BTC_WALLET
+import com.fiatlife.app.data.server.RecordTypes.CASH_HOLDING
+import com.fiatlife.app.data.server.RecordTypes.CREDIT_ACCOUNT
+import com.fiatlife.app.data.server.RecordTypes.GOAL
 import com.fiatlife.app.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +28,10 @@ import javax.inject.Inject
 
 data class DashboardState(
     val takeHomePay: Double = 0.0,
+    /** Part of [takeHomePay] that other people in the household bring in. */
+    val othersTakeHome: Double = 0.0,
+    /** False while another person's figures are shown. */
+    val mine: Boolean = true,
     val monthlyBills: Double = 0.0,
     /** Unpaid bills with next due date in the next 7 days (not overdue). */
     val billsComingDueCount: Int = 0,
@@ -37,11 +46,10 @@ data class DashboardState(
     val monthlyLoggedTakeHome: Double = 0.0,
     val monthlyProjectedRemainder: Double = 0.0,
     val monthlyLoggedPaycheckCount: Int = 0,
-    val monthlyRemainingPaycheckCount: Int = 0,
+    val monthlyRemainingPaycheckCount: Double = 0.0,
     val monthlyLoggedOvertimeHours: Double = 0.0,
     val monthlyLoggedBonus: Double = 0.0,
     val monthlyPerPaycheckEstimate: Double = 0.0,
-    val isConnected: Boolean = false,
     val hasSalary: Boolean = false,
     val hasData: Boolean = false,
     val primaryGoal: FinancialGoal? = null,
@@ -71,7 +79,6 @@ data class UpcomingBillRow(
 class DashboardViewModel @Inject constructor(
     private val salaryRepository: SalaryRepository,
     private val billRepository: BillRepository,
-    private val cypherLogSubscriptionRepository: CypherLogSubscriptionRepository,
     private val goalRepository: GoalRepository,
     private val creditAccountRepository: CreditAccountRepository,
     private val budgetRepository: BudgetRepository,
@@ -79,7 +86,7 @@ class DashboardViewModel @Inject constructor(
     private val bitcoinWalletRepository: BitcoinWalletRepository,
     private val physicalCashRepository: PhysicalCashRepository,
     private val btcPriceRepository: BtcPriceRepository,
-    private val nostrClient: NostrClient
+    private val view: HouseholdView
 ) : ViewModel() {
 
     private val monthAnchor = MutableStateFlow(System.currentTimeMillis())
@@ -87,37 +94,29 @@ class DashboardViewModel @Inject constructor(
     val state: StateFlow<DashboardState> = run {
         MonthAnchor.startUpdates(viewModelScope, monthAnchor)
         val baseFlow = combine(
-            combine(
-                salaryRepository.getSalaryConfig(),
-                billRepository.getAllBills(),
-                cypherLogSubscriptionRepository.getAllAsBills(),
-                goalRepository.getAllGoals(),
-                nostrClient.connectionState
-            ) { salary, nativeBills, cypherLogBills, goals, connected ->
-                DashboardInputs(salary, nativeBills, cypherLogBills, goals, connected)
-            },
-            creditAccountRepository.getAllCreditAccounts(),
+            combine(salaryRepository.getEveryonesPay(), view.person, view.people, ::Triple),
+            combine(billRepository.getAllBills(), view.shown(BILL, billRepository.getAllBills()) { it.id }, ::Pair),
+            view.shown(GOAL, goalRepository.getAllGoals()) { it.id },
+            combine(creditAccountRepository.getAllCreditAccounts(), view.shown(CREDIT_ACCOUNT, creditAccountRepository.getAllCreditAccounts()) { it.id }, ::Pair),
             budgetRepository.getBudgetConfig()
-        ) { inputs, creditAccounts, budgetConfig ->
-            Triple(inputs, creditAccounts, budgetConfig)
+        ) { (pay, person, people), (allBills, bills), goals, (allCredit, credit), budget ->
+            DashboardInputs(pay, person ?: view.me, person == null, person == null || person == view.me, people.map { it.id to it.name }, allBills, bills, goals, allCredit, credit, budget)
         }
         val netWorthFlow = combine(
-            bankAccountRepository.getAllBankAccounts(),
-            bitcoinWalletRepository.getAllWallets(),
-            physicalCashRepository.getAll(),
+            view.shown(BANK_ACCOUNT, bankAccountRepository.getAllBankAccounts()) { it.id },
+            view.shown(BTC_WALLET, bitcoinWalletRepository.getAllWallets()) { it.id },
+            view.shown(CASH_HOLDING, physicalCashRepository.getAll()) { it.id },
             btcPriceRepository.price
         ) { bank, wallets, physical, price ->
             NetWorthInputs(bank, wallets, physical, price?.usd)
         }
-
-        viewModelScope.launch { btcPriceRepository.refresh() }
 
         combine(baseFlow, netWorthFlow, monthAnchor) { data, holdings, currentMonthAnchor ->
             val netWorth = computeNetWorth(
                 holdings.bank,
                 holdings.wallets,
                 holdings.usdPerBtc,
-                data.second,
+                data.credit,
                 holdings.physical
             )
             buildDashboardState(data, currentMonthAnchor).copy(
@@ -142,32 +141,36 @@ private data class NetWorthInputs(
 )
 
 private data class DashboardInputs(
-    val salary: SalaryConfig?,
-    val nativeBills: List<Bill>,
-    val cypherLogBills: List<BillWithSource>,
+    /** Everyone's pay who shares it, by user id. */
+    val pay: Map<String, SalaryConfig>,
+    /** Whose paychecks the page details: the chosen person's, or the signed-in person's in the combined view. */
+    val who: String,
+    val combined: Boolean,
+    val mine: Boolean,
+    val people: List<Pair<String, String>>,
+    val allBills: List<Bill>,
+    val bills: List<Bill>,
     val goals: List<FinancialGoal>,
-    val connected: Boolean
+    /** A bill may be for someone else's account: its amount comes from the account either way. */
+    val allCredit: List<CreditAccount>,
+    val credit: List<CreditAccount>,
+    val budget: BudgetConfig?
 )
 
 private fun buildDashboardState(
-    data: Triple<DashboardInputs, List<CreditAccount>, BudgetConfig?>,
+    inputs: DashboardInputs,
     currentMonthAnchor: Long
 ): DashboardState {
-    val (inputs, creditAccounts, budgetConfig) = data
-    val (salary, nativeBills, cypherLogBills, goals, connected) = inputs
+    val creditAccounts = inputs.allCredit
+    val goals = inputs.goals
+    val salary = inputs.pay[inputs.who]
     val accountsById = creditAccounts.associateBy { it.id }
-    val allBills = (nativeBills + cypherLogBills.map { it.bill }).filterNot { bill ->
-        bill.isCancelled
-    }
+    val allBills = inputs.bills.filterNot { it.isCancelled }
     val visibleBills = allBills.filterNot { bill ->
         bill.effectiveGeneralCategory == BillGeneralCategory.UTILITIES &&
             bill.isPaidForCurrentCycle()
     }
-    val monthlyBills = allBills.sumOf { b -> b.dueAmountInMonth(currentMonthAnchor) }
-    val billCategoryTotals = allBills.groupBy { it.effectiveGeneralCategory }
-        .mapValues { (_, list) ->
-            list.sumOf { b -> b.dueAmountInMonth(currentMonthAnchor) }
-        }
+    val monthlyBills = allBills.sumOf { b -> b.carried().dueAmountInMonth(currentMonthAnchor) }
     val now = System.currentTimeMillis()
     val sevenDaysMs = 7L * 24 * 60 * 60 * 1000
     val fourteenDaysFromNow = now + 14L * 24 * 60 * 60 * 1000
@@ -211,44 +214,48 @@ private fun buildDashboardState(
     val monthlyProjection = salary?.let {
         SalarySummary.computeMonthlyTakeHome(it, currentMonthAnchor)
     }
-    val monthlyTakeHome = monthlyProjection?.totalTakeHome ?: 0.0
+    val othersTakeHome = if (inputs.combined) householdTakeHome((inputs.pay - inputs.who).values, currentMonthAnchor) else 0.0
+    val monthlyTakeHome = (monthlyProjection?.totalTakeHome ?: 0.0) + othersTakeHome
     val monthlyDisposable = monthlyTakeHome - monthlyBills
     val year = java.util.Calendar.getInstance().apply { timeInMillis = now }
         .get(java.util.Calendar.YEAR)
-    val missingPaycheckCount = salary?.let {
+    val missingPaycheckCount = salary?.takeIf { inputs.mine }?.let {
         SalarySummary.missingPaydaysForYear(it, year, now).size
     } ?: 0
-    val mortgage = creditAccounts.firstOrNull { it.type == CreditAccountType.MORTGAGE }
+    val mortgage = inputs.credit.firstOrNull { it.type == CreditAccountType.MORTGAGE }
 
+    // The household has one budget, whoever's figures the rest of the page shows.
     val budgetSummary = computeBudgetSummary(
-        config = budgetConfig ?: defaultBudgetConfig(currentMonthAnchor),
-        billCategoryTotals = billCategoryTotals,
-        takeHome = monthlyTakeHome
+        config = rollBudgetPeriod(inputs.budget ?: defaultBudgetConfig(currentMonthAnchor)),
+        billCategoryTotals = billCategoryTotals(inputs.allBills, currentMonthAnchor),
+        takeHome = householdTakeHome(inputs.pay.values, currentMonthAnchor),
+        people = inputs.people
     )
-    val payoff = summarizeDebtPayoff(creditAccounts)
-    val totalDebt = creditAccounts.sumOf { it.currentBalance }
+    val payoff = summarizeDebtPayoff(inputs.credit)
+    val totalDebt = inputs.credit.sumOf { it.currentBalance }
 
     return DashboardState(
         takeHomePay = monthlyTakeHome,
+        othersTakeHome = othersTakeHome,
+        mine = inputs.mine,
         monthlyBills = monthlyBills,
         monthlyTakeHomeSource = monthlyProjection?.source ?: MonthlyTakeHomeSource.ESTIMATED,
         monthlyLoggedTakeHome = monthlyProjection?.loggedTakeHome ?: 0.0,
         monthlyProjectedRemainder = monthlyProjection?.projectedRemainder ?: 0.0,
         monthlyLoggedPaycheckCount = monthlyProjection?.loggedPaycheckCount ?: 0,
-        monthlyRemainingPaycheckCount = monthlyProjection?.remainingPaycheckCount ?: 0,
+        monthlyRemainingPaycheckCount = monthlyProjection?.remainingPaycheckCount ?: 0.0,
         monthlyLoggedOvertimeHours = monthlyProjection?.loggedOvertimeHours ?: 0.0,
         monthlyLoggedBonus = monthlyProjection?.loggedBonusTotal ?: 0.0,
         monthlyPerPaycheckEstimate = monthlyProjection?.perPaycheckNet ?: 0.0,
         billsComingDueCount = comingDueCount,
         overdueBillCount = overdueCount,
-        housingMonthly = creditAccounts.sumOf { it.housingPitiMonthly() },
+        housingMonthly = inputs.credit.sumOf { it.housingPitiMonthly() },
         mortgageAccountId = mortgage?.id,
         missingPaycheckCount = missingPaycheckCount,
         goalCount = goals.size,
         monthlyDisposable = monthlyDisposable,
-        isConnected = connected,
-        hasSalary = salary != null,
-        hasData = salary != null || nativeBills.isNotEmpty() || cypherLogBills.isNotEmpty() || goals.isNotEmpty(),
+        hasSalary = salary != null || othersTakeHome > 0.0,
+        hasData = inputs.pay.isNotEmpty() || inputs.allBills.isNotEmpty() || goals.isNotEmpty(),
         primaryGoal = pickPrimaryGoal(goals),
         upcomingBills = buildUpcomingBillRows(
             visibleBills = visibleBills,
@@ -261,7 +268,7 @@ private fun buildDashboardState(
         totalDebt = totalDebt,
         debtFreeDateMs = payoff.debtFreeDateMillis,
         debtPayoffFeasible = payoff.allFeasible,
-        debtAccountCount = creditAccounts.size,
+        debtAccountCount = inputs.credit.size,
     )
 }
 

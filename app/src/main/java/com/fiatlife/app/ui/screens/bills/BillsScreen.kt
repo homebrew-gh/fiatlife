@@ -1,11 +1,9 @@
 package com.fiatlife.app.ui.screens.bills
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.*
+import com.fiatlife.app.ui.components.rememberFilePicker
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -42,7 +40,11 @@ import com.fiatlife.app.ui.navigation.Screen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import com.fiatlife.app.data.server.Person
+import com.fiatlife.app.ui.components.BillShare
+import com.fiatlife.app.ui.components.BillShareFields
 import com.fiatlife.app.ui.components.CurrencyTextField
+import com.fiatlife.app.ui.components.NoteBadge
 import com.fiatlife.app.ui.components.MoneyText
 import com.fiatlife.app.ui.components.EmptyState
 import com.fiatlife.app.ui.components.PercentageTextField
@@ -464,10 +466,10 @@ fun BillsScreen(
             creditAccounts = state.creditAccounts,
             bankAccounts = state.bankAccounts,
             billers = state.billers,
-            isEditingCypherLog = state.editingIsCypherLog,
+            people = state.people,
             statementCount = state.dialogStatementEntries.size,
             onDismiss = { viewModel.dismissDialog() },
-            onSave = { b, showInCypherLog -> viewModel.saveBill(b, showInCypherLog) },
+            onSave = viewModel::saveBill,
             onUploadAttachment = { data, type, name ->
                 viewModel.uploadAttachment(data, type, name)
             }
@@ -762,25 +764,13 @@ private fun BillCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (item.isCypherLog || countdownLabel != null) {
+                if (countdownLabel != null || card.notes.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (item.isCypherLog) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.tertiaryContainer
-                            ) {
-                                Text(
-                                    text = "CypherLog",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
                         if (countdownLabel != null) {
                             Surface(
                                 shape = MaterialTheme.shapes.small,
@@ -796,6 +786,7 @@ private fun BillCard(
                                 )
                             }
                         }
+                        card.notes.forEach { NoteBadge(it) }
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
@@ -943,10 +934,10 @@ internal fun BillDialog(
     creditAccounts: List<CreditAccount> = emptyList(),
     bankAccounts: List<BankAccount> = emptyList(),
     billers: List<Biller> = emptyList(),
-    isEditingCypherLog: Boolean = false,
+    people: List<Person> = emptyList(),
     statementCount: Int = 0,
     onDismiss: () -> Unit,
-    onSave: (Bill, showInCypherLog: Boolean?) -> Unit,
+    onSave: (Bill) -> Unit,
     onUploadAttachment: (ByteArray, String, String) -> Unit
 ) {
     val context = LocalContext.current
@@ -954,8 +945,7 @@ internal fun BillDialog(
     var amount by remember { mutableStateOf(bill?.amount?.toString() ?: "") }
     var generalCategory by remember { mutableStateOf(bill?.effectiveGeneralCategory ?: BillGeneralCategory.OTHER) }
     var subcategory by remember { mutableStateOf(bill?.effectiveSubcategory ?: BillSubcategory.OTHER) }
-    val showInCypherLogVisible = bill == null && generalCategory == BillGeneralCategory.SUBSCRIPTION
-    var showInCypherLog by remember { mutableStateOf(false) }
+    var share by remember { mutableStateOf(BillShare(bill)) }
     var frequency by remember { mutableStateOf(bill?.frequency ?: BillFrequency.MONTHLY) }
     var isRecurring by remember { mutableStateOf(bill?.isRecurring ?: true) }
     var dueDay by remember { mutableStateOf(bill?.dueDay?.toString() ?: "1") }
@@ -1016,18 +1006,7 @@ internal fun BillDialog(
     }
     var minPaymentTypeExpanded by remember { mutableStateOf(false) }
 
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        uri?.let {
-            context.contentResolver.openInputStream(it)?.use { stream ->
-                val bytes = stream.readBytes()
-                val mimeType = context.contentResolver.getType(it) ?: "application/octet-stream"
-                val fileName = "attachment_${System.currentTimeMillis()}"
-                onUploadAttachment(bytes, mimeType, fileName)
-            }
-        }
-    }
+    val filePicker = rememberFilePicker(onUploadAttachment)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1210,23 +1189,6 @@ internal fun BillDialog(
                                     }
                                 )
                             }
-                        }
-                    }
-                }
-                if (showInCypherLogVisible) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = showInCypherLog,
-                                onCheckedChange = { showInCypherLog = it }
-                            )
-                            Text(
-                                text = "Show in CypherLog (home-related)",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
                         }
                     }
                 }
@@ -1423,6 +1385,9 @@ internal fun BillDialog(
                     }
                 }
                 item {
+                    BillShareFields(share, people, if (linkedToDebt || subcategory == BillSubcategory.CREDIT_CARD) Double.MAX_VALUE else amount.toDoubleOrNull() ?: 0.0) { share = it }
+                }
+                item {
                     OutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
@@ -1434,7 +1399,7 @@ internal fun BillDialog(
                 }
                 item {
                     OutlinedButton(
-                        onClick = { filePicker.launch("*/*") },
+                        onClick = { filePicker() },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Filled.AttachFile, contentDescription = null)
@@ -1477,7 +1442,6 @@ internal fun BillDialog(
                     } else {
                         ccDetails?.minimumDue(ccDetails.currentBalance) ?: (amount.toDoubleOrNull() ?: 0.0)
                     }
-                    val showInCypherLogArg = if (showInCypherLogVisible) showInCypherLog else null
                     val initialPurchaseDateMillis = if (isRecurring) parseIsoDate(initialPurchaseDate) else null
                     val oneTimeDueDateMillis = if (!isRecurring) parseIsoDate(oneTimeDueDate) else null
                     val annualInterval = annualYearsPerCycle.toIntOrNull()?.coerceAtLeast(1) ?: 1
@@ -1492,8 +1456,8 @@ internal fun BillDialog(
                         normalizedInputBiller.equals(originalBillerName, ignoreCase = true)
                     ) bill?.linkedBillerId else null
                     onSave(
-                        Bill(
-                            id = bill?.id ?: "",
+                        // What this form doesn't show (cancelled, status history) stays as it is.
+                        share.on(bill ?: Bill()).copy(
                             name = name,
                             amount = effectiveAmount,
                             category = BillCategory.OTHER,
@@ -1505,31 +1469,23 @@ internal fun BillDialog(
                             initialPurchaseDateMillis = initialPurchaseDateMillis,
                             recurrenceUnit = if (isRecurring) recurrenceUnit else null,
                             recurrenceIntervalCount = if (isRecurring) intervalCount else 1,
-                            recurrenceTimezone = null,
                             isRecurring = isRecurring,
                             rateValidUntilMillis = rateValidUntilMillis,
                             accountName = accountName,
                             billerName = normalizedInputBiller,
                             notes = notes,
-                            attachmentHashes = bill?.attachmentHashes ?: emptyList(),
-                            statementEntries = bill?.statementEntries ?: emptyList(),
-                            paymentHistory = bill?.paymentHistory ?: emptyList(),
-                            isPaid = bill?.isPaid ?: false,
-                            lastPaidDate = bill?.lastPaidDate,
-                            createdAt = bill?.createdAt ?: 0L,
                             updatedAt = 0L,
                             creditCardDetails = ccDetails,
-                            linkedCreditAccountId = bill?.linkedCreditAccountId,
                             linkedBillerId = linkedBillerIdForSave,
                             payFromBankAccountId = payFromBankAccountId.takeIf { it.isNotBlank() },
                             payFromCreditAccountId = payFromCreditAccountId.takeIf { it.isNotBlank() }
-                        ),
-                        showInCypherLogArg
+                        )
                     )
                 },
                 enabled = name.isNotBlank() &&
                     (if (subcategory == BillSubcategory.CREDIT_CARD) true else (amount.toDoubleOrNull() ?: 0.0) > 0) &&
-                    (if (isRecurring) true else parseIsoDate(oneTimeDueDate) != null)
+                    (if (isRecurring) true else parseIsoDate(oneTimeDueDate) != null) &&
+                    share.problem(if (linkedToDebt || subcategory == BillSubcategory.CREDIT_CARD) Double.MAX_VALUE else amount.toDoubleOrNull() ?: 0.0) == null
             ) {
                 Text("Save")
             }
