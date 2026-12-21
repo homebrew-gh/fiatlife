@@ -15,7 +15,7 @@ section numbers in [`SCHEMA.md`](SCHEMA.md), Sam's decisions (`Q1`) in SCHEMA §
 | M2 | Importer, on synthetic exports | `server/` | Complete (closed by Sam, 21 Dec 2026) |
 | M3 | Sam's real import | Sam's machine, then the box | In progress (21 Dec 2026) |
 | M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | Complete (closed by Sam, 21 Dec 2026) |
-| M5 | Web app on the server | `apps/web/web` | In progress (21 Dec 2026); ready for review, see [`docs/M5_REVIEW.md`](docs/M5_REVIEW.md) |
+| M5 | Web app on the server | `apps/web/web` | Complete (closed by Sam, 21 Dec 2026); see [`docs/M5_REVIEW.md`](docs/M5_REVIEW.md) |
 | M6 | Android app on the server | `app/` | Not started; after M7 (Q2) |
 | M7 | Start9 package and switch-over | `packages/start9/` | Not started; replaces the old application (Q1, Q3) |
 | M8 | Cards and links across apps | `server/` (+ peers) | Not started; unblocks CypherLog M5 and PLAN's thin slice |
@@ -158,6 +158,12 @@ in the order M1, M2, M3, M4, M5, M7, M6; the numbers are kept so references don'
 - Sign-in works with Amber (NIP-55) and NIP-46, and with a password. The in-app key (`LocalSigner`)
   is no longer needed for data.
 - The Android app asks for the server's address at first run (as CypherLog's does).
+- **The app trusts the box's own certificate** (Sam, 21 Dec 2026; CypherLog missed this at first). A
+  StartOS box signs its HTTPS with its own root CA, and Android apps ignore a CA the person installed
+  unless the app opts in. The app ships a `network_security_config` that trusts `system` and `user`
+  CAs, with cleartext off. Every connection goes through it: records, files, sign-in and background
+  workers. With the CA not installed, the address screen says that, with the steps, instead of a bare
+  connection error. Walked on a real phone at the box's `.local` address and its LAN IP.
 - Android's SimpleFIN worker and local bill reminders are switched off in favour of the server's
   (M4); the relay code is switched off but left until Sam says to remove it.
 - `./gradlew :app:testDebugUnitTest` passes, including the shared vectors (F10); the debug build
@@ -170,7 +176,13 @@ in the order M1, M2, M3, M4, M5, M7, M6; the numbers are kept so references don'
   serves the web app, with the data folder on the package volume and StartOS backups covering it.
   The image is built from a new Dockerfile on the crate's pinned toolchain, not
   `apps/web/Dockerfile`.
-- The package answers at every address StartOS gives it (`FIATLIFE_ALSO_URLS`, CypherLog P8).
+- **The package answers at every address StartOS gives it** (Sam, 21 Dec 2026; CypherLog P8): `.local`,
+  each LAN IP, StartTunnel or a domain, and Tor. The package reads them all from StartOS, passes them
+  in `FIATLIFE_ALSO_URLS`, and restarts the server when they change; nobody types one in. An action
+  picks only which address invitation and reset links use. Checked by signing in and saving a change
+  at each address the box lists, not just by loading the page.
+- The install notes say how to trust the box's root CA on a phone and a computer. Until M6 the phone
+  uses the web app in its browser, which needs it too.
 - Installing over 0.4.0:19 replaces the old application (Q1). The new server never reads the old
   `state.json`; the upgrade removes it, with the sealed `nsec` and relay settings (Q3), only after
   Sam has confirmed the key is also held in a signer (a checklist step, not code). The export
