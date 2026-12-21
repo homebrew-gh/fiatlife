@@ -837,6 +837,9 @@ Where the web and Android code disagreed, or never finished, Sam ruled on 21 Dec
   after the day the bill was added, and are never due before it.
 - **Bills every 2, 3 or 6 months with no start or renewal date** count the same way. Both old apps
   counted from the current month, so such a bill showed as due almost monthly.
+- **Monthly and yearly bills with no start or renewal date** are never due before the day they were
+  added either: one added on 21 December and due on the 28th is next due on 28 December. The old apps
+  showed it as due on 28 November until it was first paid.
 
 ### 6.2 SimpleFIN sync
 

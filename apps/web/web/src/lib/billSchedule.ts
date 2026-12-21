@@ -204,8 +204,7 @@ function nextDueFromFrequency(bill: Bill, now: number): number | null {
 
 /** Whether a bill's dates count from the day it was added (SCHEMA §6.1, Sam's ruling). */
 function countsFromAdded(bill: Bill): boolean {
-  const freq = bill.frequency ?? "MONTHLY";
-  return bill.initialPurchaseDateMillis == null && freq !== "MONTHLY" && freq !== "ANNUALLY";
+  return bill.initialPurchaseDateMillis == null;
 }
 
 /** The first due day on or after the day the bill was added. */
@@ -355,6 +354,8 @@ export function lastDueDateMillis(bill: Bill, now = Date.now()): number | null {
 
   const next = nextDueDateMillis(bill, now);
   if (next == null) return null;
+  // An unpaid due date that has come is itself the latest one.
+  if (next <= now) return next;
   const d = new Date(next);
   const day = Math.max(bill.dueDay ?? 1, 1);
   const freq = bill.frequency ?? "MONTHLY";
@@ -462,9 +463,11 @@ export function dueOccurrencesInMonth(
     occurrence = applyDueDayForMonthBased(occurrence, day, unit);
   }
 
-  // Nothing was due before the first date of a bill that counts from the day it was added.
+  // Nothing was due before the first date of a bill that counts from the day it was added. A new
+  // monthly or yearly bill still counts in full: this feeds the monthly totals.
+  const freq = bill.frequency ?? "MONTHLY";
   const first =
-    bill.renewalDateMillis == null && !isCreditOrLoan(bill) && countsFromAdded(bill)
+    bill.renewalDateMillis == null && !isCreditOrLoan(bill) && countsFromAdded(bill) && freq !== "MONTHLY" && freq !== "ANNUALLY"
       ? firstDueSinceAdded(bill, Date.now())
       : -Infinity;
   let count = 0;

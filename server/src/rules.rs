@@ -193,9 +193,8 @@ fn due_date(b: &Map<String, Value>, payments: &[(String, String)], added: &str, 
     }
     let next = from_frequency(b, day, added, today)?;
     let previous = step(next, unit, -n, day)?;
-    // A bill that counts from the day it was added was never due before its first date.
-    let f = text(b, "frequency").unwrap_or("MONTHLY");
-    let counted = (matches!(f, "WEEKLY" | "BIWEEKLY") || months(f).is_some()) && date(b, "initial_purchase_date").is_none();
+    // With no start date, a bill was never due before the day it was added.
+    let counted = date(b, "initial_purchase_date").is_none();
     let existed = !counted || first_due(day, added).is_some_and(|f| previous >= f);
     let current = if previous <= today && existed { previous } else { next };
     // A bill marked paid counts as paid for seven days; after that, or once this period has a

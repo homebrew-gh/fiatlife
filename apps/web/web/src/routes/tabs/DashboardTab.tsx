@@ -265,7 +265,7 @@ export function DashboardTab() {
                     <div className="flex justify-between gap-2">
                       <span className="text-muted">
                         Projected remainder
-                        {dash.monthlyRemainingPaycheckCount > 0
+                        {dash.monthlyRemainingPaycheckCount > 0 && Number.isInteger(dash.monthlyRemainingPaycheckCount)
                           ? ` (${dash.monthlyRemainingPaycheckCount} × ${formatUsd(dash.monthlyPerPaycheckEstimate)})`
                           : ""}
                       </span>

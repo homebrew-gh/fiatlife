@@ -67,7 +67,8 @@ async fn check_before_the_days_scan_is_quiet() {
     let (i, mut moved) = (of(&made, "bill"), 0);
     let stored = || ts.sql(|c| c.query_row("SELECT next_due_date FROM bills WHERE id = ?1", [&i], |r| r.get::<_, String>(0)).unwrap());
     scan(ts).await;
-    for d in 0..40 {
+    // Unpaid, the bill keeps its first due date until the next one comes: under two months.
+    for d in 0..65 {
         ts.advance(DAY);
         assert!(check_lines(ts).1, "[F10] day {d}, before the scan: {:?}", check_lines(ts).0);
         let was = stored();
