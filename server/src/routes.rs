@@ -128,8 +128,9 @@ async fn due_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, P
             let mut due = vec![];
             for b in &bills {
                 let (amount, carried) = (rules::amount_due(&b.fields), rules::carried(&b.fields));
-                let person = person_of(tx, b)?;
-                count(person.as_deref().unwrap_or("joint"), amount, carried);
+                // Untagged, it is its owner's (Sam, 21 Dec 2026).
+                let person = person_of(tx, b)?.unwrap_or_else(|| b.owner_user_id.clone());
+                count(&person, amount, carried);
                 let date = b.str("next_due_date").unwrap_or("");
                 due.push(json!({
                     "ref": st.ref_of("bill", &b.id),

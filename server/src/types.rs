@@ -594,7 +594,7 @@ pub fn is_member(tx: &Transaction<'_>, household_id: &str, user_id: &str) -> rus
         .map(|r| r.is_some())
 }
 
-/// Whose bill it is, while that person is still a member; `None`: both people's.
+/// Who a bill is tagged to, while that person is still a member.
 pub fn person_of(tx: &Transaction<'_>, bill: &Record) -> rusqlite::Result<Option<String>> {
     match bill.str("person_user_id") {
         Some(u) if is_member(tx, &bill.household_id, u)? => Ok(Some(u.to_string())),
