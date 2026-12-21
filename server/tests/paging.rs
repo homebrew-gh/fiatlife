@@ -23,8 +23,8 @@ async fn TestListsPageCompletely() {
             .iter()
             .map(|r| r["id"].as_str().unwrap().to_string())
             .collect();
-        // One per person: many people each with one.
-        let many = if ONE_EACH.contains(t) { 45 } else { N };
+        // One per person: many people each with one. The household's one budget is a single page.
+        let many = if *t == "monthly_budget" { 0 } else if ONE_EACH.contains(t) { 45 } else { N };
         for n in 0..many {
             let mut body = body_for(t, &base, 0);
             // Same sort values every time; a company's name must be its own.

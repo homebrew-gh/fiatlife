@@ -1,3 +1,4 @@
+import { OWN_SERVER } from "../../lib/api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { CollapsibleSection } from "../ui";
@@ -1102,7 +1103,7 @@ export function MortgageCalculator({
           <h2 className="section-title">Mortgage Calculator</h2>
           <p className="text-sm text-muted mt-1 mb-4">
             Model different down payments, rates, and terms. Scenarios are local
-            only — they do not sync to your relay until you create an account.
+            only — they are not saved{OWN_SERVER ? "" : " to your relay"} until you create an account.
           </p>
           <ScenarioForm
             draft={draft}

@@ -1,3 +1,4 @@
+import { OWN_SERVER } from "../../lib/api";
 import { useEffect, useRef, useState } from "react";
 import {
   BlossomNotConfiguredError,
@@ -85,7 +86,7 @@ export function StatementAttachments({
     <section className="card p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="section-title">Statements</h2>
-        {status?.configured ? (
+        {OWN_SERVER ? null : status?.configured ? (
           <span className="text-xs text-success">Blossom ready</span>
         ) : (
           <span className="text-xs text-muted">Blossom not configured</span>

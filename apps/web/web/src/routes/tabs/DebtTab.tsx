@@ -1,3 +1,4 @@
+import { OWN_SERVER } from "../../lib/api";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
@@ -139,7 +140,7 @@ function DebtAccountCard({
 
 export function DebtTab({
   title = "Debt",
-  description = "Credit cards and loans synced with Android via your Nostr relay.",
+  description = OWN_SERVER ? "Credit cards and loans." : "Credit cards and loans synced with Android via your Nostr relay.",
   intro,
 }: {
   title?: string;

@@ -24,6 +24,7 @@ import {
   type CreditAccount,
 } from "../lib/creditAccount";
 import { useDebtData } from "../lib/debtData";
+import { recordId, useShown } from "../lib/view";
 import { formatUsd } from "../lib/format";
 import { computeNetWorth } from "../lib/netWorth";
 import { usePhysicalCashData } from "../lib/physicalCashData";
@@ -170,10 +171,14 @@ function bankItems(accounts: BankAccount[], cash: boolean): BreakdownItem[] {
 }
 
 export function NetWorthRoute() {
-  const bank = useBankAccountsData();
-  const debt = useDebtData();
-  const btc = useBitcoinData();
-  const cashHoldings = usePhysicalCashData();
+  const allBank = useBankAccountsData();
+  const allDebt = useDebtData();
+  const allBtc = useBitcoinData();
+  const allCash = usePhysicalCashData();
+  const bank = { ...allBank, accounts: useShown("bank_account", allBank.accounts, recordId) };
+  const debt = { ...allDebt, accounts: useShown("credit_account", allDebt.accounts, recordId) };
+  const btc = { ...allBtc, wallets: useShown("btc_wallet", allBtc.wallets, recordId) };
+  const cashHoldings = { ...allCash, holdings: useShown("cash_holding", allCash.holdings, recordId) };
   const [refreshing, setRefreshing] = useState(false);
   const [editing, setEditing] = useState<BitcoinWallet | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);

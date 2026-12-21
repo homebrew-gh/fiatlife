@@ -111,7 +111,7 @@ async fn type_rules() {
 async fn TestInvOnePerPerson() {
     let w = &world();
     let ts = &w.ts;
-    for (p, body) in [("paycheck-settings", json!({"visibility": "private"})), ("monthly-budgets", json!({"period_month": "2024-05", "visibility": "private"}))] {
+    for (p, body) in [("paycheck-settings", json!({"visibility": "private"}))] {
         let u = format!("/api/v1/households/home/{p}");
         let first = ts.post(&u, b(&w.owner), &body).await;
         assert_eq!(first.code(), 201);

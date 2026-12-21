@@ -172,7 +172,7 @@ export function BillsDataProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       const [records, cypherlog37004] = await Promise.all([
-        api.listAppData(),
+        api.listAppData(["fiatlife/bill/"]),
         api.listCypherLogSubscriptions(),
       ]);
       setAllBills(parseAllBills(records, cypherlog37004));

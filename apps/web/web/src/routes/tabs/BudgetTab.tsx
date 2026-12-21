@@ -3,14 +3,10 @@ import { Link } from "react-router-dom";
 import clsx from "clsx";
 import {
   ALL_GENERAL_CATEGORIES,
-  generalCategoryForBill,
-  monthlyEquivalent,
-  type BillGeneralCategory,
 } from "../../lib/bill";
 import { useBillsData } from "../../lib/billsData";
 import {
   budgetBreakdown,
-  computeBudgetSummary,
   savingsAmount,
   savingsRate,
   setCategoryBudget,
@@ -20,7 +16,7 @@ import {
 import { useBudgetData } from "../../lib/budgetData";
 import { DonutChart, paletteColor, type DonutSlice } from "../../components/DonutChart";
 import { formatUsd } from "../../lib/format";
-import { computeMonthlyTakeHome } from "../../lib/salary";
+import { useHouseholdBudget } from "../../lib/householdBudget";
 import { useSalaryData } from "../../lib/salaryData";
 import {
   EmptyState,
@@ -29,14 +25,6 @@ import {
   PageHeader,
   SegmentedControl,
 } from "../../components/ui";
-
-function hasSalaryConfigured(c: {
-  hourlyRate: number;
-  updatedAt: number;
-  id: string;
-}): boolean {
-  return c.hourlyRate > 0 || c.updatedAt > 0 || Boolean(c.id);
-}
 
 /**
  * Stable color per category key, shared by the chart and the row dots so the
@@ -53,10 +41,6 @@ const CATEGORY_COLORS: Record<string, string> = (() => {
   });
   return map;
 })();
-
-function colorForKey(key: string): string {
-  return CATEGORY_COLORS[key] ?? paletteColor(0);
-}
 
 function ColorDot({ color }: { color: string }) {
   return (
@@ -159,47 +143,28 @@ function AllocationBar({
 }
 
 export function BudgetTab() {
-  const { config, loading, error, saving, reload, setConfig } = useBudgetData();
-  const { bills, loading: billsLoading, reload: reloadBills } = useBillsData();
+  const { loading, error, saving, reload, catchUp, setConfig } = useBudgetData();
+  const { loading: billsLoading, reload: reloadBills } = useBillsData();
   const salary = useSalaryData();
+  const { summary, missing, people } = useHouseholdBudget();
+  const together = people.length > 1;
+  const colorForKey = (key: string) => CATEGORY_COLORS[key] ?? paletteColor(Object.keys(CATEGORY_COLORS).length + summary.personalRows.findIndex((r) => r.key === key));
   const [refreshing, setRefreshing] = useState(false);
   const [chartMetric, setChartMetric] = useState<"actual" | "target">("actual");
 
-  const billCategoryTotals = useMemo(() => {
-    const totals: Partial<Record<BillGeneralCategory, number>> = {};
-    for (const item of bills) {
-      const bill = item.bill;
-      if (bill.isCancelled) continue;
-      const cat = generalCategoryForBill(bill);
-      totals[cat] = (totals[cat] ?? 0) + monthlyEquivalent(bill);
-    }
-    return totals;
-  }, [bills]);
-
-  const takeHome = useMemo(() => {
-    if (!hasSalaryConfigured(salary.config)) return 0;
-    return computeMonthlyTakeHome(salary.config).totalTakeHome;
-  }, [salary.config]);
-
-  const summary = useMemo(
-    () => computeBudgetSummary({ config, billCategoryTotals, takeHome }),
-    [config, billCategoryTotals, takeHome],
-  );
+  // Whatever someone else changed since this page was last open.
+  useEffect(() => void catchUp(), [catchUp]);
 
   const breakdown = useMemo(
     () => budgetBreakdown(summary, chartMetric),
     [summary, chartMetric],
   );
 
-  const slices = useMemo<DonutSlice[]>(
-    () =>
-      breakdown.map((s) => ({
-        label: s.label,
-        value: s.value,
-        color: colorForKey(s.key),
-      })),
-    [breakdown],
-  );
+  const slices: DonutSlice[] = breakdown.map((s) => ({
+    label: s.label,
+    value: s.value,
+    color: colorForKey(s.key),
+  }));
 
   const breakdownTotal = useMemo(
     () => breakdown.reduce((sum, s) => sum + s.value, 0),
@@ -233,7 +198,8 @@ export function BudgetTab() {
 
   const isLoading = loading || billsLoading || salary.loading;
   const hasAnything =
-    takeHome > 0 ||
+    together ||
+    summary.takeHome > 0 ||
     summary.billRows.length > 0 ||
     summary.totalTarget > 0 ||
     summary.totalVariableActual > 0;
@@ -242,7 +208,7 @@ export function BudgetTab() {
     <div className="space-y-5">
       <PageHeader
         title="Spending"
-        description="Set monthly targets and track spending against your take-home pay."
+        description={together ? "One budget for the household. Everyone sees it and can change it." : "Set monthly targets and track spending against your take-home pay."}
         refreshing={refreshing}
         onRefresh={() => void onRefresh()}
         refreshDisabled={isLoading}
@@ -298,6 +264,12 @@ export function BudgetTab() {
                 </p>
               </div>
             </div>
+
+            {missing.length ? (
+              <p className="mt-3 text-xs text-muted">
+                Take-home leaves out {missing.join(" and ")}: they haven&apos;t shared their pay.
+              </p>
+            ) : null}
 
             <AllocationBar
               takeHome={summary.takeHome}
@@ -404,10 +376,11 @@ export function BudgetTab() {
               <p className="text-xs text-muted mt-0.5">
                 Variable purchases that aren&apos;t bills. Enter what you&apos;ve
                 spent this month.
+                {together ? " Personal spending is each person\u2019s own money: the total shows, not what it was for." : null}
               </p>
             </div>
             <div className="space-y-4">
-              {summary.variableRows.map((row) => (
+              {[...summary.variableRows, ...summary.personalRows].map((row) => (
                 <div key={row.key} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-sm text-body font-medium">

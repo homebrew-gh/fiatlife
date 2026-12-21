@@ -1,3 +1,4 @@
+import { OWN_SERVER } from "../lib/api";
 import { useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -182,8 +183,9 @@ export function CompanyHistoryDetailRoute() {
         </button>
       </div>
       <p className="text-xs text-muted">
-        Deletion is permanent locally. Nostr events may still exist depending on
-        relay deletion policy.
+        {OWN_SERVER
+          ? "Deleting a company also deletes its bills."
+          : "Deletion is permanent locally. Nostr events may still exist depending on relay deletion policy."}
       </p>
 
       {subscriptions.length > 0 ? (
@@ -387,8 +389,8 @@ export function CompanyHistoryDetailRoute() {
           <div className="card w-full max-w-md p-5">
             <h2 className="page-title text-xl">Delete Company?</h2>
             <p className="text-sm text-muted mt-2">
-              This will delete all company-associated bills in FiatLife. Relay-side
-              Nostr history may still remain.
+              This will delete all company-associated bills in FiatLife.
+              {OWN_SERVER ? "" : " Relay-side Nostr history may still remain."}
             </p>
             <div className="flex gap-2 mt-4">
               <button

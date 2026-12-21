@@ -186,6 +186,13 @@ fn write(tx: &Transaction<'_>, s: &State, job: &Job, e: &Export) -> Result<Value
         if f.outcome != "written" {
             continue;
         }
+        // The household has one budget. Another person's stays; this one isn't recorded as
+        // imported, so it can still come in if that one is deleted.
+        if *rt == "monthly_budget" && tx.prepare("SELECT 1 FROM monthly_budgets WHERE household_id = ?1 AND owner_user_id <> ?2 AND deleted_utc IS NULL")?.exists(params![h.id, user])? {
+            f.outcome = "skipped_household_has_one";
+            t.looks.entry("household_budget_kept").or_default().push(entry(r, None));
+            continue;
+        }
         if ["monthly_budget", "paycheck_settings"].contains(rt) {
             let taken = tx.prepare(&format!("SELECT 1 FROM {} WHERE household_id = ?1 AND owner_user_id = ?2 AND deleted_utc IS NULL", table(rt)))?.exists(params![h.id, user])?;
             if taken {

@@ -101,7 +101,7 @@ pub struct FileRef {
 pub type Looks = BTreeMap<&'static str, Vec<Value>>;
 pub const LOOKS: &[&str] = &[
     "problems", "refused", "live_but_deleted_by_kind5", "changed_since_import", "dangling_refs", "unknown_enums", "index_parts", "duplicate_company_names",
-    "duplicate_simplefin_keys", "rounded_money", "non_midnight_dates", "unnamed", "filled_in", "budget_categories_dropped", "blossom_url_dropped",
+    "duplicate_simplefin_keys", "rounded_money", "non_midnight_dates", "unnamed", "filled_in", "budget_categories_dropped", "household_budget_kept", "blossom_url_dropped",
     "unplaced_files", "read_from_tags_only",
 ];
 
@@ -639,7 +639,7 @@ impl Mapper<'_, '_> {
         let (mut out, mut seen, mut dropped, mut exact) = (vec![], HashSet::new(), false, matches!(v, J::Arr(_)));
         for c in list {
             let key = c.get("key").and_then(J::str).unwrap_or("");
-            let Some(variable) = types::budget_kind(key).filter(|_| seen.insert(key)) else {
+            let Some(variable) = types::budget_kind(key).filter(|_| !key.contains(':') && seen.insert(key)) else {
                 dropped = true;
                 continue;
             };

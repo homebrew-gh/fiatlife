@@ -3,7 +3,9 @@ import clsx from "clsx";
 import { DirectDepositSheet } from "../../components/paycheck/DirectDepositSheet";
 import { LogPaycheckSheet } from "../../components/paycheck/LogPaycheckSheet";
 import { TaxSetupSheet } from "../../components/paycheck/TaxSetupSheet";
+import { HouseholdPay } from "../../components/paycheck/HouseholdPay";
 import { formatUsd } from "../../lib/format";
+import { useView } from "../../lib/view";
 import { useSalaryData } from "../../lib/salaryData";
 import {
   PAY_FREQUENCY_LABELS,
@@ -49,6 +51,11 @@ const VIEWS: { id: PaycheckView; label: string }[] = [
 ];
 
 export function PaycheckTab() {
+  const { mine, othersPay } = useView();
+  return mine || othersPay.length === 0 ? <MyPaycheck /> : <HouseholdPay />;
+}
+
+function MyPaycheck() {
   const salary = useSalaryData();
   const [view, setView] = useState<PaycheckView>("summary");
   const [year, setYear] = useState(new Date().getFullYear());

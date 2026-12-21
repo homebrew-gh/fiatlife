@@ -457,17 +457,19 @@ async fn TestInvImportIDsPerPerson() {
     // that the other imported it.
     let w = world();
     let ts = &w.ts;
-    let (z, e) = generated(&w.owner.keys, 2, 3, 0);
+    let (mut z, e) = generated(&w.owner.keys, 2, 3, 0);
+    // The household has one budget, whoever brings it (tests/budget.rs).
+    z.recs.retain(|r| r.ty != "budget");
     ts.sql(|c| c.execute("UPDATE household_members SET role = 'owner' WHERE user_id = ?1", [&w.member.id]).unwrap());
     let a = ok(ts, &w.owner, &z.zip(), "").await;
-    let z2 = generated(&w.member.keys, 2, 3, 0).0;
+    let mut z2 = generated(&w.member.keys, 2, 3, 0).0;
+    z2.recs.retain(|r| r.ty != "budget");
     let c = ok(ts, &w.member, &z2.zip(), "").await;
     assert_eq!((a["types"].clone(), a["rows"].clone()), (c["types"].clone(), c["rows"].clone()), "[B3]");
     assert_eq!(ts.count("SELECT count(*) FROM bills"), 2 * e.0["bills"] as i64);
     // The key moves to the other person, who imports the very zip the first one did: their own rows,
     // and a report that says nothing of the first.
     ts.sql(|c| c.execute("UPDATE user_nostr_keys SET user_id = ?1 WHERE pubkey = ?2", [&w.member.id, &w.owner.keys.public_key().to_hex()]).unwrap());
-    ts.sql(|c| c.execute("DELETE FROM monthly_budgets WHERE owner_user_id = ?1", [&w.member.id]).unwrap());
     ts.sql(|c| c.execute("DELETE FROM paycheck_settings WHERE owner_user_id = ?1", [&w.member.id]).unwrap());
     let d = ok(ts, &w.member, &z.zip(), "").await;
     assert_eq!(d["rows"]["bills"], a["rows"]["bills"], "[B3] {d}");

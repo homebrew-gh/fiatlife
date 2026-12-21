@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiError, api } from "./api";
+import { ApiError, OWN_SERVER, api } from "./api";
 import { useOptionalSyncStatus } from "./syncStatus";
 import {
   SALARY_D_TAG,
@@ -122,7 +122,7 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([SALARY_D_TAG]);
       const parsed = resolveSalaryConfigFromAppDataRecords(records);
       if (parsed) {
         const withInferred = applyInferredPayRatesForAllLogYears(parsed);
@@ -186,9 +186,16 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
       const withId = next.id
         ? next
         : { ...next, id: crypto.randomUUID() };
-      const records = await api.listAppData();
-      const remote = resolveSalaryConfigFromAppDataRecords(records);
-      const merged = mergeSalaryConfigPreserveLogs(withId, remote);
+      // Our own server compares a save with what this screen loaded; reading again here would
+      // hide someone else's change. A relay has no such check, so read and merge.
+      const merged = OWN_SERVER
+        ? withId
+        : mergeSalaryConfigPreserveLogs(
+            withId,
+            resolveSalaryConfigFromAppDataRecords(
+              await api.listAppData([SALARY_D_TAG]),
+            ),
+          );
       const updatedAt = Date.now();
       const saved = { ...merged, updatedAt };
       const published = JSON.stringify(saved);

@@ -98,8 +98,8 @@ async fn TestInvCoveredBillsLeaveTotals() {
     assert_eq!(r.json["total"], json!({"count": 4, "amount": "231.05", "carried_amount": "160.90"}), "[F15]");
     let bp = &r.json["by_person"];
     assert_eq!(bp[&w.owner.id], json!({"count": 2, "amount": "140.10", "carried_amount": "100.00"}));
-    assert_eq!(bp[&w.member.id], json!({"count": 1, "amount": "90.00", "carried_amount": "59.95"}));
-    assert_eq!(bp["joint"], json!({"count": 1, "amount": "0.95", "carried_amount": "0.95"}));
+    assert_eq!(bp[&w.member.id], json!({"count": 2, "amount": "90.95", "carried_amount": "60.90"}), "an untagged bill is its owner's");
+    assert_eq!((row("House")["person"].clone(), bp["joint"].clone()), (json!(w.member.id), Value::Null));
     // Coverage and its amount go together.
     for v in [json!({"coverage": "partial"}), json!({"coverage": "full", "covered_amount": "5"}), json!({"coverage": "partial", "covered_amount": "-1"}), json!({"coverage": "partial", "covered_amount": "101"})] {
         let mut x = json!({"name": "x", "amount": "100", "subcategory": "OTHER"});

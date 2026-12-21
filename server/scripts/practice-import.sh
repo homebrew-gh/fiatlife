@@ -7,7 +7,13 @@
 set -euo pipefail
 umask 077
 
-zip=${1:?usage: practice-import.sh fiatlife-export-….zip}
+echo "FiatLife practice import"
+if [ $# -ne 1 ]; then
+  echo "Give it one thing: the path to your export zip, in quotes if it has spaces." >&2
+  echo "  server/scripts/practice-import.sh \"PATH-TO-YOUR-ZIP\"" >&2
+  exit 1
+fi
+zip=$1
 zip=$(realpath -- "$zip")
 for tool in jq unzip cargo; do
   command -v "$tool" >/dev/null || { echo "This needs $tool installed." >&2; exit 1; }
@@ -15,8 +21,8 @@ done
 [ -f "$zip" ] || { echo "No such file: $zip" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 
-echo "Building the server (a few minutes the first time)…"
-cargo build --locked --quiet
+echo "Step 1 of 4: building the server (a few minutes the first time)"
+cargo build --locked
 bin=$PWD/target/debug/fiatlife
 
 out=$(mktemp -d "$HOME/fiatlife-practice.XXXXXX")
@@ -41,8 +47,11 @@ verdict() { # <passed?> <what>
 }
 
 fiatlife bootstrap --username practice --npub "$key" --household home --title Practice >/dev/null 2>"$out/bootstrap.log"
+echo "Step 2 of 4: dry run"
 import dry-run --dry-run
+echo "Step 3 of 4: real run, into the practice folder"
 import real-run
+echo "Step 4 of 4: the same again, which should add nothing"
 import second-run
 
 echo

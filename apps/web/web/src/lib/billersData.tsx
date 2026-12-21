@@ -71,7 +71,7 @@ export function BillersDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([BILLER_D_TAG_PREFIX]);
       const parsed: Biller[] = [];
       for (const record of records) {
         const dTag = record.d_tag?.trim() ?? "";

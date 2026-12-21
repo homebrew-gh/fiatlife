@@ -28,6 +28,7 @@ function mapInputToBill(
     payFromBankAccountId: input.payFromBankAccountId,
     payFromCreditAccountId: input.payFromCreditAccountId,
     creditCardDetails: input.creditCardDetails,
+    ...input.household,
   };
 }
 

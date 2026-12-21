@@ -10,8 +10,8 @@ import {
 import { useBankAccountsData } from "../../lib/bankAccountsData";
 import { useBitcoinData } from "../../lib/bitcoinData";
 import { computeNetWorth } from "../../lib/netWorth";
-import { GENERAL_CATEGORY_LABELS, generalCategoryForBill, monthlyEquivalent, type BillGeneralCategory } from "../../lib/bill";
-import { computeBudgetSummary } from "../../lib/budget";
+import { GENERAL_CATEGORY_LABELS, generalCategoryForBill } from "../../lib/bill";
+import { useHouseholdBudget } from "../../lib/householdBudget";
 import { useBudgetData } from "../../lib/budgetData";
 import { useBillsData } from "../../lib/billsData";
 import { summarizeDebt } from "../../lib/creditAccount";
@@ -26,23 +26,35 @@ import { formatUsd } from "../../lib/format";
 import { goalProgressPercent } from "../../lib/goal";
 import { useGoalsData } from "../../lib/goalsData";
 import { usePhysicalCashData } from "../../lib/physicalCashData";
+import { calculatePaycheck, defaultSalaryConfig } from "../../lib/salary";
 import { useSalaryData } from "../../lib/salaryData";
+import { billId, recordId, useShown, useView } from "../../lib/view";
 
 export function DashboardTab() {
-  const { bills, loading: billsLoading, error: billsError, reload: reloadBills } =
+  const { bills: allBills, loading: billsLoading, error: billsError, reload: reloadBills } =
     useBillsData();
-  const salary = useSalaryData();
+  const bills = useShown("bill", allBills, billId);
+  const { person, mine, othersPay } = useView();
+  const mySalary = useSalaryData();
+  // Someone else's pay is for looking at: what they share of it, estimated as mine is.
+  const theirs = person != null && !mine ? (othersPay.find((o) => o.userId === person)?.pay ?? defaultSalaryConfig()) : null;
+  const salary = theirs ? { ...mySalary, config: theirs, calculation: calculatePaycheck(theirs) } : mySalary;
   const {
-    goals,
+    goals: allGoals,
     loading: goalsLoading,
     error: goalsError,
     reload: reloadGoals,
   } = useGoalsData();
   const budget = useBudgetData();
-  const debt = useDebtData();
-  const bank = useBankAccountsData();
-  const btc = useBitcoinData();
-  const cashHoldings = usePhysicalCashData();
+  const allDebt = useDebtData();
+  const allBank = useBankAccountsData();
+  const allBtc = useBitcoinData();
+  const allCash = usePhysicalCashData();
+  const goals = useShown("goal", allGoals, recordId);
+  const debt = { ...allDebt, accounts: useShown("credit_account", allDebt.accounts, recordId) };
+  const bank = { ...allBank, accounts: useShown("bank_account", allBank.accounts, recordId) };
+  const btc = { ...allBtc, wallets: useShown("btc_wallet", allBtc.wallets, recordId) };
+  const cashHoldings = { ...allCash, holdings: useShown("cash_holding", allCash.holdings, recordId) };
   const [refreshing, setRefreshing] = useState(false);
 
   const loading =
@@ -62,30 +74,15 @@ export function DashboardTab() {
         calculation: salary.calculation,
         bills,
         goals,
-        creditAccounts: debt.accounts,
+        // A bill may be for someone else's account: its amount comes from the account either way.
+        creditAccounts: allDebt.accounts,
+        othersPay: person == null ? othersPay.flatMap((o) => o.pay ?? []) : [],
       }),
-    [salary.config, salary.calculation, bills, goals, debt.accounts],
+    [salary.config, salary.calculation, bills, goals, allDebt.accounts, person, othersPay],
   );
 
-  const billCategoryTotals = useMemo(() => {
-    const totals: Partial<Record<BillGeneralCategory, number>> = {};
-    for (const item of bills) {
-      if (item.bill.isCancelled) continue;
-      const cat = generalCategoryForBill(item.bill);
-      totals[cat] = (totals[cat] ?? 0) + monthlyEquivalent(item.bill);
-    }
-    return totals;
-  }, [bills]);
-
-  const budgetSummary = useMemo(
-    () =>
-      computeBudgetSummary({
-        config: budget.config,
-        billCategoryTotals,
-        takeHome: dash.takeHomePay,
-      }),
-    [budget.config, billCategoryTotals, dash.takeHomePay],
-  );
+  // The household has one budget, whoever's figures the rest of the page shows.
+  const { summary: budgetSummary } = useHouseholdBudget();
 
   const debtSummary = useMemo(
     () => summarizeDebt(debt.accounts),
@@ -128,7 +125,7 @@ export function DashboardTab() {
     }
   };
 
-  const showBudget = dash.takeHomePay > 0 || budgetSummary.totalTarget > 0;
+  const showBudget = budgetSummary.takeHome > 0 || budgetSummary.totalTarget > 0;
   const showDebt = debtSummary.accountCount > 0;
   const showHousing = dash.housingMonthly > 0;
   const showNetWorth =
@@ -240,7 +237,9 @@ export function DashboardTab() {
                 </p>
               ) : null}
               <p className="text-xs text-muted mt-1">
-                {!dash.hasSalary
+                {!dash.hasSalary && dash.takeHomePay > 0
+                  ? "From what the household shares"
+                  : !dash.hasSalary
                   ? "Add paycheck info for take-home estimate"
                   : dash.monthlyTakeHomeSource === "logged"
                     ? `From ${dash.monthlyLoggedPaycheckCount} logged paycheck${
@@ -395,7 +394,7 @@ export function DashboardTab() {
                           ) : null}
                         </div>
                         <p className="money text-base shrink-0">
-                          {formatUsd(billDisplayAmount(bill, debt.accounts))}
+                          {formatUsd(billDisplayAmount(bill, allDebt.accounts))}
                         </p>
                       </Link>
                     </li>

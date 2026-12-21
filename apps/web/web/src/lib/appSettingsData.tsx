@@ -39,7 +39,7 @@ export function AppSettingsDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData();
+      const records = await api.listAppData([APP_SETTINGS_D_TAG]);
       const record = records.find((r) => r.d_tag === APP_SETTINGS_D_TAG);
       if (record?.plaintext) {
         const parsed = parseAppSettings(record.plaintext);

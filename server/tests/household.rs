@@ -69,7 +69,9 @@ async fn TestInvHouseholdViewsAddUp() {
             let all = ids(pl, "all".into(), s.clone()).await;
             let mine = ids(pl, "me".into(), s.clone()).await;
             let theirs = ids(pl, other.id.clone(), s.clone()).await;
-            assert!(mine.is_disjoint(&theirs) && !mine.is_empty() && !theirs.is_empty(), "[F15] {t}");
+            // The household has one budget; it lists under whoever made it.
+            let both = *t == "monthly_budget" || (!mine.is_empty() && !theirs.is_empty());
+            assert!(mine.is_disjoint(&theirs) && !all.is_empty() && both, "[F15] {t}");
             assert_eq!(&mine | &theirs, all, "[F15] {t}: all isn't the union");
             assert_eq!(ts.get(&format!("/api/v1/households/home/{pl}?owner=nope"), b(me)).await.code(), 400);
             n += 1;

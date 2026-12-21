@@ -1,7 +1,8 @@
 /**
  * Monthly budget model — mirrors the planned Android `BudgetConfig`.
  *
- * A budget is a single per-user config record (d_tag `fiatlife/budget`), like
+ * A budget is a single config record: one per user on a relay, one per household on FiatLife's own
+ * server. As a record (d_tag `fiatlife/budget`), like
  * salary. It holds a monthly target for each spending category plus, for
  * categories that aren't backed by recurring bills, a manually-entered
  * "spent so far this month" figure.
@@ -90,8 +91,12 @@ export function defaultBudgetConfig(now = Date.now()): BudgetConfig {
   };
 }
 
+const PERSONAL = "PERSONAL_SPENDING:";
+/** The line for one member's own spending money. */
+export const personalKey = (userId: string) => `${PERSONAL}${userId}`;
+
 function isVariableKey(key: string): boolean {
-  return VARIABLE_CATEGORIES.some((c) => c.key === key);
+  return VARIABLE_CATEGORIES.some((c) => c.key === key) || key.startsWith(PERSONAL);
 }
 
 function isBillKey(key: string): boolean {
@@ -222,6 +227,8 @@ export type BudgetRow = {
 export type BudgetSummary = {
   billRows: BudgetRow[];
   variableRows: BudgetRow[];
+  /** Each person's own spending money, where more than one person shares the budget. */
+  personalRows: BudgetRow[];
   totalTarget: number;
   totalActual: number;
   totalBillActual: number;
@@ -259,8 +266,9 @@ export function computeBudgetSummary(input: {
   config: BudgetConfig;
   billCategoryTotals: Partial<Record<BillGeneralCategory, number>>;
   takeHome: number;
+  people?: { id: string; name: string }[];
 }): BudgetSummary {
-  const { config, billCategoryTotals, takeHome } = input;
+  const { config, billCategoryTotals, takeHome, people = [] } = input;
 
   const billRows: BudgetRow[] = [];
   for (const cat of ALL_GENERAL_CATEGORIES) {
@@ -282,16 +290,24 @@ export function computeBudgetSummary(input: {
     return makeRow(key, label, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0);
   });
 
+  const personalRows: BudgetRow[] = people.flatMap(({ id, name }) => {
+    const entry = getCategoryBudget(config, personalKey(id));
+    if (people.length < 2 && !entry) return [];
+    return [makeRow(personalKey(id), `${name}'s personal spending`, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0)];
+  });
+  const spendingRows = [...variableRows, ...personalRows];
+
   const totalBillActual = billRows.reduce((s, r) => s + r.actual, 0);
-  const totalVariableActual = variableRows.reduce((s, r) => s + r.actual, 0);
+  const totalVariableActual = spendingRows.reduce((s, r) => s + r.actual, 0);
   const totalActual = totalBillActual + totalVariableActual;
   const totalTarget =
     billRows.reduce((s, r) => s + r.target, 0) +
-    variableRows.reduce((s, r) => s + r.target, 0);
+    spendingRows.reduce((s, r) => s + r.target, 0);
 
   return {
     billRows,
     variableRows,
+    personalRows,
     totalTarget,
     totalActual,
     totalBillActual,
@@ -318,7 +334,7 @@ export function budgetBreakdown(
   summary: BudgetSummary,
   metric: "actual" | "target",
 ): BudgetBreakdownSlice[] {
-  return [...summary.billRows, ...summary.variableRows]
+  return [...summary.billRows, ...summary.variableRows, ...summary.personalRows]
     .map((row) => ({
       key: row.key,
       label: row.label,
@@ -340,4 +356,28 @@ export function savingsAmount(summary: BudgetSummary): number {
 export function savingsRate(summary: BudgetSummary): number {
   if (summary.takeHome <= 0) return 0;
   return savingsAmount(summary) / summary.takeHome;
+}
+
+/**
+ * Put one person's edits (`was` → `now`) onto the latest copy of a budget two people share. A target
+ * is the last one set. Spending adds up: if both added to the same line, both amounts count. Months
+ * older than `month` start again at zero first.
+ */
+export function mergeBudget(base: BudgetConfig, was: BudgetConfig, now: BudgetConfig, month: string): BudgetConfig {
+  const upTo = (c: BudgetConfig, m: string) =>
+    c.periodMonth < m ? { ...c, periodMonth: m, categoryBudgets: c.categoryBudgets.map((l) => ({ ...l, manualSpent: 0 })) } : c;
+  let out = upTo(base, now.periodMonth > month ? now.periodMonth : month);
+  const before = upTo(was, now.periodMonth);
+  for (const line of now.categoryBudgets) {
+    const old = getCategoryBudget(before, line.key);
+    const added = line.manualSpent - (old?.manualSpent ?? 0);
+    const target = line.target !== (old?.target ?? 0);
+    if (!target && !added) continue;
+    const spent = (getCategoryBudget(out, line.key)?.manualSpent ?? 0) + added;
+    out = setCategoryBudget(out, line.key, line.kind, {
+      ...(target ? { target: line.target } : {}),
+      ...(added ? { manualSpent: Math.max(0, Math.round(spent * 100) / 100) } : {}),
+    });
+  }
+  return out;
 }
