@@ -159,21 +159,24 @@ household's electric bill paid. Recorded as PROPOSALS F7 so Sam can choose TimeS
 
 A `reader` never writes; a token never does more than its maker; agents only draft (B §5, §8).
 
-### 1.5 One per person
+### 1.5 One per person, one per household
 
 `paycheck_settings` and `monthly_budgets` are singletons today (`fiatlife/salary`,
-`fiatlife/budget`): one per Nostr key. On the server each person has at most one live row of each
-per household:
+`fiatlife/budget`): one per Nostr key. On the server each person has at most one live
+`paycheck_settings` row per household, and the household has at most one live `monthly_budgets` row
+(PROPOSALS F14):
 
 ```sql
 CREATE UNIQUE INDEX idx_paycheck_settings_one ON paycheck_settings (household_id, owner_user_id)
   WHERE deleted_utc IS NULL;
-CREATE UNIQUE INDEX idx_monthly_budgets_one ON monthly_budgets (household_id, owner_user_id)
+CREATE UNIQUE INDEX idx_monthly_budgets_one ON monthly_budgets (household_id)
   WHERE deleted_utc IS NULL;
 ```
 
-A second create is `409 {"error":"conflict"}`. The key is the caller's own `owner_user_id`, so the
-`409` never says anything about another person's records.
+A second create is `409 {"error":"conflict"}`. For paycheck settings the key is the caller's own
+`owner_user_id`, so the `409` never says anything about another person's records. The budget is always
+`visibility = 'household'`, as bills are (`400 validation error: visibility` otherwise), so its `409`
+tells a member nothing they can't already see.
 
 ### 1.6 Two-person households: mine, theirs and combined
 
@@ -183,10 +186,10 @@ section says what FiatLife adds.
 **What already works.** A household has members (crate `household_members`, invitation only). Every
 record has one `owner_user_id` and a visibility. The second person gets their own account, signs
 in with their own key or a password, and imports their own export zip if they have one (the
-importer checks it is their key, §8.1). The one-per-person tables (§1.5) already give each person
-their own paycheck settings and monthly budget inside the same household.
+importer checks it is their key, §8.1). Each person has their own paycheck settings; the budget is the
+household's (§1.5).
 
-**The rule that makes the views honest.** Except for bills (below), a record's owner may keep it `private`. A record counts
+**The rule that makes the views honest.** Except for bills and the budget (below), a record's owner may keep it `private`. A record counts
 toward the *combined* view only once its owner shares it (`visibility = 'household'`). So "combined"
 always means "everything both of us chose to share", never a figure that includes something one
 person can't see (B §16 rule 2). Separate views are just "records owned by one person".
@@ -221,10 +224,11 @@ person can't see (B §16 rule 2). Separate views are just "records owned by one 
   `visibility` on many of the caller's own records at once, by type or by list of ids, in one
   transaction. Sam's imported records arrive shared (Q5); a second person's import, or records made
   private later, can be shared this way without editing each one.
-- **Combined paychecks and budgets.** Each person keeps their own paycheck settings and logged
+- **Combined paychecks, one budget.** Each person keeps their own paycheck settings and logged
   paychecks. The combined view sums take-home pay from the paychecks the other person shared.
-  Monthly budgets stay one per person; the combined budget view adds the two budgets' categories
-  when both are shared (a household budget of its own is a later choice, F11).
+  The household has one budget, which everyone sees and contributors edit (F14). It is measured
+  against the take-home pay each person shares, with every bill in it, whichever view is chosen; the
+  app names anyone whose pay isn't shared. Under `owner=` it lists as whoever made it.
 - **Who may edit shared records** follows §1.4 (PROPOSALS F7): with "contributors may edit", either
   person can mark a shared bill paid; with "owner only", each person changes only their own.
 
@@ -469,7 +473,7 @@ CREATE TABLE goals (
 );
 ```
 
-### 2.9 Monthly budget — `fiatlife:monthly_budget:<id>`, `/monthly-budgets` (one per person, §1.5)
+### 2.9 Monthly budget — `fiatlife:monthly_budget:<id>`, `/monthly-budgets` (one per household, §1.5)
 
 Today's `fiatlife/budget` (`BudgetConfig`). The ref type is `monthly_budget`, not `budget`: PLAN
 reserves `fiatlife:budget:<id>` for the home-project budgets CypherLog links, which FiatLife
@@ -484,11 +488,17 @@ CREATE TABLE monthly_budgets (
 ```
 
 Each category is `{key, kind, target, manual_spent}`: `key` is a `BillGeneralCategory` name or a
-variable key (`GROCERIES`, `DINING`, …), `target` and `manual_spent` are money strings, and `kind`
+variable key (`GROCERIES`, `DINING`, …) or `PERSONAL_SPENDING:<user id>`, one member's own spending
+money (variable; everyone sees its amounts), `target` and `manual_spent` are money strings, and `kind`
 (`bill` or `variable`) is derived from the key on every write, as `normalizeBudgetConfig()` does
 today. Today the web app writes `kind` in lower case and Android in upper case (PROPOSALS, finding
 3); the server accepts either and stores lower case. Unknown or repeated keys are refused with
-`400 validation error: categories`.
+`400 validation error: categories`, and so is a personal line for someone who isn't a member. The line
+of someone who has left goes at the next edit.
+
+Two people edit this one record, so the web app sends only what its own screen changed, on top of the
+latest version, and tries again after a `409`: a target is the last one set, and spending both people
+added to one line adds up. The first to open a new month starts it at zero, once.
 
 ### 2.10 Paycheck settings — `fiatlife:paycheck_settings:<id>`, `/paycheck-settings` (one per person, §1.5)
 
@@ -699,7 +709,7 @@ crate's restore:
 | btc_wallet | `btc-wallets` | `retirement` | name |
 | cash_holding | `cash-holdings` | — | name |
 | goal | `goals` | `category` | `target_date` (none first) |
-| monthly_budget | `monthly-budgets` | — | — (at most one per person) |
+| monthly_budget | `monthly-budgets` | — | — (at most one per household) |
 | paycheck_settings | `paycheck-settings` | — | — (at most one per person) |
 | pay_change | `pay-changes` | `paycheck_settings_id` | `effective_date` |
 | paycheck | `paychecks` | `paycheck_settings_id`, `year` | `pay_date` descending |
@@ -1025,7 +1035,9 @@ Rules the tables above don't give:
   `normalized_name` gets ` (2)`. Its shown name is untouched, and later edits keep the suffix.
 - Two bank accounts with one `simplefinAccountKey`: the first keeps it.
 - A monthly budget or paycheck settings the person already made here is a problem (`already_exists`),
-  never overwritten.
+  never overwritten. If the household's budget is someone else's, this one is left out
+  (`skipped_household_has_one`), listed under `household_budget_kept`, and everything else comes in. It
+  isn't recorded as imported, so a later run can bring it if the household's is deleted.
 - `settings/app`: `flags` and `schemaVersion` fill what the person hasn't set here; other keys are kept
   under the same note name in their preferences. `blossomUrl` is dropped and listed.
 
@@ -1034,7 +1046,7 @@ Rules the tables above don't give:
 For each EF type: `in_export` (`records`, `live`, `tombstoned`, `failed`, `versions` from the
 manifest), and how the importer handled each record: `written`, `already_present`, `merged`,
 `changed_since_import`, `skipped_tombstone`, `skipped_deleted_by_cypherlog`,
-`skipped_not_shown`, `skipped_redacted`, `refused_failed`, `refused_unknown_type`,
+`skipped_not_shown`, `skipped_redacted`, `skipped_household_has_one`, `refused_failed`, `refused_unknown_type`,
 `refused_salary_fold_needed`; in a refused run, `refused_unmappable` for the records at fault and
 `held_back` for the rest. The outcomes of a type always add up to its `records`.
 
@@ -1044,7 +1056,7 @@ Then rows per table (`bills`, `bill_payments`, `paychecks`, …), the counts the
 and lists of what needs a look: `problems`, `refused`, `live_but_deleted_by_kind5`,
 `changed_since_import`, `dangling_refs`, `unknown_enums`, `index_parts`, `duplicate_company_names`,
 `duplicate_simplefin_keys`, `rounded_money`, `non_midnight_dates`, `unnamed`, `filled_in`,
-`budget_categories_dropped`, `blossom_url_dropped`, `unplaced_files` (a file named only by a field
+`budget_categories_dropped`, `household_budget_kept`, `blossom_url_dropped`, `unplaced_files` (a file named only by a field
 nobody maps: its hash is kept, its bytes stay in the zip), `read_from_tags_only`. Lists
 name `d` tags and event ids, never content or secret values.
 

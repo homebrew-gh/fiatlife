@@ -104,7 +104,7 @@ function HouseholdSection() {
             await load();
           }}
         >
-          <Field id="invite" label="Invite someone" hint="They will see every bill, and whatever else each of you shares.">
+          <Field id="invite" label="Invite someone" hint="They will see every bill and the budget, and whatever else each of you shares.">
             <input id="invite" className="input" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Email address or npub1…" autoCapitalize="none" autoComplete="off" />
           </Field>
           {made ? (
@@ -129,7 +129,6 @@ const SHARED: { label: string; types: string[] }[] = [
   { label: "Bitcoin and cash", types: ["btc_wallet", "cash_holding"] },
   { label: "Goals", types: ["goal"] },
   { label: "Paycheck", types: ["paycheck_settings"] },
-  { label: "Budget", types: ["monthly_budget"] },
 ];
 
 function SharingSection() {
@@ -158,7 +157,7 @@ function SharingSection() {
       <div>
         <h2 className="font-medium text-body">Sharing</h2>
         <p className="text-sm text-muted mt-1">
-          Share all of your own records of a kind, or make them private. The combined view only counts what is shared. Bills are always shared.
+          Share all of your own records of a kind, or make them private. The combined view only counts what is shared. Bills and the budget are always shared.
         </p>
       </div>
       <ul className="divide-y divide-outline rounded-lg border border-outline text-sm">

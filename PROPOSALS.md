@@ -23,6 +23,8 @@ FiatLife builds on it. Wording changes to `homebrew-transition` are made there.
 | F10 | The export can't support the salary fold it asks for | `docs/EXPORT_FORMAT.md`, the current exporter | Wording only (Q7: one version) |
 | F11 | Two-person households: mine, theirs and combined | FiatLife (optionally an `owner` list filter in the crate) | M1 (server), M5/M6 (apps) |
 | F12 | A shared bill may name a private account | homebrew-server, BACKEND §16 rule 1 | M1 |
+| F13 | A job that fails part way should write nothing | homebrew-server | M4 |
+| F14 | One budget for the household | FiatLife | M5 |
 
 ## F1. An import writer in the crate
 
@@ -227,7 +229,7 @@ decrypted copy.
 
 **How much is already there.** Most of it. The crate already has households, invitations, roles
 and per-record visibility (BACKEND §4, §5); FiatLife's spec already gives every record one owner and
-keeps paycheck settings and monthly budgets one per person (SCHEMA §1.5). A second person is an
+keeps paycheck settings one per person (SCHEMA §1.5; the budget was too, until F14). A second person is an
 invitation, their own sign-in, and (if they have one) their own export imported into the same
 household. Nothing in the importer or the tables has to change for that.
 
@@ -254,9 +256,8 @@ switch on the dashboard, net worth, bills and paycheck screens (M5, M6). Paychec
 per person; combined take-home is the sum of both people's shared paychecks. Filing jointly is
 already a setting on each person's paycheck settings.
 
-**Later, if wanted (not in this rework):** one household-wide budget instead of two personal ones,
-and splitting a joint bill's payments by person. Both are new record shapes and would get their own
-proposal.
+**Later, if wanted (not in this rework):** splitting a joint bill's payments by person, which would get
+its own proposal. One household-wide budget was the other; it is now F14.
 
 **Crate option.** The `owner` filter can be built with the crate's existing `list_filter` hook. If
 NoMoXcel or ERV want the same filter, it could move into the crate's generic list route instead.
@@ -289,6 +290,23 @@ but when the job's own part returned an error, `commit` still committed what it 
 **CypherLog** is pinned to an older version with the same bug. From reading its code, a database error
 part way through its daily scan could record a reminder as queued when it wasn't. It gets the fix when
 its pin moves.
+
+## F14. One budget for the household
+
+**Status: Sam agreed to build it now, 21 Dec 2026**; built, for Sam's review with M5.
+
+**Problem.** The spec kept a budget per person and added the two together for the combined view. A
+couple who each budget $800 for the same groceries would see $1,600.
+
+**Proposal.** The household has one budget (SCHEMA §1.5, §2.9). It is always shared, as bills are;
+everyone in the household edits it; and it is measured against the take-home pay each person shares.
+Each member gets a personal spending line for their own money. Everyone sees that line's amounts, not
+what they were spent on. Paycheck settings stay one per person.
+
+**Cost.** One index, one always-shared flag and one key form on the server, changed in the first
+migration because no FiatLife server holds real data yet. The importer leaves out a second person's
+budget rather than refuse their whole export. Android gets the same screen in M6. Today's relay app is
+unchanged.
 
 ## Findings in today's code
 

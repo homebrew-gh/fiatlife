@@ -72,9 +72,9 @@ pub const TYPES: &[(&str, &str)] = &[
 
 /// Types that take their parent's owner and visibility.
 pub const CHILDREN: &[&str] = &["bill_payment", "pay_change", "paycheck"];
-/// Bills are always shared, and so are their payments.
-pub const ALWAYS_SHARED: &[&str] = &["bill", "bill_payment"];
-/// At most one live record per person.
+/// Bills are always shared, and so are their payments and the household's budget.
+pub const ALWAYS_SHARED: &[&str] = &["bill", "bill_payment", "monthly_budget"];
+/// At most one live record: the budget per household, paycheck settings per person.
 pub const ONE_EACH: &[&str] = &["monthly_budget", "paycheck_settings"];
 
 pub fn plural(t: &str) -> &'static str {
@@ -118,7 +118,7 @@ pub async fn make_all(ts: &TestServer, who: Cred<'_>, slug: &str, visibility: &s
         }
         let r = ts.post(&format!("/api/v1/households/{slug}/{pl}"), who, &body).await;
         if r.code() == 409 && ONE_EACH.contains(t) {
-            let l = ts.get(&format!("/api/v1/households/{slug}/{pl}?owner=me"), who).await;
+            let l = ts.get(&format!("/api/v1/households/{slug}/{pl}?owner={}", if *t == "monthly_budget" { "all" } else { "me" }), who).await;
             made.insert(t, id(&l.json[pl.replace('-', "_")][0]));
             continue;
         }

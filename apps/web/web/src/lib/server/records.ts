@@ -10,7 +10,7 @@ import { parseBankAccountRecord } from "../bankAccount";
 import { parseBillRecord } from "../bill";
 import { parseBillerRecord } from "../biller";
 import { parseBitcoinWalletRecord } from "../bitcoin";
-import { parseBudgetRecord } from "../budget";
+import { budgetFingerprint, currentPeriodMonth, defaultBudgetConfig, mergeBudget, parseBudgetRecord, type BudgetConfig } from "../budget";
 import { parseCreditAccountRecord } from "../creditAccount";
 import { parseGoalRecord } from "../goal";
 import { parsePhysicalCashRecord } from "../physicalCash";
@@ -24,8 +24,8 @@ type Kind = {
   type: string;
   /** Read a stored record as its screen does, so defaults the screen fills in don't look like edits. */
   parse: (tag: string, text: string) => unknown;
-  /** One per person: always the caller's own. */
-  single?: boolean;
+  /** One per person (always the caller's own), or one for the household. */
+  single?: "person" | "household";
 };
 
 /** Record types by the address the screens use. */
@@ -37,8 +37,8 @@ const KINDS: [string, Kind][] = [
   ["fiatlife/btc/", { type: "btc_wallet", parse: parseBitcoinWalletRecord }],
   ["fiatlife/cash/", { type: "cash_holding", parse: parsePhysicalCashRecord }],
   ["fiatlife/goal/", { type: "goal", parse: parseGoalRecord }],
-  ["fiatlife/budget", { type: "monthly_budget", parse: (_t, p) => parseBudgetRecord(p), single: true }],
-  ["fiatlife/salary", { type: "paycheck_settings", parse: (_t, p) => parseSalaryRecord(p), single: true }],
+  ["fiatlife/budget", { type: "monthly_budget", parse: (_t, p) => parseBudgetRecord(p), single: "household" }],
+  ["fiatlife/salary", { type: "paycheck_settings", parse: (_t, p) => parseSalaryRecord(p), single: "person" }],
 ];
 const SETTINGS = "fiatlife/settings/app";
 
@@ -191,7 +191,7 @@ export class Records implements Ids {
         // All or nothing: a screen that couldn't load keeps what it had, so its saves must still be
         // compared with that.
         const got: [string, Map<string, Row>][] = [];
-        for (const t of [kind.type, ...(CHILDREN[kind.type] ?? []).map((c) => c.type)]) got.push([t, await this.load(t, kind.single ? "me" : undefined)]);
+        for (const t of [kind.type, ...(CHILDREN[kind.type] ?? []).map((c) => c.type)]) got.push([t, await this.load(t, kind.single === "person" ? "me" : undefined)]);
         for (const [t, rows] of got) {
           this.rows.set(t, rows);
           this.entryIds.delete(t);
@@ -291,8 +291,11 @@ export class Records implements Ids {
     return out;
   }
 
-  /** Save a record as a screen has it; `{"deleted": true}` deletes it. */
-  save(tag: string, text: string): Promise<void> {
+  /**
+   * Save a record as a screen has it; `{"deleted": true}` deletes it. `since` is the copy the screen
+   * started from, for the budget, which two people may be editing at once.
+   */
+  save(tag: string, text: string, since?: string): Promise<void> {
     return this.inTurn(async () => {
       const found = tag === SETTINGS ? null : KINDS.find(([p, k]) => (k.single ? tag === p : tag.startsWith(p)));
       if (found === undefined) throw new Error(`nowhere to save ${tag}`);
@@ -301,7 +304,8 @@ export class Records implements Ids {
       this.wrote = false;
       try {
         const rec = JSON.parse(text) as Json;
-        await (found ? this.saveRecord(tag, rec, ...found) : this.savePrefs(rec));
+        if (type === "monthly_budget" && !rec.deleted) await this.saveBudget(text, since);
+        else await (found ? this.saveRecord(tag, rec, ...found) : this.savePrefs(rec));
       } catch (e) {
         // The server refused the first write: nothing happened. Anything else may be half done.
         const refused = e instanceof ApiError && e.status >= 400 && e.status < 500;
@@ -314,7 +318,7 @@ export class Records implements Ids {
   private async saveRecord(tag: string, rec: Json, prefix: string, kind: Kind): Promise<void> {
     const table = this.table(kind.type);
     const own = kind.single ? String(rec.id || crypto.randomUUID()) : tag.slice(prefix.length);
-    let row = kind.single ? [...table.values()][0] : table.get(this.stored(own) ?? "");
+    let row = kind.single ? this.first(kind.type) : table.get(this.stored(own) ?? "");
     if (rec.deleted === true) {
       if (row) await this.remove(kind.type, row);
       return;
@@ -332,6 +336,37 @@ export class Records implements Ids {
     if (kind.type === "bill") row = await this.pay(row, before, rec, edit);
     if (Object.keys(edit).length) row = await this.patch(kind.type, row, edit);
     await this.saveChildren(kind.type, row, rec);
+  }
+
+  /** Only what this screen changed goes onto the budget as it is now, however often that moves. */
+  private async saveBudget(text: string, since?: string) {
+    const type = "monthly_budget";
+    const now = parseBudgetRecord(text)!;
+    const current = (): BudgetConfig | null => {
+      const row = this.first(type);
+      return row ? parseBudgetRecord(JSON.stringify(this.whole(type, row))) : null;
+    };
+    const was = (since ? parseBudgetRecord(since) : current()) ?? { ...defaultBudgetConfig(), periodMonth: now.periodMonth };
+    if (this.first(type) && budgetFingerprint(was) === budgetFingerprint(now)) return;
+    for (let tries = 0; ; tries++) {
+      const row = this.first(type);
+      const base = current();
+      const next = mergeBudget(base ?? defaultBudgetConfig(), was, now, currentPeriodMonth());
+      try {
+        if (!row || !base) return void (await this.create(type, next, {}, crypto.randomUUID()));
+        const edit = changes(this.columns(type, base).cols, this.columns(type, next).cols);
+        if (Object.keys(edit).length) await this.patch(type, row, edit);
+        return;
+      } catch (e) {
+        // Someone else saved first: put the same edits on theirs.
+        if (!(e instanceof ApiError && e.status === 409) || tries === 5) throw e;
+        this.rows.set(type, await this.load(type));
+      }
+    }
+  }
+
+  private first(type: string): Row | undefined {
+    return [...this.table(type).values()][0];
   }
 
   /** Marking a bill paid: the payment and the bill's paid state are one write on the server. */

@@ -241,6 +241,7 @@
    }
   ],
   "budget_categories_dropped": [],
+  "household_budget_kept": [],
   "changed_since_import": [],
   "dangling_refs": [
    {

@@ -69,8 +69,8 @@ export const serverApi: Pick<
   | "simplefinDisconnect"
 > = {
   listAppData: (prefixes) => household().records.list(prefixes),
-  publishAppData: async ({ d_tag, plaintext }) => {
-    await household().records.save(d_tag, plaintext);
+  publishAppData: async ({ d_tag, plaintext, since }) => {
+    await household().records.save(d_tag, plaintext, since);
     return { event_id: "" };
   },
   // Imported subscriptions are ordinary bills here (SCHEMA §8.7).

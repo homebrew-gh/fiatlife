@@ -197,9 +197,9 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 - Tests: `TestInvSimpleFinRateLimit`, `TestInvSimpleFinTouchesOnlyLinkedOwnRecords`,
   `TestInvSimpleFinBalanceRules`.
 
-### F14. One paycheck settings and one monthly budget per person
-- A second live `paycheck_settings` or `monthly_budgets` row for the same person and household is
-  `409`; another person's row never causes it.
+### F14. One paycheck settings per person
+- A second live `paycheck_settings` row for the same person and household is `409`; another person's
+  row never causes it. (The budget is one per household: F16.)
 - Tests: `TestInvOnePerPerson`.
 
 ### F15. Mine, theirs and combined add up, and show only what was shared
@@ -221,6 +221,16 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 - Tests: `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`,
   `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvBillsAlwaysShared`,
   `TestInvCoveredBillsLeaveTotals`, `TestInvMaskedReferenceRevealsNothing`.
+
+### F16. One household budget, seen and edited by everyone in it
+- A household has at most one live `monthly_budgets` row; a second is `409`, whoever asks. It is always
+  `household`: a create, edit, share or draft that would make it private is refused.
+- Any contributor may edit it. Two people's edits at the same time are both kept.
+- A personal line names a member. An outsider's id and a made-up one are refused alike.
+- Another person's import never changes it.
+- Tests: `TestInvOneHouseholdBudget`, `personal_spending_is_a_members`,
+  `a_second_persons_budget_stays_in_their_zip` (`server/tests/budget.rs`), and
+  `apps/web/web/tests/budget.test.ts`.
 
 ## Test data
 
@@ -276,5 +286,6 @@ A rule with no passing test keeps its milestone "In review".
 | F13 | `TestInvSimpleFinRateLimit`, `TestInvSimpleFinTouchesOnlyLinkedOwnRecords`, `TestInvSimpleFinBalanceRules`, `an_imported_connection_syncs` (integrations) | Passing (21 Dec 2026) |
 | F14 | `TestInvOnePerPerson` (smoke) | Passing (21 Dec 2026) |
 | F15 | `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`, `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvMaskedReferenceRevealsNothing` (household), `TestInvBillsAlwaysShared`, `TestInvCoveredBillsLeaveTotals` (bills) | Passing (21 Dec 2026) |
+| F16 | `TestInvOneHouseholdBudget`, `personal_spending_is_a_members`, `a_second_persons_budget_stays_in_their_zip` (budget), `apps/web/web/tests/budget.test.ts` | Passing (21 Dec 2026) |
 
 Tests are in `server/tests/<file>.rs`. Rules not listed have no FiatLife test yet.

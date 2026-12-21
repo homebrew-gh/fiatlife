@@ -161,7 +161,8 @@ const relayApi = {
     request<{ connected: boolean; message?: string | null }>(
       "/api/nostr/connection",
     ),
-  publishAppData: (body: { d_tag: string; plaintext: string }) =>
+  /** `since` is only for FiatLife's own server: the copy these edits started from. */
+  publishAppData: ({ since: _own, ...body }: { d_tag: string; plaintext: string; since?: string }) =>
     request<{ event_id: string }>("/api/nostr/app-data", {
       method: "POST",
       json: body,

@@ -10,8 +10,8 @@ import {
 import { useBankAccountsData } from "../../lib/bankAccountsData";
 import { useBitcoinData } from "../../lib/bitcoinData";
 import { computeNetWorth } from "../../lib/netWorth";
-import { carriedBill, GENERAL_CATEGORY_LABELS, generalCategoryForBill, monthlyEquivalent, type BillGeneralCategory } from "../../lib/bill";
-import { computeBudgetSummary } from "../../lib/budget";
+import { GENERAL_CATEGORY_LABELS, generalCategoryForBill } from "../../lib/bill";
+import { useHouseholdBudget } from "../../lib/householdBudget";
 import { useBudgetData } from "../../lib/budgetData";
 import { useBillsData } from "../../lib/billsData";
 import { summarizeDebt } from "../../lib/creditAccount";
@@ -81,25 +81,8 @@ export function DashboardTab() {
     [salary.config, salary.calculation, bills, goals, allDebt.accounts, person, othersPay],
   );
 
-  const billCategoryTotals = useMemo(() => {
-    const totals: Partial<Record<BillGeneralCategory, number>> = {};
-    for (const item of bills) {
-      if (item.bill.isCancelled) continue;
-      const cat = generalCategoryForBill(item.bill);
-      totals[cat] = (totals[cat] ?? 0) + monthlyEquivalent(carriedBill(item.bill));
-    }
-    return totals;
-  }, [bills]);
-
-  const budgetSummary = useMemo(
-    () =>
-      computeBudgetSummary({
-        config: budget.config,
-        billCategoryTotals,
-        takeHome: dash.takeHomePay,
-      }),
-    [budget.config, billCategoryTotals, dash.takeHomePay],
-  );
+  // The household has one budget, whoever's figures the rest of the page shows.
+  const { summary: budgetSummary } = useHouseholdBudget();
 
   const debtSummary = useMemo(
     () => summarizeDebt(debt.accounts),
@@ -142,7 +125,7 @@ export function DashboardTab() {
     }
   };
 
-  const showBudget = dash.takeHomePay > 0 || budgetSummary.totalTarget > 0;
+  const showBudget = budgetSummary.takeHome > 0 || budgetSummary.totalTarget > 0;
   const showDebt = debtSummary.accountCount > 0;
   const showHousing = dash.housingMonthly > 0;
   const showNetWorth =

@@ -15,6 +15,7 @@ Today's relay build is still the default (`npm run build`). The new one is `npm 
 | Import | Check the zip (changes nothing), read the report, import | Pass |
 | Screens | Home, spending, bills, accounts, paycheck, goals, net worth, settings, as two people | Pass |
 | Bills | Add, tag to a person, mark partly paid by someone else, edit, pay; the other person pays a shared bill | Pass |
+| One household budget | Two people open it, edit different lines at once, add to the same line at once, type slowly over a save; the figure on Home matches in every view | Pass |
 | Combined / Mine / the other person | Home, bills, net worth and paycheck | Pass |
 | Sharing | Make a kind of record private; mark an account joint; a joint account can't be made private | Pass |
 | Money records | Add an account, cash, a bitcoin wallet, a card with its bill; a goal added, updated, deleted; a budget target | Pass |
@@ -36,4 +37,8 @@ Today's relay build is still the default (`npm run build`). The new one is `npm 
 
 - Decided by Sam, 21 Dec 2026: an untagged bill is its owner's, on the screens and in the server's breakdown.
 - A joint account counts in the combined view only.
-- The combined budget (SCHEMA §1.6) isn't built: it isn't in M5's list. Spending shows your own budget.
+- The household has one budget that everyone sees and edits (PROPOSALS F14), with a personal spending
+  line for each person. If you both add to the same line, both amounts count. If you both set the same
+  target, the last one stays.
+- Someone who joins with their own export keeps everything in it except its budget, because the
+  household already has one. The import report says so.

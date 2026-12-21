@@ -209,7 +209,7 @@ CREATE UNIQUE INDEX idx_bank_accounts_simplefin ON bank_accounts (household_id, 
   categories_json      TEXT NOT NULL DEFAULT '[]'
 );
 ", record_indexes!("monthly_budgets"), "
-CREATE UNIQUE INDEX idx_monthly_budgets_one ON monthly_budgets (household_id, owner_user_id)
+CREATE UNIQUE INDEX idx_monthly_budgets_one ON monthly_budgets (household_id)
   WHERE deleted_utc IS NULL;
 ",
         "CREATE TABLE paycheck_settings (", record_columns!(), "

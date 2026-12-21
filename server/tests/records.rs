@@ -123,7 +123,7 @@ async fn TestInvUnknownFieldsSurvive() {
         rewrites += 1;
     }
     // Narrowing a parent rewrites its children (paychecks and pay changes with their settings).
-    for t in ["company", "bank_account", "credit_account", "btc_wallet", "cash_holding", "goal", "monthly_budget", "paycheck_settings"] {
+    for t in ["company", "bank_account", "credit_account", "btc_wallet", "cash_holding", "goal", "paycheck_settings"] {
         let i = of(&made, t);
         for vis in ["private", "household"] {
             let r = ts.patch(&url(t, &i), b(&w.owner), &json!({"expected_version": ver(t, &i), "visibility": vis})).await;
@@ -161,6 +161,9 @@ async fn TestInvUnknownFieldsSurvive() {
     for (t, _) in TYPES {
         let person = ts.person(&format!("drafter{}", t.replace('_', "")), false);
         ts.join(&w.home, &person, "contributor");
+        if *t == "monthly_budget" {
+            ts.sql(|c| c.execute("DELETE FROM monthly_budgets", []).unwrap()); // one per household
+        }
         let mut content = body_for(t, &parents, 50);
         content["x_from_draft"] = json!({"t": t});
         let d = ts.post("/api/v1/households/home/drafts", b(&person), &json!({"record_type": t, "content": content})).await;

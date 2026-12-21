@@ -268,7 +268,9 @@ pub fn record_types() -> Vec<RecordType> {
                 list("categories", "categories_json"),
             ],
         )
-        .hooks(Hooks { t: "monthly_budget" }),
+        .hooks(Hooks { t: "monthly_budget" })
+        // The household's one budget (SCHEMA §1.5).
+        .always_shared(),
         RecordType::new(
             "paycheck_settings",
             "paycheck-settings",
@@ -344,6 +346,9 @@ pub const JOINT: &[&str] = &["credit_account", "bank_account", "btc_wallet", "ca
 const BILL_CATEGORIES: &[&str] = &["AUTO", "UTILITIES", "HOME", "HEALTH", "CREDIT_LOANS", "SUBSCRIPTION", "PERSONAL", "OTHER"];
 const VARIABLE_CATEGORIES: &[&str] = &["GROCERIES", "DINING", "TRANSPORTATION", "ENTERTAINMENT", "SHOPPING", "PERSONAL_CARE", "SAVINGS", "MISC"];
 
+/// `PERSONAL_SPENDING:<user id>`: one member's own spending money (SCHEMA §2.9).
+const PERSONAL_SPENDING: &str = "PERSONAL_SPENDING:";
+
 /// One hooks value serves every type and switches on its name: files, cards and the owner filter
 /// are shared, and the per-type parts are short.
 pub struct Hooks {
@@ -418,7 +423,23 @@ impl RecordHooks for Hooks {
                 m.insert("normalized_name".into(), json!(n));
             }
             "monthly_budget" => {
-                let c = categories(m.get("categories"))?;
+                let before = ctx.before.and_then(|b| b.fields.get("categories")).and_then(Value::as_array);
+                let had = |key: &str| before.is_some_and(|l| l.iter().any(|c| c["key"].as_str() == Some(key)));
+                let mut c = categories(m.get("categories"))?;
+                let mut kept = vec![];
+                for line in c.as_array_mut().into_iter().flat_map(std::mem::take) {
+                    let key = line["key"].as_str().unwrap_or("");
+                    match key.strip_prefix(PERSONAL_SPENDING) {
+                        Some(u) if !is_member(tx, &ctx.household.id, u)? => {
+                            // Someone who has left: their line goes. Naming anyone else is refused.
+                            if !had(key) {
+                                return Err(invalid("categories"));
+                            }
+                        }
+                        _ => kept.push(line),
+                    }
+                }
+                c = Value::Array(kept);
                 m.insert("categories".into(), c);
             }
             "bill" => {
@@ -554,7 +575,7 @@ pub fn free_name<E>(base: &str, taken: impl Fn(&str) -> Result<bool, E>) -> Resu
 
 /// Whether a budget category is a variable one (`true`) or follows bills; `None`: no such category.
 pub fn budget_kind(key: &str) -> Option<bool> {
-    let variable = VARIABLE_CATEGORIES.contains(&key);
+    let variable = VARIABLE_CATEGORIES.contains(&key) || key.starts_with(PERSONAL_SPENDING);
     (variable || BILL_CATEGORIES.contains(&key)).then_some(variable)
 }
 
