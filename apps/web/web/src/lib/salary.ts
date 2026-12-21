@@ -2241,6 +2241,9 @@ export function normalizeSalaryConfig(
   return {
     ...base,
     ...raw,
+    // Pay added without a place (by an agent, say) must still open.
+    state: raw.state ?? base.state,
+    county: raw.county ?? base.county,
     payType: (raw.payType as PayType) ?? base.payType,
     annualSalary: raw.annualSalary ?? base.annualSalary,
     preTaxDeductions: raw.preTaxDeductions ?? base.preTaxDeductions,

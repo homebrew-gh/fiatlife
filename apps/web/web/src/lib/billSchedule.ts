@@ -508,6 +508,39 @@ export function skippedNextDueDateMillis(bill: Bill): number | null {
   return skipped;
 }
 
+/**
+ * Each date the bill is still to be paid, from today through [until]. A bill already paid for the
+ * coming date starts at the one after; one that is overdue starts at its next date.
+ */
+export function upcomingDueDates(bill: Bill, until: number, now = Date.now()): number[] {
+  if (bill.isCancelled) return [];
+  const today = startOfDayMillis(now);
+  if (bill.isRecurring === false) {
+    const due = oneTimeDueDateMillis(bill);
+    return due != null && !bill.isPaid && due >= today && due <= until ? [due] : [];
+  }
+  const [unit, interval] = recurrenceConfig(bill);
+  const day = Math.min(Math.max(bill.dueDay ?? 1, 1), 31);
+  const step = (d: number) => applyDueDayForMonthBased(addRecurrence(d, unit, interval), day, unit);
+
+  let due: number | null;
+  if (isCreditOrLoan(bill)) {
+    due = dueDateForMonth(bill, now);
+    while (due < today) due = shiftCreditLoanCycle(bill, due, 1);
+    if (hasQualifyingPaymentForCycle(bill, due)) due = shiftCreditLoanCycle(bill, due, 1);
+  } else {
+    due = nextDueDateMillis(bill, now);
+    if (due == null) return [];
+    while (due < today) due = step(due);
+    // Paid a little early: the coming date is the one that was paid.
+    const early = unit === "MONTH" || unit === "YEAR" ? 10 : 3;
+    if (bill.lastPaidDate != null && bill.lastPaidDate < due + DAY_MS && due - bill.lastPaidDate <= early * DAY_MS) due = step(due);
+  }
+  const out: number[] = [];
+  for (; due <= until && out.length < 400; due = step(due)) out.push(due);
+  return out;
+}
+
 export function daysUntilDue(bill: Bill, now = Date.now()): number | null {
   const due = nextDueDateMillis(bill, now);
   if (due == null) return null;

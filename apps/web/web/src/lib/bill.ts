@@ -32,6 +32,7 @@ export {
   lastDueDateMillis,
   nextDueDateMillis,
   skippedNextDueDateMillis,
+  upcomingDueDates,
 } from "./billSchedule";
 
 export type BillFrequency =

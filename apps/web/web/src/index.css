@@ -53,6 +53,13 @@ html {
   --fl-shadow-card: 0 1px 2px rgba(0, 46, 12, 0.06),
     0 4px 16px rgba(0, 46, 12, 0.08);
   --fl-shadow-bill: inset 0 0 0 1px rgba(133, 187, 101, 0.35);
+  --fl-chart-1: #006e1c;
+  --fl-chart-2: #257de0;
+  --fl-chart-3: #f2a600;
+  --fl-chart-4: #6a4ce2;
+  --fl-chart-5: #f47230;
+  --fl-chart-grid: #e4e9e0;
+  --fl-chart-rest: #9aa394;
   color: var(--fl-on-surface);
 }
 
@@ -96,6 +103,13 @@ html.dark {
   --fl-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.45),
     0 6px 20px rgba(0, 0, 0, 0.35);
   --fl-shadow-bill: inset 0 0 0 1px rgba(120, 220, 119, 0.2);
+  --fl-chart-1: #2f8f3a;
+  --fl-chart-2: #4a90e2;
+  --fl-chart-3: #c98500;
+  --fl-chart-4: #8f7bea;
+  --fl-chart-5: #d95926;
+  --fl-chart-grid: #3d403a;
+  --fl-chart-rest: #82867e;
   color: #e2e3dd;
 }
 
@@ -140,6 +154,13 @@ html.dark {
     --fl-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.45),
       0 6px 20px rgba(0, 0, 0, 0.35);
     --fl-shadow-bill: inset 0 0 0 1px rgba(120, 220, 119, 0.2);
+    --fl-chart-1: #2f8f3a;
+    --fl-chart-2: #4a90e2;
+    --fl-chart-3: #c98500;
+    --fl-chart-4: #8f7bea;
+    --fl-chart-5: #d95926;
+    --fl-chart-grid: #3d403a;
+    --fl-chart-rest: #82867e;
     color: #e2e3dd;
   }
 }
@@ -312,6 +333,38 @@ html.dark {
     color: var(--fl-primary);
     opacity: 1;
     @apply font-semibold;
+  }
+
+  .side-link {
+    @apply flex items-center gap-3 rounded-lg px-3 min-h-[44px] text-[15px] transition-colors;
+    color: var(--fl-on-surface);
+  }
+  .side-link:hover {
+    background-color: var(--fl-surface-variant);
+  }
+  .side-link-active,
+  .side-link-active:hover {
+    background-color: var(--fl-primary-container);
+    color: var(--fl-on-primary-container);
+    @apply font-semibold;
+  }
+
+  .data-table {
+    @apply w-full text-sm;
+    border-collapse: collapse;
+  }
+  .data-table th {
+    @apply px-2 py-2 text-left text-xs font-medium whitespace-nowrap;
+    color: var(--fl-on-surface-variant);
+  }
+  .data-table td {
+    @apply px-2 py-2.5;
+  }
+  .data-table tbody tr {
+    border-top: 1px solid var(--fl-chart-grid);
+  }
+  .data-table .num {
+    @apply text-right font-mono tabular-nums whitespace-nowrap;
   }
 
   .notice-panel {

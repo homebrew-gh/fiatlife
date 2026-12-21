@@ -17,7 +17,7 @@ export function SyncStatusOverlay() {
     useSyncStatus();
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-20 lg:bottom-6 z-50 flex flex-col items-center gap-2 px-4">
       {(pending > 0 || failed > 0) && (
         <div
           className={clsx(
