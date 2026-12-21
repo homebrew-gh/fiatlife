@@ -148,8 +148,10 @@ async fn TestImportRefusesOthersExport() {
     let w = world();
     let theirs = generated(&w.member.keys, 1, 1, 0).0.zip();
     let r = import(&w.ts, &w.owner, &theirs, "").await;
+    // Said apart from a broken zip: Sam's own export looked broken when the account had another key.
+    assert_eq!((r.code(), r.json["error"].clone()), (400, json!("this export belongs to a different Nostr key")), "[F5] another person's export");
     let garbage = import(&w.ts, &w.owner, b"nope", "").await;
-    assert_eq!((r.code(), &r.body), (400, &garbage.body), "[F5] another person's export");
+    assert_eq!((garbage.code(), garbage.json["error"].clone()), (400, json!("invalid export file")));
     assert_eq!(w.ts.count("SELECT count(*) FROM bills"), 0);
     // A bad time zone is a plain mistake in the request.
     let r = w.ts.send_bytes("POST", "/api/v1/households/home/import/export-zip?timezone=Mars/Base", b(&w.owner), Some(&small(&w).zip()), Some("application/zip")).await;

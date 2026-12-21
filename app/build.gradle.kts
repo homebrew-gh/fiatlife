@@ -15,8 +15,8 @@ android {
         applicationId = "com.fiatlife.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "2.0.1"
+        versionCode = 8
+        versionName = "2.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -83,7 +83,12 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
         // The tests start a real server; say where when it isn't in server/target/debug.
-        unitTests.all { it.workingDir = rootDir }
+        unitTests.all {
+            it.workingDir = rootDir
+            // They also depend on these, so a saved result isn't reused after either changes.
+            it.inputs.files(rootProject.fileTree("server/src"), rootProject.file("server/Cargo.lock"), rootProject.fileTree("docs/vectors"))
+                .withPathSensitivity(PathSensitivity.RELATIVE)
+        }
     }
 
     packaging {

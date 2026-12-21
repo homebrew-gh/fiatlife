@@ -1,6 +1,6 @@
 [package]
 name = "fiatlife"
-version = "2.0.1"
+version = "2.0.2"
 edition = "2021"
 description = "FiatLife's server: bills, accounts, budgets and net worth on homebrew-server (SCHEMA.md)."
 license = "MIT"

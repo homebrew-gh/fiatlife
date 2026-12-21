@@ -40,22 +40,26 @@ async function explained<T>(work: Promise<T>, rejected: string): Promise<T> {
   }
 }
 
+/** The signer's proof, for one POST to `path` with the server's `challenge`. */
+const signFor = (signer: Signer, path: string, challenge: string) =>
+  signer.signEvent({
+    kind: 27235,
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [
+      ["u", `${location.origin}${path}`],
+      ["method", "POST"],
+      ["challenge", challenge],
+    ],
+    content: "",
+  });
+
 /**
  * Sign in with a Nostr key: the signer signs a one-minute challenge from the server. `ticket` is
  * set for an invited key with no account yet; `acceptInvitation` finishes with it.
  */
 export async function signInWithNostr(signer: Signer): Promise<{ ticket: string | null }> {
   const { challenge } = await send<{ challenge: string }>("/auth/nostr/challenge", { json: { purpose: "sign_in" } });
-  const event = await signer.signEvent({
-    kind: 27235,
-    created_at: Math.floor(Date.now() / 1000),
-    tags: [
-      ["u", `${location.origin}/api/v1/auth/nostr/verify`],
-      ["method", "POST"],
-      ["challenge", challenge],
-    ],
-    content: "",
-  });
+  const event = await signFor(signer, "/api/v1/auth/nostr/verify", challenge);
   const verify = send<{ signup_ticket?: string }>("/auth/nostr/verify", { json: { event, remember_device: true } });
   const answer = await explained(verify, "The server didn't accept that signature. Check this device's clock, then try again.").catch((e) => {
     if (e instanceof ApiError && e.status === 403) {
@@ -72,6 +76,26 @@ export async function signInWithPassword(username: string, password: string): Pr
     "That username or password is not right.",
   );
 }
+
+export type NostrKey = { pubkey: string; npub: string | null; label: string; added_utc: string; last_used_utc: string | null };
+export const nostrKeys = async () => (await send<{ keys: NostrKey[] }>("/me/nostr-keys")).keys;
+
+/** Changing how an account signs in takes its password again. `taken` says what a 409 means. */
+const withPassword = <T>(work: Promise<T>, taken: string) =>
+  work.catch((e) => {
+    if (!(e instanceof ApiError)) throw e;
+    const says: Record<number, string> = { 403: "That password is not right.", 409: taken, 429: "Too many tries. Wait a minute, then try again." };
+    throw new ApiError(e.status, says[e.status] ?? e.message);
+  });
+
+/** Let another key sign in to this account: that key signs, and the password agrees. */
+export async function addNostrKey(signer: Signer, label: string, password: string): Promise<void> {
+  const { challenge } = await send<{ challenge: string }>("/auth/nostr/challenge", { json: { purpose: "add_key" } });
+  const event = await signFor(signer, "/api/v1/me/nostr-keys", challenge);
+  await withPassword(send("/me/nostr-keys", { json: { event, label, current_password: password } }), "That key is already on an account here.");
+}
+export const removeNostrKey = (pubkey: string, password: string) =>
+  withPassword(send<void>(`/me/nostr-keys/${pubkey}`, { method: "DELETE", json: { current_password: password } }), "That is the only way into this account, so it stays.");
 
 export const signOut = () => send<void>("/auth/logout", { method: "POST", json: {} });
 
@@ -120,5 +144,12 @@ export type ImportReport = {
   simplefin: string;
   needs_look: Record<string, { d_tag?: string; field?: string }[]>;
 };
+const REFUSED: Record<string, string> = {
+  "this export belongs to a different Nostr key":
+    "This export was made with a different Nostr key than the one on your account. Nothing was imported.",
+  "invalid export file": "This isn't a complete \"Export everything\" zip. Nothing was imported.",
+};
 export const importZip = (zip: Blob, dryRun: boolean) =>
-  send<ImportReport>(householdPath(`/import/export-zip?dry_run=${dryRun}`), { raw: zip });
+  send<ImportReport>(householdPath(`/import/export-zip?dry_run=${dryRun}`), { raw: zip }).catch((e) => {
+    throw e instanceof ApiError && REFUSED[e.message] ? new ApiError(e.status, REFUSED[e.message]) : e;
+  });

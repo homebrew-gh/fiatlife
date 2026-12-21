@@ -31,8 +31,10 @@ use zip::{Export, Rec, Status};
 
 const PLACEHOLDER: &str = "[STORED AS SECRET]";
 const REDACTED: &str = "[REDACTED]";
-/// Every refusal of a zip answers this one text; the log says which check it was.
+/// Every bad zip answers this one text; the log says which check it was.
 const BAD_ZIP: ApiError = ApiError::BadRequest("invalid export file");
+/// A sound zip made with a key this person's account doesn't have.
+const OTHER_KEY: ApiError = ApiError::BadRequest("this export belongs to a different Nostr key");
 
 /// Why the write transaction ended without a commit.
 enum Stop {
@@ -83,11 +85,14 @@ pub async fn run(s: &State, caller: &Caller, slug: &str, bytes: Bytes, dry: bool
         })
         .await?;
     let read = tokio::task::spawn_blocking(move || zip::read(&bytes)).await.map_err(ApiError::internal)?;
-    let read = read.and_then(|e| if keys.contains(&e.pubkey) { Ok(e) } else { Err("not this person's key") });
     let export = Arc::new(read.map_err(|why| {
         eprintln!("import refused: {why}");
         BAD_ZIP
     })?);
+    if !keys.contains(&export.pubkey) {
+        eprintln!("import refused: not this person's key");
+        return Err(OTHER_KEY);
+    }
 
     let job = Arc::new(Job { id: homebrew_server::util::new_id(), caller: caller.clone(), slug: slug.into(), dry, timezone, tz, started: s.now() });
     let (st, j, e) = (s.clone(), job.clone(), export.clone());

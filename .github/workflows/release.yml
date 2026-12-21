@@ -191,6 +191,13 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      # Some app tests run against a real server, as in android.yml.
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: server
+
+      - run: cargo build --locked
+        working-directory: server
+
       - name: Test and build the signed APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.FIATLIFE_RELEASE_STORE_PASSWORD }}
