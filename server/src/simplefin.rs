@@ -18,7 +18,7 @@ use url::Url;
 
 use homebrew_server::accounts::household_tx;
 use homebrew_server::clock::{fmt_utc, parse_utc};
-use homebrew_server::jobs::{enqueue, handler, JobCtx, JobError, JobHandler};
+use homebrew_server::jobs::{commit, enqueue, handler, JobCtx, JobError, JobHandler};
 use homebrew_server::records;
 use homebrew_server::routes::{Access, Ctx, RouteTable};
 use homebrew_server::secrets::{open_user_credential, store_user_credential};
@@ -286,7 +286,7 @@ pub fn sync_handler(net: Arc<dyn Net>) -> JobHandler {
                 None => None,
             };
             let inner = JobCtx { state: ctx.state.clone(), id: ctx.id.clone(), kind: ctx.kind.clone(), payload: Value::Null, attempts: ctx.attempts, cancel: ctx.cancel.clone() };
-            crate::jobs::commit_whole(&ctx, move |tx| finish(tx, &inner, &h, &u, &f.credential, lost, got)).await
+            commit(&ctx, move |tx| finish(tx, &inner, &h, &u, &f.credential, lost, got).map_err(|e| JobError::Transient(e.to_string()))).await
         }
     })
 }

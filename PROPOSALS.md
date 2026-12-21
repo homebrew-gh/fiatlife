@@ -278,17 +278,17 @@ still answers exactly as missing.
 
 ## F13. A job that fails part way should write nothing
 
-**Status: proposed 21 Dec 2026, not yet accepted.** Found while building M4.
+**Status: accepted by Sam and built, 21 Dec 2026** (homebrew-gh/homebrew-server#5). Found while building M4.
 
 **Problem.** The crate's `jobs::commit` runs the job's writes and the "done" mark in one transaction,
-but when the job's own part returns an error, `commit` still commits what it had written so far
+but when the job's own part returned an error, `commit` still committed what it had written so far
 (`Ok(Err(e))` inside `db.write`). BACKEND §16 rule 5 says a write is all or nothing.
 
-**Proposal.** `commit` rolls back when the job's part fails. A small change and one test in
-`homebrew-server`, which CypherLog would get too.
+**Proposal.** `commit` rolls back when the job's part fails. FiatLife's own workaround is gone.
 
-**Until then.** FiatLife wraps its jobs in a savepoint (`jobs::commit_whole`), so it isn't affected.
-CypherLog's jobs haven't been checked.
+**CypherLog** is pinned to an older version with the same bug. From reading its code, a database error
+part way through its daily scan could record a reminder as queued when it wasn't. It gets the fix when
+its pin moves.
 
 ## Findings in today's code
 

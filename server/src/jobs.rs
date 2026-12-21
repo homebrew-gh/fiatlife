@@ -38,25 +38,8 @@ pub fn bill_due_scan_handler() -> JobHandler {
     handler(|ctx: JobCtx| async move {
         let hid = ctx.payload["household_id"].as_str().ok_or_else(|| JobError::Permanent("household_id".into()))?.to_string();
         let st = ctx.state.clone();
-        commit_whole(&ctx, move |tx| Ok(scan(tx, &st, &hid).map(|_| ())?)).await
+        commit(&ctx, move |tx| scan(tx, &st, &hid).map_err(|e| JobError::Transient(e.to_string()))).await.map(|_| ())
     })
-}
-
-/// Finish a job with `f`'s writes, all or none. The crate's `commit` keeps what was written before
-/// `f` failed, so `f` runs inside a savepoint.
-pub async fn commit_whole<F>(ctx: &JobCtx, f: F) -> Result<(), JobError>
-where
-    F: FnOnce(&Transaction<'_>) -> homebrew_server::ApiResult<()> + Send + 'static,
-{
-    let failed = |e: String| JobError::Transient(e);
-    commit(ctx, move |tx| {
-        tx.execute_batch("SAVEPOINT job").map_err(|e| failed(e.to_string()))?;
-        let done = f(tx);
-        let end = if done.is_ok() { "RELEASE job" } else { "ROLLBACK TO job; RELEASE job" };
-        tx.execute_batch(end).map_err(|e| failed(e.to_string()))?;
-        done.map_err(|e| failed(e.to_string()))
-    })
-    .await
 }
 
 /// The person's `bill_reminder_days`: whole days 0 to 30.
