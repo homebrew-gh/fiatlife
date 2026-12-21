@@ -476,13 +476,14 @@ impl RecordHooks for Hooks {
             "bill" => {
                 recompute_due(tx, ctx.state, &rec.id)?;
             }
-            _ => {}
+            t => crate::balances::note(tx, ctx.state, t, &rec.id)?,
         }
         Ok(())
     }
 
     fn after_hard_delete(&self, tx: &Transaction<'_>, st: &State, rec: &Record) -> ApiResult<()> {
         tx.execute("DELETE FROM record_files WHERE record_id = ?1", [&rec.id])?;
+        crate::balances::forget(tx, &rec.id)?;
         if self.t == "bill_payment" {
             // The payment's row is still there; recompute without it.
             tx.execute("UPDATE bill_payments SET deleted_utc = COALESCE(deleted_utc, ?2) WHERE id = ?1", params![rec.id, st.now()])?;

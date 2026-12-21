@@ -17,6 +17,7 @@ use homebrew_server::records;
 use homebrew_server::routes::{Access, Ctx, RouteTable, Scope};
 use homebrew_server::{ApiError, ApiResult, State};
 
+use crate::balances;
 use crate::cards::btc_price;
 use crate::rules::{self, fmt_money, money, NetWorth};
 use crate::types::{person_of, visible_rows, yes_no, Owner};
@@ -27,6 +28,7 @@ pub fn register(t: &mut RouteTable) {
     t.add(Method::POST, "/households/{slug}/bills/{id}/pay", Access::Token(Scope::Write), pay_route);
     t.add(Method::GET, "/households/{slug}/bills/due", Access::Token(Scope::Read), due_route);
     t.add(Method::GET, "/households/{slug}/net-worth", Access::Token(Scope::Read), net_worth_route);
+    t.add(Method::GET, "/households/{slug}/net-worth/history", Access::Token(Scope::Read), net_worth_history_route);
     t.add(Method::GET, "/households/{slug}/companies/{id}/history", Access::Token(Scope::Read), history_route);
     t.add(Method::POST, "/households/{slug}/share", Access::Session, share_route);
     t.add(Method::GET, "/btc/price", Access::Token(Scope::Read), price_route);
@@ -203,6 +205,25 @@ async fn net_worth_route(AxState(s): AxState<State>, Extension(ctx): Extension<C
             m.insert("by_person".into(), Value::Object(by.iter().map(|(k, n)| (k.clone(), Value::Object(n.to_json(usd)))).collect()));
             m.insert("btc_price".into(), price.clone().unwrap_or(Value::Null));
             Ok(Value::Object(m))
+        })
+        .await?;
+    Ok(Json(v).into_response())
+}
+
+/// `?days=` (1 to 1830, else 90) and `owner=`.
+async fn net_worth_history_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, Path(slug): Path<String>, Query(q): Q) -> ApiResult<Response> {
+    let caller = ctx.caller()?.clone();
+    let days = match q.get("days") {
+        None => 90,
+        Some(v) => v.parse::<i64>().ok().filter(|n| (1..=balances::MAX_DAYS).contains(n)).ok_or_else(|| invalid("days"))?,
+    };
+    let owner = owner_of(&q, &caller)?;
+    let st = s.clone();
+    let v = s
+        .db
+        .read(move |tx| -> ApiResult<Value> {
+            let h = household_tx(tx, &caller, &slug)?;
+            Ok(balances::history(tx, &st, &caller, &h.id, &owner, days)?)
         })
         .await?;
     Ok(Json(v).into_response())

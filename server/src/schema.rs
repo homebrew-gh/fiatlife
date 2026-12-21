@@ -362,4 +362,24 @@ CREATE TABLE import_items (
 ALTER TABLE simplefin_connections ADD COLUMN last_attempt_utc TEXT;
 ALTER TABLE simplefin_connections ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
 ",
+}, Migration {
+    id: "fiatlife_0004",
+    // What each account held at the end of each day (SCHEMA §2.17).
+    sql: "
+CREATE TABLE balance_days (
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  record_type      TEXT NOT NULL CHECK (record_type IN ('bank_account', 'cash_holding', 'btc_wallet', 'credit_account')),
+  record_id        TEXT NOT NULL,
+  day              TEXT NOT NULL,
+  value            TEXT NOT NULL,
+  home_price       TEXT,
+  PRIMARY KEY (record_id, day)
+);
+CREATE INDEX balance_days_household ON balance_days(household_id);
+
+CREATE TABLE btc_price_days (
+  day              TEXT PRIMARY KEY,
+  usd              TEXT NOT NULL
+);
+",
 }];

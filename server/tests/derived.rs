@@ -14,6 +14,7 @@ async fn derived_view(ts: &TestServer, cred: Cred<'_>, made: &[(&'static str, St
     let mut paths = vec![
         format!("{p}/bills/due?within_days=366"),
         format!("{p}/net-worth"),
+        format!("{p}/net-worth/history?days=30"),
         format!("{p}/companies/{}/history", of(made, "company")),
         format!("{p}/search?q={SECRET}"),
         format!("{p}/search?q=Truck"),
@@ -78,7 +79,7 @@ async fn TestInvDerivedFollowsSource() {
     }
     // The owner sees the difference on each kind of derived data (B19: the hidden records were real).
     let differs = |needle: &str| before_owner.iter().zip(after_owner.iter()).any(|((p, a), (_, z))| p.contains(needle) && a != z);
-    for needle in ["bills/due", "net-worth", "search?q=ZZ", "search?q=Truck", "bank-accounts?", "goals?owner", &format!("links?ref=fiatlife:goal:{goal}"), "feed"] {
+    for needle in ["bills/due", "net-worth", "net-worth/history", "search?q=ZZ", "search?q=Truck", "bank-accounts?", "goals?owner", &format!("links?ref=fiatlife:goal:{goal}"), "feed"] {
         assert!(differs(needle), "[B19] the owner's {needle} didn't change; the hidden records tested nothing");
     }
     assert!(checked >= 2 * 40, "[B19] only {checked} derived views were compared");

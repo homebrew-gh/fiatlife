@@ -30,7 +30,7 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 | Rule | What FiatLife's test adds | Planned tests | Milestone |
 |---|---|---|---|
 | B1 Hidden is the same as missing | Every route in `openapi.json` and every MCP tool, for each of the 12 record types, answers byte-identically for a missing ID, another household's record, another member's private record, a soft-deleted record (non-owner), a hidden parent's child, and a record a token's visibilities exclude. Also the SimpleFIN and import routes for another person. Callers: other member, reader, other household's member, admin, `mcp`/`api`/`peer_app` tokens | `TestInvHiddenEqualsMissingSweep`, `TestInvSweepCoversEveryRouteAndType` | M1 |
-| B2 Derived data follows its source | Cards, `/bills/due`, `/net-worth`, `/companies/{id}/history`, search hits, `linked_from`, list filters and the feed never count, sum, date or name a record the caller can't see | `TestInvDerivedFollowsSource` | M1 |
+| B2 Derived data follows its source | Cards, `/bills/due`, `/net-worth` and its history, `/companies/{id}/history`, search hits, `linked_from`, list filters and the feed never count, sum, date or name a record the caller can't see | `TestInvDerivedFollowsSource` | M1 |
 | B3 Import IDs never cross owners | `external_id` (`client:…`, `nostr:…`) per (household, creator) on every table; another person's identical value is no match and no oracle. Includes the importer: Sam importing a zip whose event ids another member already imported writes Sam's own rows and learns nothing | `TestInvExternalIDNoCrossOwner`, `TestInvImportIDsPerPerson` | M1, M2 |
 | B4 Unknown fields survive | Unknown fields on create or edit, and unknown payload fields from the import, come back unchanged after edits, visibility changes, cascades, drafts and export | `TestInvUnknownFieldsSurvive` | M1, M2 |
 | B5 Validate before writing | Every create, edit, cascade, payment, link, file attach, approve and import run writes all of it or nothing, including when the database step fails after any statement (failure injection on every write path, the importer's included) | `TestInvFailedWriteLeavesNothing`, `TestInvFailureInjectionCoversEveryWritePath` | M1, M2 |
@@ -41,7 +41,7 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 | B10 Password guesses are limited | Crate test | crate | — |
 | B11 Cookie writes need Origin and JSON | Every FiatLife write route, the file upload and the import upload included (both have binary bodies, so they use the crate's `binary_body` route option: the matching `Origin` is still required, only the JSON content type isn't) | `TestInvCookieWritesNeedOriginAndJSON` | M1, M2 |
 | B12 Secrets stay encrypted | FiatLife's own: see F6 | F6 tests plus crate | M2, M4 |
-| B13 Background work is never lost | `bill_due_scan`, `simplefin_sync` and `btc_price` commit only while holding their lease; a lost lease writes nothing; a job's record write never overwrites a newer edit | `TestInvJobsFencedCommit`, `TestInvJobWritesUseExpectedVersion` | M1, M4 |
+| B13 Background work is never lost | `bill_due_scan`, `balance_day`, `simplefin_sync` and `btc_price` commit only while holding their lease; a lost lease writes nothing; a job's record write never overwrites a newer edit | `TestInvJobsFencedCommit`, `TestInvJobWritesUseExpectedVersion` | M1, M4 |
 | B14 The server reaches out only where allowed | SimpleFIN only through the user-URL client (never local), the mempool only when allowlisted; the importer makes no outbound request at all; no URL in a record is ever fetched | `TestInvOutboundOnlyWhereAllowed`, `TestInvImportMakesNoRequests` | M2, M4 |
 | B15 Email can't flood or find | Crate test | crate | — |
 | B16 Migrations are crash-safe | FiatLife's own migrations re-run safely after a crash between applying and recording | `TestInvMigrationsRerunnable` | M1 |
@@ -232,6 +232,14 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   `a_second_persons_budget_stays_in_their_zip` (`server/tests/budget.rs`), and
   `apps/web/web/tests/budget.test.ts`.
 
+### F17. The past is as private as the present
+- `/net-worth/history` counts and names only accounts the caller can see now, on every past day; an
+  account made private, or deleted, leaves all of them. `owner=me` plus `owner=<other>` is `owner=all`.
+- Its last day equals `/net-worth`. A day keeps its last write, its own home price and its own bitcoin
+  price; a day the server was off reads as the day before.
+- Tests: `TestInvBalanceHistory`, `TestInvBalanceHistoryFollowsSharing`, `TestInvBalanceDayFenced`
+  (`server/tests/balances.rs`).
+
 ## Test data
 
 All import tests build their zips in code, never from real data:
@@ -287,5 +295,6 @@ A rule with no passing test keeps its milestone "In review".
 | F14 | `TestInvOnePerPerson` (smoke) | Passing (21 Dec 2026) |
 | F15 | `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`, `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvMaskedReferenceRevealsNothing` (household), `TestInvBillsAlwaysShared`, `TestInvCoveredBillsLeaveTotals` (bills) | Passing (21 Dec 2026) |
 | F16 | `TestInvOneHouseholdBudget`, `personal_spending_is_a_members`, `a_second_persons_budget_stays_in_their_zip` (budget), `apps/web/web/tests/budget.test.ts` | Passing (21 Dec 2026) |
+| F17 | `TestInvBalanceHistory`, `TestInvBalanceHistoryFollowsSharing`, `TestInvBalanceDayFenced` (balances) | Passing (21 Dec 2026) |
 
 Tests are in `server/tests/<file>.rs`. Rules not listed have no FiatLife test yet.

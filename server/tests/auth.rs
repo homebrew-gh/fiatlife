@@ -28,6 +28,7 @@ const PUBLIC: &[&str] = &[
 const OWN: &[(&str, &str)] = &[
     ("GET /api/v1/households/{slug}/bills/due", "read"),
     ("GET /api/v1/households/{slug}/net-worth", "read"),
+    ("GET /api/v1/households/{slug}/net-worth/history", "read"),
     ("GET /api/v1/households/{slug}/companies/{id}/history", "read"),
     ("GET /api/v1/btc/price", "read"),
     ("POST /api/v1/households/{slug}/bills/{id}/pay", "write"),
@@ -143,7 +144,7 @@ async fn TestInvTokensCantBecomePeople() {
     // Over MCP, FiatLife's tools only read; the only writing tool is the crate's create_draft.
     let list = ts.post("/mcp", Cred::Bearer(&mcp_tok), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;
     let tools: Vec<String> = list.json["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    for own in ["list_records", "bills_due", "net_worth", "company_history"] {
+    for own in ["list_records", "bills_due", "net_worth", "net_worth_history", "company_history"] {
         assert!(tools.contains(&own.to_string()), "[B6] MCP is missing {own}");
     }
     for t in &tools {

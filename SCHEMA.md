@@ -687,6 +687,36 @@ CREATE TABLE simplefin_accounts (
   server-wide secret, so FiatLife needs per-person credential helpers in the crate
   (PROPOSALS F3).
 
+### 2.17 Balances by day
+
+What each account held at the end of each day, so the app can draw net worth over time. The server
+writes these rows itself; they aren't records and never appear in the feed. Nothing before the first
+day can be filled in.
+
+```sql
+CREATE TABLE balance_days (
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  record_type      TEXT NOT NULL,            -- bank_account, cash_holding, btc_wallet, credit_account
+  record_id        TEXT NOT NULL,
+  day              TEXT NOT NULL,            -- home-zone date
+  value            TEXT NOT NULL,            -- balance, amount, sats or current_balance
+  home_price       TEXT,                     -- mortgages
+  PRIMARY KEY (record_id, day)
+);
+CREATE TABLE btc_price_days (
+  day              TEXT PRIMARY KEY,
+  usd              TEXT NOT NULL             -- the last price fetched that day
+);
+```
+
+- Any write to an account (a person's, SimpleFIN's, the importer's) updates its row for today, and
+  `balance_day` (§6) adds a row for every account once a day. The last write of a day is what it keeps.
+- A day without a row (the server was off) reads as the day before it.
+- Who may see a past balance is whoever may see the account **now**. So an account shared today shows
+  its past to the household, and one made private takes its past with it.
+- A deleted account leaves every past day too, as it leaves every other sum (B2); restoring it brings
+  them back, and a hard delete removes the rows.
+
 ## 3. Routes
 
 Everything is under `/api/v1` and listed with its credential in `docs/openapi.json`, with the
@@ -729,6 +759,7 @@ crate's restore:
 | `POST /households/{slug}/bills/{id}/pay` | `write`, may edit the bill | `{paid_date, amount, expected_version}`: adds a `bill_payments` row and sets the bill's `is_paid`, `last_paid_date` and `next_due_date` in one write (today `useBillPayment` updates the bill's JSON on the client) |
 | `GET /households/{slug}/bills/due?within_days=30` | `read` | Live, uncancelled bills the caller can see with `next_due_date` ≤ today + `within_days` (0–366), overdue first: `{"due": [{ref, id, person, coverage, name, amount, carried_amount, next_due_date, days_until, auto_pay}], "debt": [{ref, id, person, name, amount, next_due_date, days_until}], "total": {count, amount, carried_amount}, "by_person": {"<user id>": {…as total}, "joint": {…}}}`. Takes `owner=` (§1.6). `debt` is credit accounts' minimum payments by their `due_day`, leaving out an account that a live bill already stands for (`credit_account_id`), so nothing counts twice; `total` and `by_person` count both lists |
 | `GET /households/{slug}/net-worth` | `read` | From records the caller can see only: `{cash, physical_cash, invested, bitcoin_sats, bitcoin_usd, btc_price: {usd, as_of_utc, source} \| null, home_value, mortgage_debt, other_debt, assets, debt, total, by_person: {"<user id>": {…same fields}, "joint": {…}}}`; takes `owner=` (§1.6), money as strings, the same sums as `netWorth.ts` and Android's net-worth code today (shared vectors, F5) |
+| `GET /households/{slug}/net-worth/history?days=90` | `read` | The last `days` days (1–1830), today last, starting no earlier than the first saved day (§2.17): `{"days": [{date, …the net-worth figures without by_person}], "accounts": [{ref, id, type, name, values: [one per day: money, sats for a wallet, or null before its first row]}]}`. Takes `owner=` (§1.6). The last day equals `/net-worth`; past days use that day's bitcoin price |
 | `GET /households/{slug}/companies/{id}/history` | `read` | The company's bills and payments the caller can see, newest first, with totals: what `companyHistory.ts` computes today |
 | `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, next_sync_after_utc, accounts: [simplefin_accounts rows]}`; without one, `{connected: false, accounts: []}`. Never the URL |
 | `POST /households/{slug}/simplefin/connect` | session | `{setup_token}`: claims the access URL from SimpleFIN through the outbound client, stores it (§2.16), then queues a sync. Replaces any connection the caller has. A failure is one fixed text |
@@ -791,6 +822,7 @@ FiatLife adds:
 | `list_records` | `{household, type, filters?, limit?, cursor?}` | `GET …/<plural>` | `read` |
 | `bills_due` | `{household, within_days?, owner?}` | `GET …/bills/due` | `read` |
 | `net_worth` | `{household, owner?}` | `GET …/net-worth` | `read` |
+| `net_worth_history` | `{household, days?, owner?}` | `GET …/net-worth/history` | `read` |
 | `company_history` | `{household, company_id}` | `GET …/companies/{id}/history` | `read` |
 
 No MCP tool reaches SimpleFIN, the importer, files' bytes or hard delete. Results carry the crate's
@@ -804,6 +836,7 @@ Kinds every app has (crate): `notify`, `backup_db`, `cleanup`. FiatLife adds:
 | Kind | `dedupe_key` | Does |
 |---|---|---|
 | `bill_due_scan` | `bill_due_scan:<household id>:<local date>` | Once a day: recomputes `next_due_date` for bills whose date has passed, then queues `bill_due` notices (§7) |
+| `balance_day` | `balance_day:<household id>:<local date>` | Once a day: saves what every account holds (§2.17) |
 | `simplefin_sync` | `simplefin_sync:<household id>:<user id>` | Fetches balances for one connection and applies them (§6.2) |
 | `btc_price` | `btc_price:<UTC hour>` | Refreshes the cached BTC/USD price (§6.3) |
 
@@ -811,8 +844,8 @@ What an import cut short leaves behind is removed at startup, before anything is
 (§8.2).
 
 The scheduler is the crate's (HS §3.10): startup, then every minute, in the home zone
-(`FIATLIFE_TIMEZONE`, else the machine's, else UTC). Each pass queues today's `bill_due_scan` per
-household, `simplefin_sync` per connection every 6 hours (as Android's `SimpleFinSyncWorker` does
+(`FIATLIFE_TIMEZONE`, else the machine's, else UTC). Each pass queues today's `bill_due_scan` and
+`balance_day` per household, `simplefin_sync` per connection every 6 hours (as Android's `SimpleFinSyncWorker` does
 today, counted from the last time it was asked), and `btc_price` hourly while someone has a bitcoin
 wallet.
 

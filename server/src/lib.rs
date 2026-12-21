@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use homebrew_server::App;
 
+pub mod balances;
 pub mod btc;
 pub mod cards;
 pub mod check;
@@ -45,11 +46,12 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
     }));
     a.jobs = vec![
         ("bill_due_scan", jobs::bill_due_scan_handler()),
+        ("balance_day", balances::day_handler()),
         ("simplefin_sync", simplefin::sync_handler(net.clone())),
         ("btc_price", btc::price_handler(net, prices.clone())),
     ];
     a.events = vec![jobs::BILL_DUE, simplefin::FAILED];
-    a.scheduler = vec![jobs::producer(), simplefin::producer(), btc::producer(prices)];
+    a.scheduler = vec![jobs::producer(), balances::producer(), simplefin::producer(), btc::producer(prices)];
     a.mcp_tools = mcp::tools();
     a.file_refs = vec![("record_files", "sha256")];
     a.checks = vec![Arc::new(check::due_dates), Arc::new(check::sharing)];

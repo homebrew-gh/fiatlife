@@ -109,6 +109,19 @@ pub fn tools() -> Vec<McpTool> {
             Arc::new(|a| Ok((Method::GET, with_query(format!("/api/v1/households/{}/net-worth", enc(arg(a, "household")?)), &owner(a)), None))),
         ),
         tool(
+            "net_worth_history",
+            "Net worth on each of the last days (default 90, today last), and what each account held then.",
+            json!({"household": s("household slug"), "days": {"type": "integer"}, "owner": s("me, a user id, or all")}),
+            &["household"],
+            Arc::new(|a| {
+                let mut q = owner(a);
+                if let Some(d) = opt_int(a, "days")? {
+                    q.push(format!("days={d}"));
+                }
+                Ok((Method::GET, with_query(format!("/api/v1/households/{}/net-worth/history", enc(arg(a, "household")?)), &q), None))
+            }),
+        ),
+        tool(
             "company_history",
             "A company's bills and payments, newest first, with totals.",
             json!({"household": s("household slug"), "company_id": s("company id")}),
