@@ -40,8 +40,16 @@ async fn TestInvMigrationsRerunnable() {
         {
             let c = rusqlite::Connection::open(dir.path().join("fiatlife.db")).unwrap();
             let applied: Vec<String> = c.prepare("SELECT id FROM schema_migrations ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
-            assert_eq!(applied, ids[..i].iter().map(|s| s.to_string()).collect::<Vec<_>>(), "[B16] after a crash in {crash_at}");
-            let has: i64 = c.query_row("SELECT count(*) FROM sqlite_master WHERE name IN ('bills', 'companies', 'record_files', 'due_notices')", [], |r| r.get(0)).unwrap();
+            let mut before: Vec<String> = ids[..i].iter().map(|s| s.to_string()).collect();
+            before.sort();
+            assert_eq!(applied, before, "[B16] after a crash in {crash_at}");
+            // What the crashed migration makes.
+            let makes = match *crash_at {
+                "fiatlife_0001" => "'bills', 'companies', 'record_files', 'due_notices'",
+                "fiatlife_0002" => "'import_runs', 'import_items'",
+                other => panic!("[B16] say which tables {other} makes"),
+            };
+            let has: i64 = c.query_row(&format!("SELECT count(*) FROM sqlite_master WHERE name IN ({makes})"), [], |r| r.get(0)).unwrap();
             assert_eq!(has, 0, "[B16] {crash_at} left tables behind");
         }
         let ts = TestServer::start(fiatlife::app(), cfg, dir, homebrew_server::clock::Clock::fake()).map_err(|e| e.0).expect("[B16] restart after the crash");

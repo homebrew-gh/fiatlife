@@ -1900,6 +1900,65 @@
         ]
       }
     },
+    "/api/v1/households/{slug}/import/export-zip": {
+      "post": {
+        "operationId": "post_households_slug_import_export_zip",
+        "summary": "Import an Export everything zip (household owner; ?dry_run=true writes nothing; ?timezone); answers the report",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/import/runs": {
+      "get": {
+        "operationId": "get_households_slug_import_runs",
+        "summary": "The caller's past imports, newest first",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/import/runs/{id}": {
+      "get": {
+        "operationId": "get_households_slug_import_runs_id",
+        "summary": "One past import with its report",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/households/{slug}/invitations": {
       "get": {
         "operationId": "get_households_slug_invitations",

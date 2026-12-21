@@ -403,7 +403,18 @@ impl RecordHooks for Hooks {
     fn derive(&self, tx: &Transaction<'_>, ctx: &WriteCtx<'_>, m: &mut Map<String, Value>) -> ApiResult<()> {
         match self.t {
             "company" => {
-                let n = normalize_name(s(m, "name").unwrap_or(""));
+                let base = normalize_name(s(m, "name").unwrap_or(""));
+                let before = ctx.before.filter(|b| normalize_name(b.str("name").unwrap_or("")) == base).and_then(|b| b.str("normalized_name"));
+                let n = match before {
+                    // An unchanged name keeps what it was stored as, an import's " (2)" included.
+                    Some(n) => n.to_string(),
+                    // The app told companies apart by id; an import may bring two of one name.
+                    None if matches!(ctx.caller.kind, homebrew_server::auth::CallerKind::Importer(_)) => free_name(&base, |n| {
+                        let mut st = tx.prepare_cached("SELECT 1 FROM companies WHERE household_id = ?1 AND owner_user_id = ?2 AND normalized_name = ?3 AND deleted_utc IS NULL")?;
+                        st.exists(params![ctx.household.id, ctx.caller.user_id, n])
+                    })?,
+                    None => base,
+                };
                 m.insert("normalized_name".into(), json!(n));
             }
             "monthly_budget" => {
@@ -530,6 +541,23 @@ pub fn normalize_name(n: &str) -> String {
     n.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// `base`, or the first of `base (2)`, `base (3)`, … that isn't taken.
+pub fn free_name<E>(base: &str, taken: impl Fn(&str) -> Result<bool, E>) -> Result<String, E> {
+    let mut n = base.to_string();
+    let mut i = 1;
+    while taken(&n)? {
+        i += 1;
+        n = format!("{base} ({i})");
+    }
+    Ok(n)
+}
+
+/// Whether a budget category is a variable one (`true`) or follows bills; `None`: no such category.
+pub fn budget_kind(key: &str) -> Option<bool> {
+    let variable = VARIABLE_CATEGORIES.contains(&key);
+    (variable || BILL_CATEGORIES.contains(&key)).then_some(variable)
+}
+
 /// Budget categories in their stored form (SCHEMA §2.9): known keys once each, `kind` from the key.
 fn categories(v: Option<&Value>) -> ApiResult<Value> {
     let bad = || invalid("categories");
@@ -546,10 +574,7 @@ fn categories(v: Option<&Value>) -> ApiResult<Value> {
     let mut out = vec![];
     for c in v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
         let key = c.get("key").and_then(Value::as_str).ok_or_else(bad)?;
-        let variable = VARIABLE_CATEGORIES.contains(&key);
-        if !(variable || BILL_CATEGORIES.contains(&key)) || !seen.insert(key) {
-            return Err(bad());
-        }
+        let variable = budget_kind(key).filter(|_| seen.insert(key)).ok_or_else(bad)?;
         let spent = amount(c, "manual_spent")?;
         out.push(json!({
             "key": key,

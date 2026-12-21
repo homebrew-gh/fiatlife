@@ -71,7 +71,9 @@ async fn TestInvRouteTableCoversEveryRoute() {
         assert_eq!(class(key), Some(Access::Token(want)), "[B7] {key}");
     }
     // Bulk sharing is a person's act: no token reaches it.
-    assert_eq!(class("POST /api/v1/households/{slug}/share"), Some(Access::Session), "[B7]");
+    for r in ["POST /api/v1/households/{slug}/share", "POST /api/v1/households/{slug}/import/export-zip", "GET /api/v1/households/{slug}/import/runs", "GET /api/v1/households/{slug}/import/runs/{id}"] {
+        assert_eq!(class(r), Some(Access::Session), "[B7] {r}");
+    }
     // A request outside the table answers 404 or 405, never an unclassified handler.
     for (m, p) in [("GET", "/api/v1/nosuch"), ("POST", "/api/v1/households/home/nosuch"), ("DELETE", "/api/v1/households/home/goals"), ("PUT", "/api/v1/households/home/goals/x"), ("POST", "/api/v1/households/home/bills/due")] {
         let r = ts.send(m, p, b(&w.owner), None).await;
@@ -206,11 +208,26 @@ async fn TestInvCookieWritesNeedOriginAndJSON() {
         assert_eq!(r.code(), 403, "[B11] a cookie upload with {what} answered {}", r.code());
         n += 1;
     }
+    // And the import, with an export that would work.
+    let mut z = common::export::generated(&w.owner.keys, 2, 1, 1).0;
+    z.recs.retain(|r| !["budget", "salary"].contains(&r.ty.as_str())); // the owner already has these
+    let zip = z.zip();
+    let path = "/api/v1/households/home/import/export-zip";
+    for (what, origin) in [("no Origin", None), ("a foreign Origin", Some("https://evil.example")), ("Origin null", Some("null"))] {
+        let mut headers: Vec<(&str, &str)> = vec![("cookie", ck.as_str()), ("content-type", "application/zip")];
+        headers.extend(origin.map(|o| ("origin", o)));
+        let r = ts.send_with("POST", path, &headers, Some(&zip)).await;
+        assert_eq!(r.code(), 403, "[B11] a cookie import with {what} answered {}", r.code());
+        n += 1;
+    }
+    assert_eq!(ts.count("SELECT count(*) FROM import_runs"), 0, "[B11] a refused import ran");
     assert_eq!(ts.count("SELECT count(*) FROM files"), 0, "[B11] a refused upload stored a file");
     assert_eq!(snapshot(), before, "[B11] a refused cookie write changed a record");
     // Done right, a cookie write works.
     let r = ts.send_with("POST", "/api/v1/households/home/goals", &[("cookie", &ck), ("content-type", "application/json"), ("origin", ORIGIN)], Some(json!({"name": "Rex"}).to_string().as_bytes())).await;
     assert_eq!(r.code(), 201);
+    let r = ts.send_with("POST", path, &[("cookie", &ck), ("content-type", "application/zip"), ("origin", ORIGIN)], Some(&zip)).await;
+    assert_eq!((r.code(), &r.json["status"]), (200, &json!("ok")));
     assert!(n >= 12 * 6 * 5, "[B19] only {n} cookie writes were tried");
 }
 

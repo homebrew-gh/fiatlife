@@ -14,6 +14,7 @@ use homebrew_server::App;
 pub mod cards;
 pub mod check;
 pub mod files;
+pub mod import;
 pub mod jobs;
 pub mod mcp;
 pub mod routes;
@@ -30,6 +31,7 @@ pub fn app() -> App {
     a.routes = Some(Arc::new(|t| {
         routes::register(t);
         files::register(t);
+        import::register(t);
     }));
     a.jobs = vec![("bill_due_scan", jobs::bill_due_scan_handler())];
     a.events = vec![jobs::BILL_DUE];

@@ -10,10 +10,14 @@ async fn TestInvServerNeverPublishesRecords() {
     // outgoing Nostr traffic is notices to a channel a person set up (its SPEC).
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = 0;
-    for f in std::fs::read_dir(src).unwrap().flatten() {
+    let import = src.join("import");
+    for f in [&src, &import].into_iter().flat_map(|d| std::fs::read_dir(d).unwrap().flatten()).filter(|f| f.path().is_file()) {
         let text = std::fs::read_to_string(f.path()).unwrap();
-        for word in ["ws://", "wss://", "TcpStream", "reqwest", "tungstenite", "nostr::", "EventBuilder", "outbound", "30078"] {
-            assert!(!text.contains(word), "[F9] {} mentions {word}", f.path().display());
+        // The importer checks an export's signatures (B14: from the zip alone), so it may name events.
+        let importer = f.path().starts_with(&import);
+        for word in ["ws://", "wss://", "TcpStream", "reqwest", "tungstenite", "nostr::", "EventBuilder", "outbound", "30078", "sign_with"] {
+            let allowed = importer && ["nostr::", "30078"].contains(&word);
+            assert!(allowed || !text.contains(word), "[F9][B14] {} mentions {word}", f.path().display());
         }
         files += 1;
     }

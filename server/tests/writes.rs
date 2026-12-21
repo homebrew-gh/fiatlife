@@ -220,6 +220,7 @@ fn ops() -> Vec<Op> {
 const NOT_RECORD_WRITES: &[(&str, &str)] = &[
     ("/api/v1/households/{slug}/drafts", "a draft is not a record until approved; crate drafts suite"),
     ("/api/v1/households/{slug}/drafts/{id}", "same"),
+    ("/api/v1/households/{slug}/import/export-zip", "an import fails at each of its writes in turn in TestImportFailureLeavesNothing (import_safety)"),
 ];
 
 /// Every write route that can change a FiatLife record is one of the paths above.
@@ -251,7 +252,7 @@ async fn TestInvFailureInjectionCoversEveryWritePath() {
         };
         if hit {
             covered += 1;
-        } else if t.is_some() || !NOT_RECORD_WRITES.iter().any(|(p, _)| *p == e.path) && ["drafts", "files", "share"].contains(&parts[0]) {
+        } else if t.is_some() || !NOT_RECORD_WRITES.iter().any(|(p, _)| *p == e.path) && ["drafts", "files", "share", "import"].contains(&parts[0]) {
             missing.push(format!("{} {}", e.method, e.path));
         }
     }

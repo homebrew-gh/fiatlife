@@ -11,8 +11,8 @@ section numbers in [`SCHEMA.md`](SCHEMA.md), Sam's decisions (`Q1`) in SCHEMA §
 | # | Milestone | Where | State |
 |---|---|---|---|
 | M0 | Spec | this repo | Complete (confirmed by Sam, 21 Dec 2026) |
-| M1 | Server core on the shared crate | `server/` + crate changes (PROPOSALS F1–F4, F12) | Not started |
-| M2 | Importer, on synthetic exports | `server/` | Not started |
+| M1 | Server core on the shared crate | `server/` + crate changes (PROPOSALS F1–F4, F12) | Complete (closed by Sam, 21 Dec 2026) |
+| M2 | Importer, on synthetic exports | `server/` | In progress (21 Dec 2026) |
 | M3 | Sam's real import | Sam's machine, then the box | Not started |
 | M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | Not started |
 | M5 | Web app on the server | `apps/web/web` | Not started |
@@ -60,8 +60,9 @@ says otherwise.
   drafts (create, edit, link; Approve runs the direct route's checks) and a card (§4).
 - `POST …/bills/{id}/pay`, `/bills/due`, `/net-worth` and `/companies/{id}/history` answer from
   visible records only.
-- The bill schedule and net worth pass the shared vectors (`docs/vectors/`), in Rust, and the same
-  vectors files pass unchanged in the web and Android test suites (F10). Where today's web and
+- The bill schedule and net worth pass the shared vectors (`docs/vectors/`), in Rust. (The web and
+  Android suites reading the same files moved to M5 and M6, agreed with Sam on 21 Dec 2026: the old
+  apps stay untouched until the import is verified.) Where today's web and
   Android code disagree with each other on a vector, the disagreement is reported to Sam and the
   vector waits for Sam's ruling; it is not quietly picked.
 - The MCP tools in SCHEMA §5 work over stdio and `/mcp`, each through its route with the agent's
@@ -135,7 +136,8 @@ Sam runs it; the implementer prepares the steps and reads only the report Sam ch
 - Sign-in works with NIP-07 and NIP-46, and with a password for a household member without Nostr.
   The setup and unlock screens for the sealed key are gone from the new build.
 - Money crosses the API as strings; the web domain math (`src/lib`) is unchanged apart from that
-  mapping, and its tests pass.
+  mapping, and its tests pass. They include the shared vectors (`docs/vectors/`, F10), so month ends
+  and weekly bills with no start date follow Sam's rulings (SCHEMA §6.1).
 - Bills from CypherLog show as ordinary bills; the CypherLog-specific write path is gone.
 - The import screen (upload a zip, dry run, read the report, run) exists for the household owner.
 - With F11: a Mine / Theirs / Combined switch on the dashboard, net worth, bills and paycheck

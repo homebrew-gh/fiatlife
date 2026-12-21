@@ -1,4 +1,4 @@
-//! [B17] A backup restores, run against the real `fiatlife`
+//! [B17] A backup restores and [B18] kill -9 never corrupts, run against the real `fiatlife`
 //! binary with every FiatLife type. Slow: `cargo test --release --features drills --test drills`.
 #![allow(non_snake_case)]
 
@@ -41,6 +41,10 @@ mod process {
 
         pub async fn upload(&self, path: &str, bearer: &str, bytes: &[u8]) -> Result<(u16, Value), String> {
             self.send("POST", path, Some(bearer), Some(("application/octet-stream", bytes))).await
+        }
+
+        pub async fn import(&self, bearer: &str, zip: &[u8]) -> Result<(u16, Value), String> {
+            self.send("POST", "/api/v1/households/home/import/export-zip?timezone=America/New_York", Some(bearer), Some(("application/zip", zip))).await
         }
 
         async fn send(&self, method: &str, path: &str, bearer: Option<&str>, body: Option<(&str, &[u8])>) -> Result<(u16, Value), String> {
@@ -272,4 +276,103 @@ async fn TestDrillRestore() {
     assert_eq!(synced, listed, "[B17] a fresh sync differs from the listing");
     stop(child);
     assert!(made >= 12 * 9, "[B19] only {made} records before the backup");
+}
+
+/// [B18] SIGKILL under mixed writes, imports among them. After every kill the database is whole,
+/// everything acknowledged is there, and an import is all there or not at all.
+#[cfg(feature = "drills")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn TestDrillKillLoop() {
+    use common::export::generated;
+    use process::*;
+    use std::sync::{Arc, Mutex};
+    const KILLS: usize = 200;
+    let (tmp, tok, sess) = bootstrapped().await;
+    let d = tmp.path().to_str().unwrap().to_string();
+    let open = || rusqlite::Connection::open(tmp.path().join("fiatlife.db")).unwrap();
+    let mut acked: BTreeSet<String> = BTreeSet::new(); // "<table> <id>"
+    let (mut whole, mut none, mut answered, mut writes) = (0, 0, 0, 0);
+    for k in 0..KILLS {
+        // This round's export: its own key, records and file. One budget and salary a person, so not those.
+        let keys = nostr::Keys::generate();
+        let (mut z, _) = generated(&keys, 12, 0, 2);
+        z.recs.retain(|r| !["budget", "salary", "settings/bank", "biller"].contains(&r.ty.as_str()));
+        let own = z.blob(format!("only in export {k}").as_bytes());
+        z.live("fiatlife/bill/own", format!(r#"{{"id":"own","name":"Own {k}","amount":1,"attachmentHashes":["{own}"]}}"#));
+        open().execute("INSERT INTO user_nostr_keys (pubkey, user_id, label, added_utc) SELECT ?1, id, 'drill', '2024-01-01T00:00:00Z' FROM users", [keys.public_key().to_hex()]).unwrap();
+        let (child, h) = serve(&d).await;
+        let h = Arc::new(h);
+        let got: Arc<Mutex<Vec<String>>> = Default::default();
+        let mut tasks = vec![];
+        for who in 0..2 {
+            let (h, tok, got) = (h.clone(), tok.clone(), got.clone());
+            tasks.push(tokio::spawn(async move {
+                for i in 0.. {
+                    let Ok((201, b)) = post(&h, &tok, "bills", json!({"name": format!("k{k}-{who}-{i}"), "amount": "5", "subcategory": "OTHER"})).await else { return };
+                    let id = b["id"].as_str().unwrap().to_string();
+                    got.lock().unwrap().push(format!("bills {id}"));
+                    let Ok((200, _)) = h.req("POST", &format!("/api/v1/households/home/bills/{id}/pay"), Some(&tok), Some(&json!({"paid_date": "2024-05-01", "amount": "5", "expected_version": b["version"]}))).await else { return };
+                    got.lock().unwrap().push(format!("paid {id}"));
+                    let Ok((201, f)) = h.upload("/api/v1/households/home/files", &tok, format!("file {k} {who} {i}").as_bytes()).await else { return };
+                    got.lock().unwrap().push(format!("files {}", f["sha256"].as_str().unwrap()));
+                    if i % 3 == 0 {
+                        // A cascade: the bill, its payment and all.
+                        let Ok((204, _)) = h.req("DELETE", &format!("/api/v1/households/home/bills/{id}"), Some(&tok), None).await else { return };
+                        got.lock().unwrap().push(format!("gone {id}"));
+                    }
+                }
+            }));
+        }
+        let importing = {
+            let (h, sess, zip) = (h.clone(), sess.clone(), z.zip());
+            tokio::spawn(async move { h.import(&sess, &zip).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(15 + (k as u64 * 37) % 260)).await;
+        stop(child);
+        for t in tasks {
+            let _ = t.await;
+        }
+        let said = importing.await.unwrap();
+        writes += got.lock().unwrap().len();
+        acked.extend(got.lock().unwrap().drain(..));
+        // What is on disk now.
+        let c = open();
+        assert_eq!(c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).unwrap(), "ok", "[B18] kill {k}");
+        assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap(), "[B18] kill {k}: a broken reference");
+        for a in &acked {
+            let (what, id) = a.split_once(' ').unwrap();
+            let sql = match what {
+                "bills" => "SELECT 1 FROM bills WHERE id = ?1",
+                "paid" => "SELECT 1 FROM bill_payments p JOIN bills b ON b.id = p.bill_id WHERE b.id = ?1 AND b.is_paid = 1",
+                "files" => "SELECT 1 FROM files WHERE sha256 = ?1",
+                _ => "SELECT 1 FROM bills b JOIN bill_payments p ON p.bill_id = b.id WHERE b.id = ?1 AND b.deleted_utc IS NOT NULL AND p.deleted_utc IS NOT NULL",
+            };
+            assert!(c.prepare_cached(sql).unwrap().exists([id]).unwrap(), "[B18] kill {k} lost an acknowledged write: {a}");
+        }
+        let like = |sql: &str| c.query_row(sql, [format!("%{}%", keys.public_key().to_hex())], |r| r.get::<_, usize>(0)).unwrap();
+        let items = like("SELECT count(*) FROM import_items WHERE address LIKE ?1");
+        let rows: usize = z.recs.iter().map(|r| {
+            let x = format!("nostr:{}", r.event.id.to_hex());
+            ["bills", "credit_accounts", "btc_wallets", "cash_holdings", "goals"].iter().map(|t| c.query_row(&format!("SELECT count(*) FROM {t} WHERE external_id = ?1"), [&x], |r| r.get::<_, usize>(0)).unwrap()).sum::<usize>()
+        }).sum();
+        let runs = like("SELECT count(*) FROM import_runs WHERE export_pubkey LIKE ?1 AND status = 'ok'");
+        let file = c.prepare("SELECT 1 FROM files WHERE sha256 = ?1").unwrap().exists([&own]).unwrap();
+        let all = z.recs.len();
+        assert!([(0, 0, 0, false), (all, all, 1, true)].contains(&(items, rows, runs, file)), "[B18] kill {k} left half an import: {items} items, {rows} rows of {all}, {runs} runs, file {file}");
+        if let Ok((code, rep)) = said {
+            assert!(code == 200 && items == all, "[B18] kill {k}: an acknowledged import is missing: {code} {rep}");
+            answered += 1;
+        }
+        if items == all { whole += 1 } else { none += 1 }
+        drop(c);
+        // [F7] The next start clears what the import left.
+        let (child, _) = serve(&d).await;
+        assert!(std::fs::read_dir(tmp.path().join("staging")).unwrap().flatten().all(|f| !f.file_name().to_string_lossy().starts_with("import-")), "[F7] kill {k} left a journal");
+        let blob = tmp.path().join("files").join(&own[..2]).join(&own[2..4]).join(&own);
+        assert_eq!(blob.exists(), file, "[F7] kill {k}: the import's file and its row disagree");
+        stop(child);
+    }
+    check(&d);
+    println!("[B18] {KILLS} kills, {writes} acknowledged writes, imports: {whole} whole ({answered} answered), {none} not at all");
+    assert!(writes > KILLS && whole >= 20 && none >= 20, "[B19] the kills missed the work: {writes} writes, {whole} whole, {none} none");
 }

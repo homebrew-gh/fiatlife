@@ -72,11 +72,16 @@ fn parse(rtype: &str, list: &Value) -> ApiResult<Vec<Wanted>> {
 pub fn replace(tx: &Transaction<'_>, ctx: &WriteCtx<'_>, rtype: &str, rec: &Record, list: &Value) -> ApiResult<()> {
     let wanted = parse(rtype, list)?;
     let mut existing: HashMap<(String, String), (String, String)> = HashMap::new();
+    // Files this record really has. A missing one is only a name: it may stay, but it opens nothing.
+    let mut held = std::collections::HashSet::new();
     {
-        let mut st = tx.prepare("SELECT id, role, sha256, created_utc FROM record_files WHERE record_id = ?1")?;
-        let rows = st.query_map([&rec.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
+        let mut st = tx.prepare("SELECT id, role, sha256, created_utc, status FROM record_files WHERE record_id = ?1")?;
+        let rows = st.query_map([&rec.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
         for row in rows {
-            let (id, role, key, created) = row?;
+            let (id, role, key, created, status) = row?;
+            if status == "stored" {
+                held.insert(key.clone());
+            }
             existing.insert((role, key), (id, created));
         }
     }
@@ -90,11 +95,13 @@ pub fn replace(tx: &Transaction<'_>, ctx: &WriteCtx<'_>, rtype: &str, rec: &Reco
         }
         let kept = existing.get(&(w.role.clone(), w.sha256.clone())).cloned();
         let had = existing.keys().any(|(_, k)| *k == w.sha256);
-        if !had && !homebrew_server::files::uploaded_by(tx, &w.sha256, &ctx.caller.user_id, &ctx.household.id)? {
+        let open = held.contains(&w.sha256) || homebrew_server::files::uploaded_by(tx, &w.sha256, &ctx.caller.user_id, &ctx.household.id)?;
+        if !had && !open {
             return Err(bad("files.sha256"));
         }
-        // No bytes here: only a row that was already missing may stay so.
-        let (mime, bytes) = homebrew_server::files::file_meta(tx, &w.sha256)?.map_or((None, None), |(b, m)| (Some(m), Some(b)));
+        // Someone else may have the same bytes here; that doesn't open them to this caller.
+        let meta = if open { homebrew_server::files::file_meta(tx, &w.sha256)? } else { None };
+        let (mime, bytes) = meta.map_or((None, None), |(b, m)| (Some(m), Some(b)));
         let (id, created) = kept.unwrap_or_else(|| (homebrew_server::util::new_id(), now.clone()));
         tx.execute(
             "INSERT INTO record_files (id, household_id, record_type, record_id, role, sha256, name, mime, bytes, status, meta_json, position, created_utc, created_by)

@@ -99,6 +99,9 @@ fn describe(m: &str, path: &str) -> String {
         ("DELETE", "/admin/credentials/{id}", "Remove a server credential (admin)"),
         ("GET", "/households/{slug}/net-worth", "Net worth, combined and by person (?owner=me, a user id, or all)"),
         ("POST", "/households/{slug}/share", "Share or unshare many of the caller's own records at once"),
+        ("POST", "/households/{slug}/import/export-zip", "Import an Export everything zip (household owner; ?dry_run=true writes nothing; ?timezone); answers the report"),
+        ("GET", "/households/{slug}/import/runs", "The caller's past imports, newest first"),
+        ("GET", "/households/{slug}/import/runs/{id}", "One past import with its report"),
         ("GET", "/btc/price", "The latest bitcoin price, or 404 when there is none"),
     ];
     if path == "/mcp" {

@@ -167,6 +167,7 @@ const EXCLUDED: &[(&str, &str)] = &[
     ("/api/v1/me/notifications/channels/{id}/verify", "the caller's own channels"),
     ("/api/v1/me/peer-tokens/{id}", "the caller's own peer tokens"),
     ("/api/v1/admin/credentials/{id}", "server credentials, admin only"),
+    ("/api/v1/households/{slug}/import/runs/{id}", "the caller's own import runs; TestImportNeedsOwnerSession compares a hidden one with a missing one"),
 ];
 
 #[tokio::test]

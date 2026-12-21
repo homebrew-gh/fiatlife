@@ -1,6 +1,9 @@
 //! Shared test setup: a household with every role, and one record of every type.
 #![allow(dead_code)]
 
+pub mod export;
+pub mod rebuild;
+
 #[allow(unused_imports)]
 pub use homebrew_server::testkit::{Cred, Person, Resp, TestServer};
 pub use serde_json::{json, Value};
@@ -138,4 +141,43 @@ pub async fn mcp(ts: &TestServer, token: &str, tool: &str, args: Value) -> (bool
 /// The id of the first made record of type `t`.
 pub fn of(made: &[(&'static str, String)], t: &str) -> String {
     made.iter().find(|(n, _)| *n == t).unwrap_or_else(|| panic!("no {t}")).1.clone()
+}
+
+/// Send an export zip to the importer, as the web page does.
+pub async fn import(ts: &TestServer, who: &Person, zip: &[u8], query: &str) -> Resp {
+    ts.send_bytes("POST", &format!("/api/v1/households/home/import/export-zip?timezone=America/New_York{query}"), b(who), Some(zip), Some("application/zip")).await
+}
+
+/// Every row of every table except `skip`, as text.
+pub fn dump(ts: &TestServer, skip: &[&str]) -> std::collections::BTreeMap<String, Vec<String>> {
+    ts.sql(|c| {
+        let names: Vec<String> = c.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        names
+            .into_iter()
+            .filter(|n| !skip.contains(&n.as_str()))
+            .map(|n| {
+                let mut st = c.prepare(&format!("SELECT * FROM {n} ORDER BY rowid")).unwrap();
+                let k = st.column_count();
+                let rows = st.query_map([], |r| Ok((0..k).map(|i| format!("{:?}", r.get_ref(i).unwrap())).collect::<Vec<_>>().join("|"))).unwrap().collect::<Result<_, _>>().unwrap();
+                (n, rows)
+            })
+            .collect()
+    })
+}
+
+/// Every file under a folder of the data folder, by path, with its hash.
+pub fn tree(ts: &TestServer, sub: &str) -> std::collections::BTreeMap<String, String> {
+    fn walk(p: &std::path::Path, out: &mut std::collections::BTreeMap<String, String>) {
+        for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+            if e.path().is_dir() {
+                out.insert(e.path().display().to_string(), "folder".into());
+                walk(&e.path(), out);
+            } else {
+                out.insert(e.path().display().to_string(), homebrew_server::util::sha256_hex(&std::fs::read(e.path()).unwrap()));
+            }
+        }
+    }
+    let mut out = Default::default();
+    walk(&ts.dir.path().join(sub), &mut out);
+    out
 }

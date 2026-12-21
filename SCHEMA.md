@@ -1,6 +1,6 @@
 # FiatLife server: specification and schema
 
-Status: **schema approved by Sam, 21 Dec 2026.** No server code exists yet. Milestone bars are in [`MILESTONES.md`](MILESTONES.md), the rules that must
+Status: **schema approved by Sam, 21 Dec 2026.** Built so far: the server core (M1) and the importer (M2, in progress). Milestone bars are in [`MILESTONES.md`](MILESTONES.md), the rules that must
 stay true in [`INVARIANTS.md`](INVARIANTS.md), and anything that changes or extends a shared
 mechanism (BACKEND.md, the shared crate, PLAN.md, the export format) in
 [`PROPOSALS.md`](PROPOSALS.md). Sam's answers to the open questions are in [§11](#11-decisions-answered-by-sam-20-dec-2026).
@@ -794,7 +794,9 @@ Kinds every app has (crate): `notify`, `backup_db`, `cleanup`. FiatLife adds:
 | `bill_due_scan` | `bill_due_scan:<household id>:<local date>` | Once a day: recomputes `next_due_date` for bills whose date has passed, then queues `bill_due` notices (§7) |
 | `simplefin_sync` | `simplefin_sync:<household id>:<user id>:<hour>` | Fetches balances for one connection and applies them (§6.2) |
 | `btc_price` | `btc_price:<UTC hour>` | Refreshes the cached BTC/USD price (§6.3) |
-| `import_cleanup` | `import_cleanup:<run id>` | Removes a run's staged zip if a crash left it (§8.2); also run at startup |
+
+What an import cut short leaves behind is removed at startup, before anything is served, not by a job
+(§8.2).
 
 The scheduler is the crate's (HS §3.10): startup, then every minute, in the home zone
 (`FIATLIFE_TIMEZONE`, else the machine's, else UTC). Each pass queues today's `bill_due_scan` per
@@ -877,7 +879,8 @@ the whole zip, writing nothing, when:
   (`user_nostr_keys`), so nobody can import someone else's export into their account;
 - a record's `event_id` isn't a line of `raw.jsonl`, or that line's id or signature doesn't verify,
   or its pubkey, kind or `d` tag differs from the record's;
-- a `files/<sha256>` entry's bytes don't hash to its name.
+- a `files/<sha256>` entry's bytes don't hash to its name;
+- the same address appears twice, or a record sits under a type its address isn't.
 
 `raw.jsonl` proves which events a record came from. It can't prove the decrypted `data`: that is
 NIP-44 ciphertext only the person's key opens. The decrypted payload is trusted because the
@@ -890,12 +893,17 @@ server.
   `fiatlife import --data <dir> --household <slug> --user <username> --zip <path> [--dry-run]
   [--timezone <IANA>]` (for tests, and for a box where the browser upload is inconvenient). Both
   call the same code.
-- The zip is written to `staging/` (0700) under the run's id and deleted when the run ends,
-  successful or not; `import_cleanup` removes one a crash left behind. It is never read into a
-  backup, an export or a log.
+- The zip is never written to disk: the upload is held in memory for the run and dropped with it
+  (the command reads the file it is given and leaves it alone). Only the attachments go to disk, into
+  the file store, which no database transaction covers. So their names are first written to a journal,
+  `staging/import-<run id>`; after every run, and before the server answers anyone after a restart,
+  `cleanup` removes each listed file that has no `files` row, then the journal.
 - **One transaction per run.** Everything is validated first (§8.1, then every mapped row against
   its table's rules) and then written in one write transaction, so a run writes all of it or
   nothing. `dry_run=true` does all of it and rolls back, returning the same report.
+- A record holding a value no rule accepts refuses the whole run: the answer is still `200` with the
+  report, whose `status` is `refused` and whose `problems` name every such record by `d` tag and
+  field. A zip that fails §8.1 answers one fixed `400`; the server's log says which check it was.
 - `timezone` (default `FIATLIFE_TIMEZONE`) is the zone today's local-midnight dates are read in
   (§8.5 T2). For Sam's import: `America/New_York` (Q4).
 - Written rows: `owner_user_id` and `creator_user_id` = the importing person, `visibility =
@@ -913,7 +921,7 @@ A record is one address in `records.json` (EF "Types"). Its `status` decides fir
 |---|---|
 | `live` | Mapped by type (§8.4); see `deleted_by` below |
 | `tombstoned` | `skipped_tombstone`: no row. Its event id is recorded (§8.9), so a re-run skips it again |
-| `failed` | `refused_failed` with EF's `stage`: no row, listed in the report. The raw event stays in the zip |
+| `failed` | `refused_failed`: no row, listed in the report. The raw event stays in the zip. One exception: a CypherLog subscription whose content didn't decrypt but whose tags the app shows as a bill today is imported from those tags and listed under `read_from_tags_only` |
 
 **Live records with a non-empty `deleted_by`** (a NIP-09 deletion covers the latest version, yet the
 content isn't a tombstone): the apps today read replaceable events and ignore kind 5, so they show
@@ -981,19 +989,50 @@ Fields that exist only on the relay side (`deleted`, the `d` tag, `createdAt`/`u
 become the row's times) are not copied into rows; they live in `import_items` and the common
 columns.
 
+What a column can't say exactly is noted under `extensions_json["org.fiatlife.import"]`, so the
+payload can always be rebuilt:
+
+| Note | Holds |
+|---|---|
+| `absent`, `null` | Keys the payload didn't have, or had as `null`, where the column has a default |
+| `exact` | A number's own spelling, by its place, where rounding (T1) or a float changed it |
+| `ms`, `enum`, `dangling`, `sent` | The original beside a T2, T4, T5 or T8 value; `sent` also holds anything else stored in another form (a file list with repeats, an empty name) |
+| `unmapped` | Payload keys whose names the server uses itself (`version`, `files`, …) |
+| `position` | A child's place in its list |
+| `secrets` | Where a secret was taken out, and the credential that holds it |
+
+Rules the tables above don't give:
+
+- A missing `subcategory` comes from the old `category` as both apps read it (`fromLegacyCategory`).
+  Enum values match in any letter case (Android accepts lower-case bank types).
+- A date or time of `0` means "not set", as in both apps.
+- A name, amount or date that must exist and doesn't gets `Unnamed bill`, `0.00` or the event's date,
+  listed under `unnamed` or `filled_in`.
+- Two companies whose names match once normalized (the apps told them apart by id): the second's
+  `normalized_name` gets ` (2)`. Its shown name is untouched, and later edits keep the suffix.
+- Two bank accounts with one `simplefinAccountKey`: the first keeps it.
+- A monthly budget or paycheck settings the person already made here is a problem (`already_exists`),
+  never overwritten.
+- `settings/app`: `flags` and `schemaVersion` fill what the person hasn't set here; other keys are kept
+  under the same note name in their preferences. `blossomUrl` is dropped and listed.
+
 ### 8.6 What the report counts
 
 For each EF type: `in_export` (`records`, `live`, `tombstoned`, `failed`, `versions` from the
 manifest), and how the importer handled each record: `written`, `already_present`, `merged`,
 `changed_since_import`, `skipped_tombstone`, `skipped_deleted_by_cypherlog`,
-`skipped_not_shown`, `refused_failed`, `refused_unknown_type`, `refused_salary_fold_needed`. The
-outcomes of a type always add up to its `records`.
+`skipped_not_shown`, `skipped_redacted`, `refused_failed`, `refused_unknown_type`,
+`refused_salary_fold_needed`; in a refused run, `refused_unmappable` for the records at fault and
+`held_back` for the rest. The outcomes of a type always add up to its `records`.
 
 Then rows per table (`bills`, `bill_payments`, `paychecks`, …), the counts the app shows today
 (`expected_in_app`, §8.7), files (`referenced`, `in_zip`, `stored`, `missing`), the secret's state
-(`simplefin: stored | redacted_in_export | absent`), and lists of what needs a look:
-`live_but_deleted_by_kind5`, `dangling_refs`, `unknown_enums`, `index_parts`,
-`duplicate_company_names`, `rounded_money`, `non_midnight_dates`, `blossom_url_dropped`. Lists
+(`simplefin: stored | already_connected | already_present | not_usable | redacted_in_export | absent`),
+and lists of what needs a look: `problems`, `refused`, `live_but_deleted_by_kind5`,
+`changed_since_import`, `dangling_refs`, `unknown_enums`, `index_parts`, `duplicate_company_names`,
+`duplicate_simplefin_keys`, `rounded_money`, `non_midnight_dates`, `unnamed`, `filled_in`,
+`budget_categories_dropped`, `blossom_url_dropped`, `unplaced_files` (a file named only by a field
+nobody maps: its hash is kept, its bytes stay in the zip), `read_from_tags_only`. Lists
 name `d` tags and event ids, never content or secret values.
 
 ### 8.7 CypherLog subscriptions: FiatLife owns the bill
@@ -1014,7 +1053,7 @@ as bills:
    winner's row in `import_items`, so a re-run is still a no-op.
 4. Each winner becomes a `bills` row with `origin = 'cypherlog'`, its unmapped tags in
    `extensions_json["org.cypherlog.subscription"].preserved_tags`, and its `fiatlife_payment` tags
-   as `bill_payments`.
+   as `bill_payments`. The subscription itself (`kind`, `d_tag`, every tag, `data`) is kept there too.
 
 So **bills in the app** = live `bill` + winners of steps 1–3, and that is the `expected_in_app.bills`
 the report shows next to the `bills` row count (EF "Checking an export", step 2).
@@ -1026,9 +1065,10 @@ the report shows next to the `bills` row count (EF "Checking an export", step 2)
   `simplefin_connections` row is written with `connected_utc` from `connectedAtMs`,
   `last_fetched_utc` from `lastFetchedAtMs` and `imported_from = 'nostr:<eid>'`. No sync is queued
   by the import; the person presses Sync, or the 6-hourly job runs, after looking at the report.
-- `redacted: true` (`"[REDACTED]"`): no credential; reported `redacted_in_export`. The person
-  connects again with a new setup token.
-- The URL is held in memory only while sealing it (zeroized after), and the run's bookkeeping
+- `redacted: true` (`"[REDACTED]"`): no credential; reported `redacted_in_export`, and not recorded as
+  imported, so a later export of the same record with the address in it still works. Otherwise the
+  person connects again with a new setup token.
+- The URL is in memory only while the run lasts, and the run's bookkeeping
   (`import_items`, the report) records only that it was stored.
 - The same applies to any other value EF lists in `secret_fields` (a URL with a password anywhere
   in a payload): it is replaced in the row's data by `"[STORED AS SECRET]"`, sealed as a
@@ -1072,6 +1112,9 @@ CREATE TABLE import_items (
 );
 ```
 
+Records refused for any reason get no `import_items` row: they are in the report, and a later export
+that can be read brings them in.
+
 A dry run writes only its `import_runs` row (so the report can be read again); the transaction
 holding everything else is rolled back.
 
@@ -1079,6 +1122,10 @@ holding everything else is rolled back.
 no row, no version bump, no change number, no file. Every outcome is `already_present` (or its
 first-run skip again). This holds even after Sam edited or deleted imported rows in between: the
 importer never overwrites or restores them.
+
+A record skipped before (a tombstone, a hidden subscription) that comes back changed is looked at
+afresh. A subscription already imported under one kind that a later export also holds under the other
+is `merged` into its bill.
 
 **A newer export** (a second **Export everything** made later): an address already imported with a
 different `event_id` is `changed_since_import`, listed, and **not written**, because the server's

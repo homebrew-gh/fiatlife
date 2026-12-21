@@ -1,9 +1,9 @@
 # Invariants
 
 The rules FiatLife's server must never break. [`SCHEMA.md`](SCHEMA.md) says what the system is;
-this file says what must stay true while it changes. Status: **accepted by Sam, 21 Dec 2026**; no
-test exists yet. Test names below are the planned names; each test lands in the milestone named in
-[`MILESTONES.md`](MILESTONES.md).
+this file says what must stay true while it changes. Status: **accepted by Sam, 21 Dec 2026**.
+Each test lands in the milestone named in [`MILESTONES.md`](MILESTONES.md); until then its name here
+is the planned one.
 
 **For anyone changing the code (people or agents):**
 - A change that adds a route, a writer, a record type, a credential path or an import mapping must
@@ -63,8 +63,7 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 - `expected_in_app` (what the app shows today, computed from the zip by the clients' own rules)
   equals the rows written, type by type. The generator (§ Test data) also computes it
   independently, from what it put in the zip, and the two must agree.
-- Tests: `TestImportCountsMatchManifest`, `TestImportRowsMatchPayloads`,
-  `TestImportExpectedInAppMatchesGenerator`.
+- Tests: `TestImportCountsMatchManifest`, `a_large_export_imports_whole`.
 
 ### F2. Running the import again creates nothing new
 - The same zip, a second time: every outcome is `already_present` or the same skip as before; the
@@ -79,13 +78,12 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   ends as if they ran one after the other.
 - A dry run, then a real run, then the same zip again: the dry run wrote nothing (only its
   `import_runs` row), and the third run creates nothing.
-- Tests: `TestImportTwiceCreatesNothing`, `TestImportAfterEditsCreatesNothing`,
-  `TestImportNewerExportChangesNothingExisting`, `TestImportConcurrentRunsSerialize`,
-  `TestImportDryRunWritesNothing`.
+- Tests: `TestImportTwiceCreatesNothing` (with the dry run, and edits in between),
+  `TestImportNewerExportChangesNothingExisting`, `TestImportConcurrentRunsSerialize`.
 
 ### F3. Nothing in the export is lost
-- Every record in `records.json` ends in exactly one outcome, recorded in `import_items` (non-dry
-  runs) and the report. No record is silently dropped.
+- Every record in `records.json` ends in exactly one outcome, in the report and, unless it was refused,
+  in `import_items` (non-dry runs). No record is silently dropped.
 - **Round trip:** for every live record that became rows, rebuilding the payload from its row(s),
   their `record_files` and `extensions_json`, with the inverse of SCHEMA §8.5's transforms, gives a
   JSON value equal to the export's `data` (numbers compared by their decimal value, key order
@@ -93,12 +91,15 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   The only differences allowed are the documented ones: the old `id` (kept in `import_items`), the
   `[STORED AS SECRET]` placeholder, and `normalizedName`/budget `kind` where SCHEMA T8 recomputes
   them (the sent value then sits in extensions).
-- Every hash any version references is a `record_files` row: `stored` when its blob was in the zip,
-  `missing` otherwise. A blob in the zip that no record references is counted and not stored.
+- Every hash in a record's file fields is a `record_files` row: `stored` when its blob was in the zip,
+  `missing` otherwise. (Older versions are ciphertext the server can't open.) A `missing` file stays so
+  until its bytes are uploaded, even when someone else's identical file is here. A blob in the zip that
+  only an unknown field names is listed (`unplaced_files`); one no record names is counted. Neither is
+  stored.
 - `failed` records and unknown types are listed by `d` tag and event id; their raw events are
   untouched in the zip Sam keeps.
-- Tests: `TestImportEveryRecordHasOneOutcome`, `TestImportRoundTripsEveryPayload`,
-  `TestImportKeepsEveryFileReference`, `TestImportReportsWhatItRefused`.
+- Tests: `TestImportCountsMatchManifest`, `TestImportRoundTripsEveryPayload`,
+  `TestImportKeepsEveryFileReference`, `the_real_exporters_zip_imports`, `a_large_export_imports_whole`.
 
 ### F4. Deleted things stay deleted
 - A `tombstoned` record never becomes a row, in any table, live or soft-deleted.
@@ -136,8 +137,9 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   `TestInvSimpleFinCredentialBoundToRow`.
 
 ### F7. The zip never outlives its run
-- After a run ends (ok, refused or failed), `staging/` holds nothing of it. After a crash mid-run,
-  the next start (or `import_cleanup`) removes it before serving.
+- The zip is never written to disk. After a run ends (ok, refused or failed), `staging/` holds nothing
+  of it and `files/` holds no file without its row. After a crash mid-run, the next start makes both
+  true before serving.
 - No backup, export or log line holds the zip or any decrypted payload from it; the report and
   `import_items` hold counts, event ids and `d` tags only.
 - Tests: `TestImportStagingCleanedEveryWay` (ok, refused, failed, killed mid-run),
@@ -245,19 +247,29 @@ A rule with no passing test keeps its milestone "In review".
 |---|---|---|
 | B1 | `TestInvHiddenEqualsMissingSweep`, `TestInvSweepCoversEveryRouteAndType` (privacy), `TestInvFilesFollowTheirRecord`, `TestInvFileHashMustMatch` (files) | Passing (21 Dec 2026) |
 | B2 | `TestInvDerivedFollowsSource` (derived) | Passing (21 Dec 2026) |
-| B3 | `TestInvExternalIDNoCrossOwner` (records); the importer half is M2 | Passing (21 Dec 2026) |
-| B4 | `TestInvUnknownFieldsSurvive` (records); the importer half is M2 | Passing (21 Dec 2026) |
-| B5 | `TestInvFailedWriteLeavesNothing`, `TestInvFailureInjectionCoversEveryWritePath` (writes); the importer half is M2 | Passing (21 Dec 2026) |
+| B3 | `TestInvExternalIDNoCrossOwner` (records), `TestInvImportIDsPerPerson` (import) | Passing (21 Dec 2026) |
+| B4 | `TestInvUnknownFieldsSurvive` (records), `imported_unknown_fields_survive_edits` (import) | Passing (21 Dec 2026) |
+| B5 | `TestInvFailedWriteLeavesNothing`, `TestInvFailureInjectionCoversEveryWritePath` (writes), `TestImportFailureLeavesNothing`, `TestImportValidatesEverythingFirst` (import_safety) | Passing (21 Dec 2026) |
 | B6 | `TestInvTokensCantBecomePeople` (auth) | Passing (21 Dec 2026) |
 | B7 | `TestInvRouteTableCoversEveryRoute` (auth), `TestOpenAPIMatchesRoutes` (openapi) | Passing (21 Dec 2026) |
-| B11 | `TestInvCookieWritesNeedOriginAndJSON` (auth); the import upload is M2 | Passing (21 Dec 2026) |
+| B11 | `TestInvCookieWritesNeedOriginAndJSON` (auth), the import upload included | Passing (21 Dec 2026) |
 | B13 | `TestInvJobsFencedCommit` (notices); the SimpleFIN and price jobs are M4 | Passing (21 Dec 2026) |
+| B14 | `TestInvImportMakesNoRequests` (import), the source check in `TestInvServerNeverPublishesRecords` (outside). SimpleFIN and the price are M4 | Passing for the importer (21 Dec 2026) |
 | B16 | `TestInvMigrationsRerunnable` (migrations) | Passing (21 Dec 2026) |
 | B17 | `TestDrillRestore` (drills, `--features drills`) | Passing (21 Dec 2026) |
+| B18 | `TestDrillKillLoop` (drills, `--features drills`) | Passing (21 Dec 2026) |
 | B19 | A floor inside each sweep above | Passing (21 Dec 2026) |
+| F1 | `TestImportCountsMatchManifest`, `a_large_export_imports_whole`, `the_real_exporters_zip_imports` (import) | Passing (21 Dec 2026) |
+| F2 | `TestImportTwiceCreatesNothing`, `TestImportNewerExportChangesNothingExisting`, `TestImportConcurrentRunsSerialize` (import) | Passing (21 Dec 2026) |
+| F3 | `TestImportRoundTripsEveryPayload`, `TestImportKeepsEveryFileReference`, `the_real_exporters_zip_imports` (import) | Passing (21 Dec 2026) |
+| F4 | `TestImportTombstonesNeverLive`, `TestImportCypherLogDeletedHonoured`, `TestImportCypherLogDuplicatesMergeToOne` (import) | Passing (21 Dec 2026) |
+| F5 | `TestImportRefusesBadZips`, `TestImportRefusesOthersExport`, `TestImportValidatesEverythingFirst` (import_safety) | Passing (21 Dec 2026) |
+| F6 | `TestInvSimpleFinUrlNeverLeaves`, `TestImportRedactedSecretMakesNoCredential` (import_safety); using the credential is M4 | Passing for the importer (21 Dec 2026) |
+| F7 | `TestImportStagingCleanedEveryWay`, `TestImportFailureLeavesNothing`, `TestImportReportHoldsNoContent` (import_safety), and after every kill in `TestDrillKillLoop` | Passing (21 Dec 2026) |
+| F8 | `TestImportOwnershipAndProvenance`, `TestImportNeedsOwnerSession` (import) | Passing (21 Dec 2026) |
 | F9 | `TestInvServerNeverPublishesRecords` (outside) | Passing (21 Dec 2026) |
 | F10 | `TestInvDueDatesMatchTheRule` (bills), `TestBillScheduleVectors`, `TestNetWorthVectors` (vectors), `TestInvCheckFindsNoDrift`, `check_before_the_days_scan_is_quiet` (notices). **Open:** the web and Android suites don't read the vectors files yet | Passing in part (21 Dec 2026) |
-| F11 | `TestInvMoneySumsAreExact` (vectors); `TestImportMoneySpellings` is M2 | Passing (21 Dec 2026) |
+| F11 | `TestInvMoneySumsAreExact` (vectors); `TestImportMoneySpellings` (import_safety) | Passing (21 Dec 2026) |
 | F12 | `TestInvNotificationsCarryNoContent`, `TestInvDueNoticesSentOnce` (notices); `simplefin_failed` is M4 | Passing (21 Dec 2026) |
 | F14 | `TestInvOnePerPerson` (smoke) | Passing (21 Dec 2026) |
 | F15 | `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`, `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvMaskedReferenceRevealsNothing` (household), `TestInvBillsAlwaysShared`, `TestInvCoveredBillsLeaveTotals` (bills) | Passing (21 Dec 2026) |

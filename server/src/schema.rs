@@ -322,4 +322,37 @@ CREATE TABLE due_notices (
 );
 "
     ),
+}, Migration {
+    id: "fiatlife_0002",
+    sql: "
+CREATE TABLE import_runs (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES users(id),
+  started_utc      TEXT NOT NULL,
+  finished_utc     TEXT,
+  dry_run          INTEGER NOT NULL CHECK (dry_run IN (0, 1)),
+  zip_sha256       TEXT NOT NULL,
+  export_pubkey    TEXT NOT NULL,
+  exported_at      TEXT NOT NULL,
+  export_complete  INTEGER NOT NULL CHECK (export_complete IN (0, 1)),
+  status           TEXT NOT NULL CHECK (status IN ('ok', 'refused', 'failed')),
+  report_json      TEXT NOT NULL          -- §8.6; counts, ids and d-tags only
+);
+
+-- One row per (household, person, relay address) ever imported. Written only by non-dry runs.
+CREATE TABLE import_items (
+  household_id   TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id        TEXT NOT NULL REFERENCES users(id),
+  address        TEXT NOT NULL,           -- '<kind>:<pubkey>:<d tag>'
+  event_id       TEXT NOT NULL,           -- the version imported
+  ef_type        TEXT NOT NULL,
+  outcome        TEXT NOT NULL,
+  target_type    TEXT,                    -- the main row it became, when any
+  target_id      TEXT,
+  old_id         TEXT,                    -- the client id references used (§8.4)
+  first_run_id   TEXT NOT NULL REFERENCES import_runs(id),
+  PRIMARY KEY (household_id, user_id, address)
+);
+",
 }];
