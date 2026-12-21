@@ -118,6 +118,22 @@ its owner's own records and any `household` record. Anything else answers as a r
 missing record. Links to other apps' records (a CypherLog appliance, a NoMoXcel wallet) are rows in
 the crate's `record_links` (§2.14).
 
+**The one exception: a bill may name a private account, card or company** (Sam, 21 Dec 2026;
+PROPOSALS F12). Bills are always shared (§1.6), so without it a bill couldn't be paid from an
+account its owner keeps private. It covers exactly `bills.company_id`, `credit_account_id`,
+`pay_from_bank_account_id` and `pay_from_credit_account_id`:
+
+- Only someone who can see the target can set the reference; for anyone else, naming it answers as
+  a missing record.
+- A caller who can't see the target gets `{"private": true}` in place of the id, and the apps show
+  "private account" (or "private company"). No id, name, type, balance or owner is sent. The same
+  holds in the feed, drafts, search, cards, exports and MCP; `/links` leaves it out, and a list
+  filter naming the target returns an empty list.
+- Someone who can't see the target may still edit the bill's other fields; the reference stays as it
+  was. They can't replace or clear it (`400 validation error: <field>`).
+- The target may be made private while bills name it. Nothing on the bill changes; who sees the
+  masked form does, so each such bill takes a fresh change number.
+
 **Parents and children.** Three child types take their parent's owner and visibility, always, and
 follow it through narrowing, soft delete, restore and hard delete (CL §1.3, the crate's
 `child_of`):

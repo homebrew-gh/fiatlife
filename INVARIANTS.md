@@ -1,7 +1,7 @@
 # Invariants
 
 The rules FiatLife's server must never break. [`SCHEMA.md`](SCHEMA.md) says what the system is;
-this file says what must stay true while it changes. Status: **draft for review, 20 Dec 2026**; no
+this file says what must stay true while it changes. Status: **accepted by Sam, 21 Dec 2026**; no
 test exists yet. Test names below are the planned names; each test lands in the milestone named in
 [`MILESTONES.md`](MILESTONES.md).
 
@@ -207,12 +207,16 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   nothing, and a user id outside the household looks the same again.
 - Every bill and bill payment is `household`, whatever path wrote it (create, edit, draft approve, import, bulk share); `person_user_id` names a member of the bill's household or is NULL.
 - Every bill total counts the amount less its covered part (`full`: nothing; `partial`: `amount − covered_amount`), while lists still show the bill with its full amount.
+- A bill naming a private account, card or company shows a caller who can't see it only
+  `{"private": true}`, on every route, the feed, drafts, search, cards, export and MCP; that caller
+  can't set, replace or clear it, and an edit of theirs leaves it as it was (SCHEMA §1.3). This is
+  the only exception to B1; the target itself still answers as missing.
 - `joint` can't be set on a private record; narrowing a joint record clears nothing silently (it is
   refused until `joint` is turned off).
 - `POST …/share` changes only the caller's own records, all or none.
 - Tests: `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`,
   `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvBillsAlwaysShared`,
-  `TestInvCoveredBillsLeaveTotals`.
+  `TestInvCoveredBillsLeaveTotals`, `TestInvMaskedReferenceRevealsNothing`.
 
 ## Test data
 

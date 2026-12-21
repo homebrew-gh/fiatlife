@@ -10,8 +10,8 @@ section numbers in [`SCHEMA.md`](SCHEMA.md), Sam's decisions (`Q1`) in SCHEMA §
 
 | # | Milestone | Where | State |
 |---|---|---|---|
-| M0 | Spec | this repo | In review (written 20 Dec 2026) |
-| M1 | Server core on the shared crate | `server/` + crate changes (PROPOSALS F1–F4) | Not started |
+| M0 | Spec | this repo | Complete (confirmed by Sam, 21 Dec 2026) |
+| M1 | Server core on the shared crate | `server/` + crate changes (PROPOSALS F1–F4, F12) | Not started |
 | M2 | Importer, on synthetic exports | `server/` | Not started |
 | M3 | Sam's real import | Sam's machine, then the box | Not started |
 | M4 | Integrations: SimpleFIN, BTC price, bill-due notices | `server/` | Not started |
@@ -67,7 +67,7 @@ says otherwise.
 - The MCP tools in SCHEMA §5 work over stdio and `/mcp`, each through its route with the agent's
   token.
 - `bill_due_scan` and `bill_due` notices work against a fake clock.
-- Two-person households (SCHEMA §1.6, if Sam accepts PROPOSALS F11): the `owner` filter, `by_person`
+- Two-person households (SCHEMA §1.6, PROPOSALS F11): the `owner` filter, `by_person`
   breakdowns, bills always shared with a person tag and coverage, `joint` and `POST …/share` work, tested with two members and both import paths.
 - Rules **B1, B2, B4–B7, B11, B13, B16, B17, B19** and **F9, F10, F11, F12, F14, F15** each have a
   passing test; the B1 sweep covers all 12 record types and every route.

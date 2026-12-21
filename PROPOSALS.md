@@ -5,9 +5,9 @@ format) that FiatLife's spec needs, each with a suggested fix. Each waits for Sa
 is built. App-only choices that touch no shared mechanism are in [`SCHEMA.md`](SCHEMA.md) itself;
 Sam's answers to the questions are in SCHEMA §11. Numbered `F` so they don't collide with CypherLog's `P`.
 
-Status: **F11 accepted by Sam (20 Dec 2026, with bills always shared); the rest open.** `homebrew-transition` and `homebrew-server` are read-only from
-this repo: an accepted proposal to either is made there, in its own project, before FiatLife builds
-on it.
+Status: **all accepted by Sam: F11 on 20 Dec 2026 (with bills always shared), F1–F10 and F12 on
+21 Dec 2026.** An accepted change to `homebrew-server` is made in that repo, with its tests, before
+FiatLife builds on it. Wording changes to `homebrew-transition` are made there.
 
 | # | Proposal | Changes | Needed by |
 |---|---|---|---|
@@ -22,6 +22,7 @@ on it.
 | F9 | `fiatlife:budget` for home-project budgets | PLAN, FiatLife | M8 |
 | F10 | The export can't support the salary fold it asks for | `docs/EXPORT_FORMAT.md`, the current exporter | Wording only (Q7: one version) |
 | F11 | Two-person households: mine, theirs and combined | FiatLife (optionally an `owner` list filter in the crate) | M1 (server), M5/M6 (apps) |
+| F12 | A shared bill may name a private account | homebrew-server, BACKEND §16 rule 1 | M1 |
 
 ## F1. An import writer in the crate
 
@@ -259,6 +260,21 @@ proposal.
 
 **Crate option.** The `owner` filter can be built with the crate's existing `list_filter` hook. If
 NoMoXcel or ERV want the same filter, it could move into the crate's generic list route instead.
+
+## F12. A shared bill may name a private account
+
+**Accepted by Sam, 21 Dec 2026.** Bills are always shared (F11), but the crate refuses any reference
+from a `household` record to a `private` one, and refuses to narrow a record that a `household`
+record names. So a bill couldn't be linked to a bank account, card or company its owner keeps
+private.
+
+**Proposal.** A reference field can opt in to being *masked* in the crate (off by default, so no
+other app changes). A masked field may name a private record its writer can see; anyone who can't see
+the target gets `{"private": true}` instead of the id. SCHEMA §1.3 has the full rule.
+
+**What it gives up.** BACKEND §16 rule 1 says hidden and missing are identical. A masked reference
+tells the other person that a private account exists, and nothing else about it. The target itself
+still answers exactly as missing.
 
 ## Findings in today's code
 
