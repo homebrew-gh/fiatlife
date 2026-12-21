@@ -24,6 +24,8 @@ function Gate() {
   const { state, refresh, signOut } = useSession();
   const { pathname } = useLocation();
 
+  // Browsers drop the sign-in cookie here, so signing in would only lead back to signing in.
+  if (!window.isSecureContext) return <NeedsHttps />;
   // These links work whether or not someone is signed in on this browser.
   if (pathname === "/reset-password") return <ResetPassword />;
   if (state.status === "loading") return <p className="p-8 text-center text-muted">Loading…</p>;
@@ -55,6 +57,23 @@ function Gate() {
         <Route path="*" element={<Navigate to="/app" replace />} />
       </Routes>
     </Views>
+  );
+}
+
+function NeedsHttps() {
+  return (
+    <AuthCard title="Open FiatLife over https" subtitle="This address isn't encrypted, so FiatLife won't sign you in here.">
+      <div className="space-y-3 text-sm">
+        <p>In StartOS, open FiatLife&apos;s Web UI and use one of the addresses that start with https://.</p>
+        <p>
+          If your browser warns about the certificate, this device doesn&apos;t trust your server yet. Start9 explains how to{" "}
+          <a className="text-accent underline" href="https://docs.start9.com/start-os/trust-ca.html" target="_blank" rel="noreferrer">
+            trust its certificate
+          </a>
+          .
+        </p>
+      </div>
+    </AuthCard>
   );
 }
 
