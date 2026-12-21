@@ -1,0 +1,365 @@
+//! FiatLife's tables (SCHEMA.md §2). The crate's own tables (accounts, files, links, jobs, …)
+//! come from `homebrew-server`'s migrations, which always run first.
+
+use homebrew_server::db::Migration;
+
+/// B §4's common columns, in the crate's order (SCHEMA §1.1).
+macro_rules! record_columns {
+    () => {
+        "
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  owner_user_id    TEXT NOT NULL REFERENCES users(id),
+  visibility       TEXT NOT NULL CHECK (visibility IN ('private', 'household')),
+  version          INTEGER NOT NULL DEFAULT 1,
+  change_seq       INTEGER NOT NULL,
+  created_utc      TEXT NOT NULL,
+  updated_utc      TEXT NOT NULL,
+  deleted_utc      TEXT,
+  created_by       TEXT NOT NULL,
+  updated_by       TEXT NOT NULL,
+  external_id      TEXT,
+  extensions_json  TEXT NOT NULL DEFAULT '{}',
+  creator_user_id  TEXT NOT NULL REFERENCES users(id),"
+    };
+}
+
+/// The three indexes every record table has (SCHEMA §1.1).
+macro_rules! record_indexes {
+    ($t:literal) => {
+        concat!(
+            "CREATE UNIQUE INDEX idx_", $t, "_external_id ON ", $t, " (household_id, creator_user_id, external_id)
+  WHERE external_id IS NOT NULL AND deleted_utc IS NULL;
+CREATE UNIQUE INDEX idx_", $t, "_change_seq ON ", $t, " (change_seq);
+CREATE INDEX idx_", $t, "_list ON ", $t, " (household_id, deleted_utc, created_utc DESC, id DESC);
+"
+        )
+    };
+}
+
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    id: "fiatlife_0001",
+    sql: concat!(
+        "CREATE TABLE companies (", record_columns!(), "
+  name             TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  normalized_name  TEXT NOT NULL,
+  linked_bill_id   TEXT REFERENCES bills(id),
+  is_archived      INTEGER NOT NULL DEFAULT 0 CHECK (is_archived IN (0, 1))
+);
+", record_indexes!("companies"), "
+CREATE UNIQUE INDEX idx_companies_name ON companies (household_id, owner_user_id, normalized_name)
+  WHERE deleted_utc IS NULL;
+",
+        "CREATE TABLE bills (", record_columns!(), "
+  name                        TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  amount                      TEXT NOT NULL,
+  subcategory                 TEXT NOT NULL CHECK (subcategory IN ('MORTGAGE_RENT','HOME_INSURANCE','INTERNET','PHONE','HOA',
+    'PROPERTY_TAX','ELECTRIC','GAS_HEATING','WATER_SEWER','TRASH',
+    'CAR_PAYMENT','CAR_INSURANCE','GAS_FUEL','CREDIT_CARD','STUDENT_LOAN',
+    'OTHER_LOAN','EDUCATION','FINANCE','FOOD','GAMING',
+    'HEALTH_WELLNESS','SUB_HOME','MUSIC','NEWS_MEDIA','PET_CARE',
+    'TRAVEL','SHOPPING','SOFTWARE','STREAMING','FIREARM',
+    'VEHICLE','OTHER_SUBSCRIPTION','GYM_FITNESS','MEDICAL','GROCERIES',
+    'CHILDCARE','PET','OTHER')),
+  legacy_category             TEXT,
+  frequency                   TEXT NOT NULL DEFAULT 'MONTHLY' CHECK (frequency IN
+                                ('WEEKLY','BIWEEKLY','MONTHLY','BIMONTHLY','QUARTERLY','SEMIANNUALLY','ANNUALLY')),
+  due_day                     INTEGER NOT NULL DEFAULT 1 CHECK (due_day BETWEEN 1 AND 31),
+  auto_pay                    INTEGER NOT NULL DEFAULT 0 CHECK (auto_pay IN (0, 1)),
+  renewal_date                TEXT,
+  initial_purchase_date       TEXT,
+  recurrence_unit             TEXT CHECK (recurrence_unit IS NULL OR recurrence_unit IN ('DAY','WEEK','MONTH','YEAR')),
+  recurrence_interval_count   INTEGER NOT NULL DEFAULT 1 CHECK (recurrence_interval_count >= 1),
+  recurrence_timezone         TEXT,
+  is_recurring                INTEGER NOT NULL DEFAULT 1 CHECK (is_recurring IN (0, 1)),
+  rate_valid_until            TEXT,
+  is_cancelled                INTEGER NOT NULL DEFAULT 0 CHECK (is_cancelled IN (0, 1)),
+  cancelled_utc               TEXT,
+  status_history_json         TEXT NOT NULL DEFAULT '[]',
+  account_name                TEXT,
+  notes                       TEXT,
+  is_paid                     INTEGER NOT NULL DEFAULT 0 CHECK (is_paid IN (0, 1)),
+  last_paid_date              TEXT,
+  credit_card_details_json    TEXT,
+  company_id                  TEXT REFERENCES companies(id),
+  biller_name                 TEXT,
+  credit_account_id           TEXT REFERENCES credit_accounts(id),
+  pay_from_bank_account_id    TEXT REFERENCES bank_accounts(id),
+  pay_from_credit_account_id  TEXT REFERENCES credit_accounts(id),
+  origin                      TEXT NOT NULL DEFAULT 'fiatlife' CHECK (origin IN ('fiatlife', 'cypherlog')),
+  person_user_id              TEXT REFERENCES users(id),
+  coverage                    TEXT NOT NULL DEFAULT 'none' CHECK (coverage IN ('none', 'full', 'partial')),
+  covered_amount              TEXT,
+  covered_by                  TEXT,
+  next_due_date               TEXT,
+  CHECK (visibility = 'household'),
+  CHECK ((coverage = 'partial') = (covered_amount IS NOT NULL))
+);
+", record_indexes!("bills"), "
+CREATE INDEX idx_bills_due ON bills (household_id, next_due_date) WHERE deleted_utc IS NULL;
+",
+        "CREATE TABLE bill_payments (", record_columns!(), "
+  bill_id     TEXT NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+  paid_date   TEXT NOT NULL,
+  amount      TEXT NOT NULL,
+  note        TEXT
+);
+", record_indexes!("bill_payments"), "
+CREATE INDEX idx_bill_payments_bill ON bill_payments (bill_id, paid_date DESC);
+",
+        "CREATE TABLE credit_accounts (", record_columns!(), "
+  name                         TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  account_type                 TEXT NOT NULL DEFAULT 'OTHER' CHECK (account_type IN
+                                 ('CREDIT_CARD','MORTGAGE','CAR_LOAN','STUDENT_LOAN','PERSONAL_LOAN','HELOC','RETIREMENT_LOAN','OTHER')),
+  institution                  TEXT,
+  account_number_last4         TEXT CHECK (account_number_last4 IS NULL OR length(account_number_last4) <= 4),
+  apr                          REAL NOT NULL DEFAULT 0,
+  standard_apr                 REAL,
+  promotional_apr              REAL,
+  promotional_apr_end_date     TEXT,
+  promotion_applies_to         TEXT CHECK (promotion_applies_to IS NULL OR promotion_applies_to IN ('PURCHASES','BALANCE_TRANSFER','BOTH')),
+  deferred_interest            INTEGER NOT NULL DEFAULT 0 CHECK (deferred_interest IN (0, 1)),
+  current_balance              TEXT NOT NULL DEFAULT '0',
+  statement_balance_as_of_utc  TEXT,
+  statement_amount_due         TEXT,
+  due_day                      INTEGER NOT NULL DEFAULT 1 CHECK (due_day BETWEEN 1 AND 31),
+  credit_limit                 TEXT NOT NULL DEFAULT '0',
+  minimum_payment_type         TEXT NOT NULL DEFAULT 'PERCENT_OF_BALANCE'
+                                 CHECK (minimum_payment_type IN ('FIXED','PERCENT_OF_BALANCE','FULL_BALANCE')),
+  minimum_payment_value        REAL NOT NULL DEFAULT 2.0,
+  original_principal           TEXT NOT NULL DEFAULT '0',
+  term_months                  INTEGER CHECK (term_months IS NULL OR term_months > 0),
+  monthly_payment_amount       TEXT,
+  start_date                   TEXT,
+  end_date                     TEXT,
+  annual_fee_amount            TEXT NOT NULL DEFAULT '0',
+  annual_fee_renewal_date      TEXT,
+  annual_fee_frequency         TEXT NOT NULL DEFAULT 'ANNUALLY',
+  home_price                   TEXT NOT NULL DEFAULT '0',
+  annual_property_tax          TEXT NOT NULL DEFAULT '0',
+  annual_home_insurance        TEXT NOT NULL DEFAULT '0',
+  monthly_hoa                  TEXT NOT NULL DEFAULT '0',
+  monthly_pmi                  TEXT NOT NULL DEFAULT '0',
+  extra_monthly_principal      TEXT NOT NULL DEFAULT '0',
+  property_tax_escrowed        INTEGER NOT NULL DEFAULT 1 CHECK (property_tax_escrowed IN (0, 1)),
+  home_insurance_escrowed      INTEGER NOT NULL DEFAULT 1 CHECK (home_insurance_escrowed IN (0, 1)),
+  hoa_escrowed                 INTEGER NOT NULL DEFAULT 0 CHECK (hoa_escrowed IN (0, 1)),
+  pmi_escrowed                 INTEGER NOT NULL DEFAULT 1 CHECK (pmi_escrowed IN (0, 1)),
+  payment_bill_id              TEXT REFERENCES bills(id),
+  annual_fee_bill_id           TEXT REFERENCES bills(id),
+  property_tax_bill_id         TEXT REFERENCES bills(id),
+  home_insurance_bill_id       TEXT REFERENCES bills(id),
+  hoa_bill_id                  TEXT REFERENCES bills(id),
+  pmi_bill_id                  TEXT REFERENCES bills(id),
+  notes                        TEXT,
+  simplefin_account_key        TEXT,
+  simplefin_balance            TEXT,
+  simplefin_balance_as_of_utc  TEXT,
+  joint INTEGER NOT NULL DEFAULT 0 CHECK (joint IN (0, 1))
+);
+", record_indexes!("credit_accounts"), "
+",
+        "CREATE TABLE bank_accounts (", record_columns!(), "
+  name                   TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  account_type           TEXT NOT NULL DEFAULT 'CHECKING' CHECK (account_type IN ('CHECKING','SAVINGS','RETIREMENT','INVESTMENT')),
+  balance                TEXT,
+  available_balance      TEXT,
+  balance_as_of_utc      TEXT,
+  simplefin_account_key  TEXT,
+  joint INTEGER NOT NULL DEFAULT 0 CHECK (joint IN (0, 1))
+);
+", record_indexes!("bank_accounts"), "
+CREATE UNIQUE INDEX idx_bank_accounts_simplefin ON bank_accounts (household_id, owner_user_id, simplefin_account_key)
+  WHERE simplefin_account_key IS NOT NULL AND deleted_utc IS NULL;
+",
+        "CREATE TABLE btc_wallets (", record_columns!(), "
+  name        TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  sats        INTEGER NOT NULL DEFAULT 0 CHECK (sats >= 0),
+  retirement  INTEGER NOT NULL DEFAULT 0 CHECK (retirement IN (0, 1)),
+  notes       TEXT,
+  joint INTEGER NOT NULL DEFAULT 0 CHECK (joint IN (0, 1))
+);
+", record_indexes!("btc_wallets"), "
+",
+        "CREATE TABLE cash_holdings (", record_columns!(), "
+  name    TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  amount  TEXT NOT NULL DEFAULT '0',
+  notes   TEXT,
+  joint INTEGER NOT NULL DEFAULT 0 CHECK (joint IN (0, 1))
+);
+", record_indexes!("cash_holdings"), "
+",
+        "CREATE TABLE goals (", record_columns!(), "
+  name                  TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  category              TEXT NOT NULL DEFAULT 'GENERAL_SAVINGS' CHECK (category IN
+                          ('EMERGENCY_FUND','RETIREMENT','HOUSE_DOWN_PAYMENT','CAR_PURCHASE','VACATION','WEDDING',
+                           'EDUCATION','DEBT_PAYOFF','GENERAL_SAVINGS','INVESTMENT','HOME_IMPROVEMENT','MEDICAL','OTHER')),
+  target_amount         TEXT NOT NULL DEFAULT '0',
+  current_amount        TEXT NOT NULL DEFAULT '0',
+  monthly_contribution  TEXT NOT NULL DEFAULT '0',
+  target_date           TEXT,
+  notes                 TEXT,
+  color                 TEXT NOT NULL DEFAULT '#4CAF50' CHECK (color GLOB '#[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]'),
+  joint INTEGER NOT NULL DEFAULT 0 CHECK (joint IN (0, 1))
+);
+", record_indexes!("goals"), "
+",
+        "CREATE TABLE monthly_budgets (", record_columns!(), "
+  period_month         TEXT NOT NULL CHECK (period_month GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+  categories_json      TEXT NOT NULL DEFAULT '[]'
+);
+", record_indexes!("monthly_budgets"), "
+CREATE UNIQUE INDEX idx_monthly_budgets_one ON monthly_budgets (household_id, owner_user_id)
+  WHERE deleted_utc IS NULL;
+",
+        "CREATE TABLE paycheck_settings (", record_columns!(), "
+  name                       TEXT NOT NULL DEFAULT 'My Salary',
+  pay_type                   TEXT NOT NULL DEFAULT 'HOURLY' CHECK (pay_type IN ('HOURLY','SALARY')),
+  hourly_rate                TEXT NOT NULL DEFAULT '0',
+  annual_salary              TEXT NOT NULL DEFAULT '0',
+  standard_hours_per_period  REAL NOT NULL DEFAULT 80,
+  overtime_hours             REAL NOT NULL DEFAULT 0,
+  overtime_multiplier        REAL NOT NULL DEFAULT 1.5,
+  pay_frequency              TEXT NOT NULL DEFAULT 'BIWEEKLY' CHECK (pay_frequency IN ('WEEKLY','BIWEEKLY','SEMIMONTHLY','MONTHLY')),
+  filing_status              TEXT NOT NULL DEFAULT 'SINGLE' CHECK (filing_status IN
+                               ('SINGLE','MARRIED_FILING_JOINTLY','MARRIED_FILING_SEPARATELY','HEAD_OF_HOUSEHOLD')),
+  state                      TEXT,
+  county                     TEXT,
+  allowances                 INTEGER NOT NULL DEFAULT 0 CHECK (allowances >= 0),
+  pre_tax_deductions_json    TEXT NOT NULL DEFAULT '[]',
+  post_tax_deductions_json   TEXT NOT NULL DEFAULT '[]',
+  direct_deposits_json       TEXT NOT NULL DEFAULT '[]',
+  tax_overrides_json         TEXT NOT NULL DEFAULT '{}',
+  first_payday_of_year       TEXT
+);
+", record_indexes!("paycheck_settings"), "
+CREATE UNIQUE INDEX idx_paycheck_settings_one ON paycheck_settings (household_id, owner_user_id)
+  WHERE deleted_utc IS NULL;
+",
+        "CREATE TABLE pay_changes (", record_columns!(), "
+  paycheck_settings_id       TEXT NOT NULL REFERENCES paycheck_settings(id) ON DELETE CASCADE,
+  effective_date             TEXT NOT NULL,
+  pay_type                   TEXT CHECK (pay_type IS NULL OR pay_type IN ('HOURLY','SALARY')),
+  hourly_rate                TEXT,
+  annual_salary              TEXT,
+  standard_hours_per_period  REAL,
+  note                       TEXT
+);
+", record_indexes!("pay_changes"), "
+CREATE INDEX idx_pay_changes_settings ON pay_changes (paycheck_settings_id, effective_date);
+",
+        "CREATE TABLE paychecks (", record_columns!(), "
+  paycheck_settings_id         TEXT NOT NULL REFERENCES paycheck_settings(id) ON DELETE CASCADE,
+  pay_date                     TEXT NOT NULL,
+  gross_pay                    TEXT NOT NULL,
+  net_pay                      TEXT NOT NULL,
+  total_taxes                  TEXT,
+  total_pre_tax_deductions     TEXT,
+  total_post_tax_deductions    TEXT,
+  overtime_hours               REAL,
+  notes                        TEXT,
+  earnings_json                TEXT NOT NULL DEFAULT '[]',
+  taxes_json                   TEXT NOT NULL DEFAULT '[]',
+  pre_tax_deductions_json      TEXT NOT NULL DEFAULT '[]',
+  post_tax_deductions_json     TEXT NOT NULL DEFAULT '[]',
+  employer_contributions_json  TEXT NOT NULL DEFAULT '[]',
+  auto_generated               INTEGER NOT NULL DEFAULT 0 CHECK (auto_generated IN (0, 1))
+);
+", record_indexes!("paychecks"), "
+CREATE INDEX idx_paychecks_settings ON paychecks (paycheck_settings_id, pay_date DESC);
+",
+        "CREATE TABLE record_files (
+  id            TEXT PRIMARY KEY,
+  household_id  TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  record_type   TEXT NOT NULL,
+  record_id     TEXT NOT NULL,
+  role          TEXT NOT NULL CHECK (role IN ('attachment', 'statement', 'paystub')),
+  sha256        TEXT NOT NULL CHECK (length(sha256) = 64),
+  status        TEXT NOT NULL DEFAULT 'stored' CHECK (status IN ('stored', 'missing')),
+  name          TEXT,
+  mime          TEXT,
+  bytes         INTEGER,
+  meta_json     TEXT NOT NULL DEFAULT '{}',
+  position      INTEGER NOT NULL DEFAULT 0,
+  created_utc   TEXT NOT NULL,
+  created_by    TEXT NOT NULL
+);
+CREATE INDEX idx_record_files_record ON record_files (record_id);
+CREATE UNIQUE INDEX idx_record_files_once ON record_files (record_id, role, sha256);
+",
+        "CREATE TABLE simplefin_connections (
+  household_id        TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id             TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  credential_id       TEXT NOT NULL REFERENCES credentials(id) ON DELETE CASCADE,
+  connected_utc       TEXT NOT NULL,
+  last_fetched_utc    TEXT,
+  last_result         TEXT CHECK (last_result IS NULL OR last_result IN ('ok', 'failed', 'needs_reentry')),
+  fetches_today       INTEGER NOT NULL DEFAULT 0,
+  fetch_day           TEXT,
+  imported_from       TEXT,
+  PRIMARY KEY (household_id, user_id)
+);
+",
+        "CREATE TABLE simplefin_accounts (
+  household_id        TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id             TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_key         TEXT NOT NULL,
+  name                TEXT,
+  institution         TEXT,
+  balance             TEXT,
+  available_balance   TEXT,
+  balance_date_utc    TEXT,
+  seen_utc            TEXT NOT NULL,
+  PRIMARY KEY (household_id, user_id, account_key)
+);
+",
+        "
+-- Notices already queued (SCHEMA §7): a notice goes once per key, even after old jobs are pruned.
+CREATE TABLE due_notices (
+  key          TEXT PRIMARY KEY,
+  household_id TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  created_utc  TEXT NOT NULL
+);
+"
+    ),
+}, Migration {
+    id: "fiatlife_0002",
+    sql: "
+CREATE TABLE import_runs (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES users(id),
+  started_utc      TEXT NOT NULL,
+  finished_utc     TEXT,
+  dry_run          INTEGER NOT NULL CHECK (dry_run IN (0, 1)),
+  zip_sha256       TEXT NOT NULL,
+  export_pubkey    TEXT NOT NULL,
+  exported_at      TEXT NOT NULL,
+  export_complete  INTEGER NOT NULL CHECK (export_complete IN (0, 1)),
+  status           TEXT NOT NULL CHECK (status IN ('ok', 'refused', 'failed')),
+  report_json      TEXT NOT NULL          -- §8.6; counts, ids and d-tags only
+);
+
+-- One row per (household, person, relay address) ever imported. Written only by non-dry runs.
+CREATE TABLE import_items (
+  household_id   TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id        TEXT NOT NULL REFERENCES users(id),
+  address        TEXT NOT NULL,           -- '<kind>:<pubkey>:<d tag>'
+  event_id       TEXT NOT NULL,           -- the version imported
+  ef_type        TEXT NOT NULL,
+  outcome        TEXT NOT NULL,
+  target_type    TEXT,                    -- the main row it became, when any
+  target_id      TEXT,
+  old_id         TEXT,                    -- the client id references used (§8.4)
+  first_run_id   TEXT NOT NULL REFERENCES import_runs(id),
+  PRIMARY KEY (household_id, user_id, address)
+);
+",
+}, Migration {
+    id: "fiatlife_0003",
+    // When SimpleFIN was last asked (whatever came of it), and failures in a row.
+    sql: "
+ALTER TABLE simplefin_connections ADD COLUMN last_attempt_utc TEXT;
+ALTER TABLE simplefin_connections ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+",
+}];

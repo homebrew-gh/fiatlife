@@ -1,0 +1,290 @@
+{
+ "types": {
+  "bill": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 1,
+    "live": 2,
+    "records": 4,
+    "tombstoned": 1,
+    "versions": 4
+   },
+   "outcomes": {
+    "refused_failed": 1,
+    "skipped_tombstone": 1,
+    "written": 2
+   }
+  },
+  "biller": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 2,
+    "records": 2,
+    "tombstoned": 0,
+    "versions": 2
+   },
+   "outcomes": {
+    "written": 2
+   }
+  },
+  "btc": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "budget": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "cash": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "credit": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "cypherlog_deleted": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 0,
+    "records": 1,
+    "tombstoned": 1,
+    "versions": 1
+   },
+   "outcomes": {
+    "skipped_tombstone": 1
+   }
+  },
+  "cypherlog_subscription": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 3,
+    "records": 3,
+    "tombstoned": 0,
+    "versions": 3
+   },
+   "outcomes": {
+    "skipped_deleted_by_cypherlog": 1,
+    "written": 2
+   }
+  },
+  "futuretype": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "refused_unknown_type": 1
+   }
+  },
+  "goal": {
+   "in_export": {
+    "deleted_by_kind5": 1,
+    "failed": 0,
+    "live": 3,
+    "records": 3,
+    "tombstoned": 0,
+    "versions": 3
+   },
+   "outcomes": {
+    "written": 3
+   }
+  },
+  "salary": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "settings/app": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "settings/bank": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "settings/simplefin": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "written": 1
+   }
+  },
+  "subscription_legacy": {
+   "in_export": {
+    "deleted_by_kind5": 0,
+    "failed": 0,
+    "live": 1,
+    "records": 1,
+    "tombstoned": 0,
+    "versions": 1
+   },
+   "outcomes": {
+    "merged": 1
+   }
+  }
+ },
+ "rows": {
+  "bank_accounts": 1,
+  "bill_payments": 3,
+  "bills": 4,
+  "btc_wallets": 1,
+  "cash_holdings": 1,
+  "companies": 2,
+  "credit_accounts": 1,
+  "goals": 3,
+  "monthly_budgets": 1,
+  "pay_changes": 1,
+  "paycheck_settings": 1,
+  "paychecks": 2
+ },
+ "expected_in_app": {
+  "bank_accounts": 1,
+  "bill_payments": 3,
+  "bills": 4,
+  "btc_wallets": 1,
+  "cash_holdings": 1,
+  "companies": 2,
+  "credit_accounts": 1,
+  "goals": 3,
+  "monthly_budgets": 1,
+  "pay_changes": 1,
+  "paycheck_settings": 1,
+  "paychecks": 2
+ },
+ "files": {
+  "referenced": 4,
+  "in_zip": 3,
+  "stored": 3,
+  "missing": 1
+ },
+ "simplefin": "stored",
+ "needs_look": {
+  "blossom_url_dropped": [
+   {
+    "d_tag": "fiatlife/settings/app"
+   }
+  ],
+  "budget_categories_dropped": [],
+  "changed_since_import": [],
+  "dangling_refs": [
+   {
+    "d_tag": "fiatlife/bill/b-card",
+    "field": "payFromBankAccountId"
+   }
+  ],
+  "duplicate_company_names": [
+   {
+    "d_tag": "fiatlife/biller/co-power-2"
+   }
+  ],
+  "duplicate_simplefin_keys": [],
+  "filled_in": [],
+  "index_parts": [],
+  "live_but_deleted_by_kind5": [
+   {
+    "d_tag": "fiatlife/goal/g-kind5"
+   }
+  ],
+  "non_midnight_dates": [
+   {
+    "d_tag": "fiatlife/goal/g-2",
+    "field": "targetDate"
+   }
+  ],
+  "problems": [],
+  "read_from_tags_only": [],
+  "refused": [
+   {
+    "d_tag": "fiatlife/bill/b-broken"
+   },
+   {
+    "d_tag": "fiatlife/futuretype/x"
+   }
+  ],
+  "rounded_money": [
+   {
+    "d_tag": "fiatlife/goal/g-1",
+    "field": "currentAmount"
+   }
+  ],
+  "unknown_enums": [],
+  "unnamed": [],
+  "unplaced_files": []
+ }
+}
