@@ -20,16 +20,10 @@ export function CompanyHistoryRoute() {
   const { billers } = useBillersData();
   const [showArchived, setShowArchived] = useState(false);
 
-  const history = useMemo(() => {
-    const cypherIds = new Set(
-      allBills.filter((b) => b.isCypherLog).map((b) => b.bill.id),
-    );
-    return buildCompanyHistory(
-      allBills.map((b) => b.bill),
-      billers,
-      cypherIds,
-    );
-  }, [allBills, billers]);
+  const history = useMemo(
+    () => buildCompanyHistory(allBills.map((b) => b.bill), billers),
+    [allBills, billers],
+  );
 
   const companies = history.companies.filter((c) =>
     showArchived ? c.isArchived : !c.isArchived,

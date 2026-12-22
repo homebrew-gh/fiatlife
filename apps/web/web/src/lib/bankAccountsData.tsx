@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, api } from "./api";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { useOptionalNotices } from "./notices";
 import {
   BANK_ACCOUNT_D_TAG_PREFIX,
   bankAccountDTag,
@@ -41,7 +41,7 @@ export function BankAccountsDataProvider({ children }: { children: ReactNode }) 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const accountsRef = useRef(accounts);
   useEffect(() => {
@@ -103,7 +103,7 @@ export function BankAccountsDataProvider({ children }: { children: ReactNode }) 
           d_tag: bankAccountDTag(normalized.id),
           plaintext: serializeBankAccount(normalized),
         });
-        refresh({ afterPublish: true });
+        saved();
         return normalized;
       } catch (e) {
         setAccounts((list) => {
@@ -118,7 +118,7 @@ export function BankAccountsDataProvider({ children }: { children: ReactNode }) 
         setSaving(false);
       }
     },
-    [notify, refresh, sortAccounts],
+    [notify, saved, sortAccounts],
   );
 
   const deleteAccount = useCallback(
@@ -132,7 +132,7 @@ export function BankAccountsDataProvider({ children }: { children: ReactNode }) 
           d_tag: bankAccountDTag(account.id),
           plaintext: JSON.stringify({ deleted: true }),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setAccounts((list) => {
           const without = list.filter((a) => a.id !== account.id);
@@ -146,7 +146,7 @@ export function BankAccountsDataProvider({ children }: { children: ReactNode }) 
         setSaving(false);
       }
     },
-    [notify, refresh, sortAccounts],
+    [notify, saved, sortAccounts],
   );
 
   const value = useMemo(

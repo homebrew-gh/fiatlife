@@ -1,14 +1,14 @@
-/** The app on FiatLife's own server: sign-in, then the same screens as before. */
+/** The app: sign-in, then the screens. */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { appRoutes } from "../App";
 import { AuthCard } from "../components/AuthCard";
 import { SegmentedControl } from "../components/ui";
 import { household } from "../lib/server/session";
 import { parseSalaryRecord } from "../lib/salary";
 import { useView, ViewContext, type View } from "../lib/view";
 import { AppFrame } from "../routes/AppShell";
+import { appRoutes } from "../routes/appRoutes";
 import { ServerSettings } from "./ServerSettings";
 import { SessionProvider, useHousehold, useSession } from "./SessionContext";
 import { FirstHousehold, Join, ResetPassword, SignIn } from "./SignIn";

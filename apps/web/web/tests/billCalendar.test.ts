@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Bill, BillWithSource } from "../src/lib/bill";
+import type { Bill, BillItem } from "../src/lib/bill";
 import { dueEntries, paidByMonth, stillToPay, yearChange, yearlyCost } from "../src/lib/billCalendar";
 import { buildDebtPlan, parseSavedPlan } from "../src/lib/debtPlanner";
 import { defaultGoal, goalMonthlyNeeded, goalMonthsToDate } from "../src/lib/goal";
@@ -7,12 +7,11 @@ import { parseHistory } from "../src/lib/netWorthHistory";
 
 const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
 const NOW = at(2026, 12, 21);
-const bill = (b: Partial<Bill>): BillWithSource => ({
+const bill = (b: Partial<Bill>): BillItem => ({
   bill: { id: "b", name: "Water", amount: 60, frequency: "MONTHLY", dueDay: 28, createdAt: at(2025, 1, 1), ...b } as Bill,
-  source: "NATIVE",
   dTag: "",
 });
-const seen = (b: BillWithSource, month: number, now = NOW) => dueEntries([b], [], month, now).map((e) => [new Date(e.date).getDate(), e.state, e.amount]);
+const seen = (b: BillItem, month: number, now = NOW) => dueEntries([b], [], month, now).map((e) => [new Date(e.date).getDate(), e.state, e.amount]);
 
 describe("bills by day", () => {
   it("shows what is coming as due", () => {

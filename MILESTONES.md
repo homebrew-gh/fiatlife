@@ -203,8 +203,8 @@ Mempool price, backup, restore with a resync, account reset, and 0.4's files lef
 `state.json` and `cookie.key` is the **Remove Old Key** action, which Sam runs after confirming the key
 is in a signer. Releases come from one hand-started GitHub workflow (`docs/RELEASE_GUIDE.md`).
 Left, all on the box: installing over 0.4.0:19, the actions run from StartOS, each address it lists
-(Tor in Tor Browser included), a StartOS backup and restore, and M3's real import. `apps/web/server` is
-deleted after that.
+(Tor in Tor Browser included), a StartOS backup and restore, and M3's real import. `apps/web/server` and
+the relay code in both apps were deleted on 22 Dec 2026, when Sam asked for it.
 
 ## M8. Cards and links across apps
 

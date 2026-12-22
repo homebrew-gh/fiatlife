@@ -10,8 +10,8 @@ import {
 } from "react";
 import { ApiError, api } from "./api";
 import { useBillsData } from "./billsData";
-import { useOptionalSyncStatus } from "./syncStatus";
-import { uploadBlob } from "./blossom";
+import { useOptionalNotices } from "./notices";
+import { uploadFile } from "./files";
 import {
   ensureBillsForAccount,
   inferCreditPaymentFromBalanceDrop,
@@ -89,7 +89,7 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const accountsRef = useRef(accounts);
   const legacyMigrationAttempts = useRef(new Set<string>());
@@ -102,8 +102,7 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
       getBillById,
       getBillsLinkedToAccount,
       getAllBills: () => bills.map((item) => item.bill),
-      saveBill: (bill, source = "NATIVE", dTag) =>
-        saveBill(bill, source, dTag),
+      saveBill,
       deleteBill,
     }),
     [bills, getBillById, getBillsLinkedToAccount, saveBill, deleteBill],
@@ -148,7 +147,7 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
           d_tag: creditAccountDTag(account.id),
           plaintext: serializeCreditAccount(account),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setAccounts((list) => {
           const without = list.filter((a) => a.id !== account.id);
@@ -158,7 +157,7 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
         throw e;
       }
     },
-    [notify, refresh],
+    [notify, saved],
   );
 
   const persistWithBilling = useCallback(
@@ -224,7 +223,6 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
     if (loading || billsLoading) return;
     const candidates = bills.filter(
       (item) =>
-        item.source === "NATIVE" &&
         item.bill.creditCardDetails != null &&
         !item.bill.linkedCreditAccountId &&
         !legacyMigrationAttempts.current.has(item.bill.id) &&
@@ -273,8 +271,6 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
               creditCardDetails: null,
               updatedAt: Date.now(),
             },
-            item.source,
-            item.dTag,
           );
         } catch {
           legacyMigrationAttempts.current.delete(item.bill.id);
@@ -343,8 +339,6 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
                 lastPaidDate: now,
                 updatedAt: now,
               },
-              linked.source,
-              linked.dTag,
             );
           }
         }
@@ -424,7 +418,7 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
           d_tag: creditAccountDTag(account.id),
           plaintext: JSON.stringify({ deleted: true }),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setAccounts((list) => {
           const without = list.filter((a) => a.id !== account.id);
@@ -438,22 +432,22 @@ function DebtDataProviderInner({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [deleteBill, getBillById, getBillsLinkedToAccount, notify, refresh],
+    [deleteBill, getBillById, getBillsLinkedToAccount, notify, saved],
   );
 
   const attachStatement = useCallback(
     async (account: CreditAccount, file: File) => {
-      const descriptor = await uploadBlob(file);
+      const hash = await uploadFile(file);
       const now = Date.now();
       const entry: StatementEntry = {
-        hash: descriptor.sha256,
+        hash,
         addedAt: now,
         label: file.name || "Statement",
       };
       const updated = {
         ...account,
         statementEntries: [...account.statementEntries, entry],
-        attachmentHashes: [...account.attachmentHashes, descriptor.sha256],
+        attachmentHashes: [...account.attachmentHashes, hash],
       };
       return saveAccount(updated);
     },

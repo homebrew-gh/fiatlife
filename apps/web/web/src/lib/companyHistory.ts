@@ -65,13 +65,11 @@ export function companyForBill(
 export function buildCompanyHistory(
   allBills: Bill[],
   billers: Biller[],
-  cypherBillIds: Set<string>,
 ): {
   companies: CompanyHistoryRow[];
   paymentsByCompanyKey: Map<string, CompanyPaymentRow[]>;
   statementsByCompanyKey: Map<string, CompanyStatementRow[]>;
   billsByCompanyKey: Map<string, Bill[]>;
-  cypherBillIds: Set<string>;
 } {
   const billersById = new Map(billers.map((b) => [b.id, b]));
   const archivedKeys = new Set(
@@ -163,6 +161,5 @@ export function buildCompanyHistory(
     paymentsByCompanyKey,
     statementsByCompanyKey,
     billsByCompanyKey,
-    cypherBillIds,
   };
 }

@@ -1,4 +1,3 @@
-import { OWN_SERVER } from "../../lib/api";
 import { useState } from "react";
 import type { SimpleFinAccount } from "../../lib/api";
 import {
@@ -99,8 +98,8 @@ export function SimpleFinSection({ accounts }: { accounts: BankAccount[] }) {
       <div>
         <h2 className="font-medium text-body">Bank Sync (SimpleFIN)</h2>
         <p className="text-sm text-muted mt-1">
-          Read-only balances{OWN_SERVER ? " and transactions" : ""} from SimpleFIN Bridge. The access token stays
-          encrypted on this server and is never sent to your browser{OWN_SERVER ? "" : " or relay"}.
+          Read-only balances and transactions from SimpleFIN Bridge. The access token stays
+          encrypted on this server and is never sent to your browser.
         </p>
       </div>
 

@@ -3,7 +3,7 @@
 **Export everything** (web app → Settings) downloads one zip holding all of a user's FiatLife data
 from the relay-based app. FiatLife's rebuilt server imports this file instead of reading relays, so
 the rebuilt server never needs the user's nsec. This document is the contract between the two:
-change it only together with `apps/web/server/src/export.rs` and `format`.
+the exporter that wrote it (`apps/web/server/src/export.rs`) was removed in December 2026 and is in the Git history.
 
 The export is read-only. It sends relays only `REQ`, `CLOSE` and NIP-42 `AUTH`, and sends Blossom
 only `GET`. It publishes nothing and deletes nothing.

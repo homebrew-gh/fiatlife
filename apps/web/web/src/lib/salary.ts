@@ -206,7 +206,7 @@ export type PaycheckLogEntry = {
   postTaxDeductions?: PaycheckLineItem[];
   /** Employer-side contributions (401k match, HSA) — tracked, not part of net. */
   employerContributions?: PaycheckLineItem[];
-  /** Blossom hash + label of an attached paystub image/PDF. */
+  /** File hash + label of an attached paystub image/PDF. */
   attachmentHash?: string;
   attachmentLabel?: string;
   /** True when created via bulk "Generate missing" from calculator estimates. */
@@ -2190,48 +2190,6 @@ export function parseSalaryRecord(plaintext: string): SalaryConfig | null {
   } catch {
     return null;
   }
-}
-
-/** Prevent a stale empty local copy from wiping paycheck logs on the relay. */
-export function mergeSalaryConfigPreserveLogs(
-  incoming: SalaryConfig,
-  existing: Partial<SalaryConfig> | null | undefined,
-): SalaryConfig {
-  if (!existing) return normalizeSalaryConfig(incoming);
-
-  let merged: SalaryConfig = incoming;
-  const incomingLogs = incoming.paycheckLog ?? [];
-  const existingLogs = existing.paycheckLog ?? [];
-  if (incomingLogs.length === 0 && existingLogs.length > 0) {
-    merged = { ...merged, paycheckLog: existingLogs };
-  }
-  if (!incoming.id && existing.id) {
-    merged = { ...merged, id: existing.id };
-  }
-  const incomingHistory = incoming.payRateHistory ?? [];
-  const existingHistory = existing.payRateHistory ?? [];
-  if (incomingHistory.length === 0 && existingHistory.length > 0) {
-    merged = { ...merged, payRateHistory: existingHistory };
-  }
-  return normalizeSalaryConfig(merged);
-}
-
-/** Merge all relay salary copies (by JSON `updatedAt`) preserving paycheck logs. */
-export function resolveSalaryConfigFromAppDataRecords(
-  records: Array<{ d_tag?: string | null; plaintext?: string | null }>,
-): SalaryConfig | null {
-  const configs = records
-    .filter((r) => r.d_tag === SALARY_D_TAG && r.plaintext)
-    .map((r) => parseSalaryRecord(r.plaintext!))
-    .filter((c): c is SalaryConfig => c != null);
-  if (configs.length === 0) return null;
-
-  const sorted = [...configs].sort((a, b) => a.updatedAt - b.updatedAt);
-  let merged = sorted[0]!;
-  for (let i = 1; i < sorted.length; i++) {
-    merged = mergeSalaryConfigPreserveLogs(sorted[i]!, merged);
-  }
-  return merged;
 }
 
 export function normalizeSalaryConfig(

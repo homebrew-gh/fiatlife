@@ -20,7 +20,7 @@ import {
   isPaidForCurrentCycle,
   upcomingDueDates,
   type Bill,
-  type BillWithSource,
+  type BillItem,
 } from "../../lib/bill";
 import { dueEntries, paidByMonth, stillToPay, yearChange, yearlyCost, type DueEntry, type DueState } from "../../lib/billCalendar";
 import { useBillersData } from "../../lib/billersData";
@@ -67,8 +67,8 @@ export function BillsTab() {
   const [month, setMonth] = useState(() => firstOfMonth(now));
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<BillWithSource | "new" | null>(null);
-  const [paying, setPaying] = useState<BillWithSource | null>(null);
+  const [sheet, setSheet] = useState<BillItem | "new" | null>(null);
+  const [paying, setPaying] = useState<BillItem | null>(null);
   const [balanceOf, setBalanceOf] = useState<CreditAccount | null>(null);
   const [autopay, setAutopay] = useState<"unseen" | "open" | "dismissed">("unseen");
   const [refreshing, setRefreshing] = useState(false);
@@ -96,7 +96,7 @@ export function BillsTab() {
 
   // The one picked, or else the next one to pay.
   const selected = active.find((b) => b.bill.id === picked) ?? entries.find((e) => e.state === "late" || e.state === "due")?.item ?? matching[0];
-  const pick = (item: BillWithSource) => {
+  const pick = (item: BillItem) => {
     // On a narrow window the panel is far below: open the bill's page instead.
     if (window.innerWidth < 1024) navigate(`/app/bills/${item.bill.id}`);
     else setPicked(item.bill.id);
@@ -208,7 +208,7 @@ export function BillsTab() {
 const STATE_NAMES: Record<DueState, string> = { paid: "Paid", late: "Past due", due: "Due", past: "No payment saved" };
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function Calendar({ month, now, entries, paydays, selected, onPick }: { month: number; now: number; entries: DueEntry[]; paydays: number[]; selected?: string; onPick: (b: BillWithSource) => void }) {
+function Calendar({ month, now, entries, paydays, selected, onPick }: { month: number; now: number; entries: DueEntry[]; paydays: number[]; selected?: string; onPick: (b: BillItem) => void }) {
   const first = new Date(month);
   const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   const isToday = (day: number) => new Date(now).toDateString() === new Date(first.getFullYear(), first.getMonth(), day).toDateString();
@@ -250,7 +250,7 @@ function Calendar({ month, now, entries, paydays, selected, onPick }: { month: n
   );
 }
 
-function List({ entries, now, selected, saving, onPick, onPay }: { entries: DueEntry[]; now: number; selected?: string; saving: boolean; onPick: (b: BillWithSource) => void; onPay: (b: BillWithSource) => void }) {
+function List({ entries, now, selected, saving, onPick, onPay }: { entries: DueEntry[]; now: number; selected?: string; saving: boolean; onPick: (b: BillItem) => void; onPay: (b: BillItem) => void }) {
   if (entries.length === 0) return <p className="text-sm text-muted">Nothing due this month.</p>;
   const today = new Date(now).setHours(0, 0, 0, 0);
   // What is still to pay comes first.
@@ -288,7 +288,7 @@ function List({ entries, now, selected, saving, onPick, onPay }: { entries: DueE
 }
 
 function BillPanel({ item, account, entry, payFrom, company, amount, now, saving, onPay, onUnpay, onEdit, onBalance, className }: {
-  item: BillWithSource;
+  item: BillItem;
   account?: CreditAccount;
   /** The date still to pay this month. */
   entry?: DueEntry;
@@ -345,7 +345,7 @@ function BillPanel({ item, account, entry, payFrom, company, amount, now, saving
   );
 }
 
-function Costs({ items, accounts, bankAccounts, now, onPick }: { items: BillWithSource[]; accounts: CreditAccount[]; bankAccounts: { id: string; name: string }[]; now: number; onPick: (b: BillWithSource) => void }) {
+function Costs({ items, accounts, bankAccounts, now, onPick }: { items: BillItem[]; accounts: CreditAccount[]; bankAccounts: { id: string; name: string }[]; now: number; onPick: (b: BillItem) => void }) {
   const rows = useMemo(
     () =>
       items

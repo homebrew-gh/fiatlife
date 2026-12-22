@@ -29,7 +29,7 @@ describe("what the household carries", () => {
 
   it("the home page's bills leave out the covered part, and still list the bill in full", () => {
     const now = new Date(2026, 11, 3).getTime();
-    const items = [bill({ id: "a", coverage: "full" }), bill({ id: "b" })].map((b) => ({ bill: b, source: "NATIVE" as const, dTag: "", isCypherLog: false }));
+    const items = [bill({ id: "a", coverage: "full" }), bill({ id: "b" })].map((b) => ({ bill: b, dTag: "" }));
     const d = computeDashboardState({ salary: null, calculation: null, bills: items, goals: [], now });
     expect(d.monthlyBills).toBe(90);
     expect(d.upcomingBills.map((b) => b.amount)).toEqual([90, 90]);

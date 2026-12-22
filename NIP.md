@@ -1,5 +1,7 @@
 # FiatLife — Nostr protocol (NIP) usage
 
+> **History.** This describes the relay versions, up to 0.4 (web) and 1.x (Android). Nothing in the current apps works this way.
+
 This document describes how **FiatLife** uses the Nostr protocol for storing and syncing app data. It is intended for developers, integrators, and anyone building on the same relay data (e.g. [CypherLog](https://github.com/homebrew-gh/CypherLog) subscription integration).
 
 ## Overview

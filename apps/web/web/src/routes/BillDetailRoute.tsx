@@ -190,11 +190,6 @@ export function BillDetailRoute() {
             Cancelled
           </span>
         ) : null}
-        {item.source === "CYPHERLOG" ? (
-          <span className="text-xs px-2 py-0.5 rounded-pill bg-surfaceVariant text-muted">
-            CypherLog
-          </span>
-        ) : null}
       </div>
 
       {mortgageSnap ? (

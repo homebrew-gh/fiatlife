@@ -1,12 +1,11 @@
 /** What the household's transactions came to, shared by Home, Spending and the budget. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { OWN_SERVER } from "./api";
 import { currentPeriodMonth } from "./budget";
 import { useSimpleFinData } from "./simplefinData";
 import { listSpending, type SpendingMonth } from "./transactions";
 
 type Value = {
-  /** The last six months, this one last. Null until known, and always on a relay. */
+  /** The last six months, this one last. Null until known. */
   months: SpendingMonth[] | null;
   /** Whether any transaction has come in: without one, the budget is kept by hand. */
   hasAny: boolean;
@@ -27,7 +26,6 @@ export function SpendingDataProvider({ children }: { children: ReactNode }) {
 
   // An agent, or someone else, may have sorted some while this page was in the background.
   useEffect(() => {
-    if (!OWN_SERVER) return;
     const back = () => document.visibilityState === "visible" && changed();
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
@@ -37,7 +35,6 @@ export function SpendingDataProvider({ children }: { children: ReactNode }) {
   }, [fetched, changed]);
 
   useEffect(() => {
-    if (!OWN_SERVER) return;
     let live = true;
     listSpending(6).then((m) => live && setMonths(m), () => {}); // what was known stays
     return () => {

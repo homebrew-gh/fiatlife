@@ -401,24 +401,6 @@ html.dark {
     color: var(--fl-success);
   }
 
-  .sync-badge-pending {
-    background-color: var(--fl-surface-variant);
-    color: var(--fl-on-surface);
-    border: 1px solid var(--fl-outline);
-  }
-
-  .sync-badge-error {
-    background-color: var(--fl-badge-error-bg);
-    color: var(--fl-error);
-    border: 1px solid var(--fl-error);
-  }
-
-  .sync-spinner {
-    @apply inline-block h-3.5 w-3.5 rounded-full border-2 border-current;
-    border-top-color: transparent;
-    animation: sync-spin 0.7s linear infinite;
-  }
-
   .toast-error {
     background-color: var(--fl-badge-error-bg);
     color: var(--fl-error);
@@ -467,11 +449,5 @@ html.dark {
   .badge-autopay {
     background-color: var(--fl-primary-container);
     color: var(--fl-on-primary-container);
-  }
-}
-
-@keyframes sync-spin {
-  to {
-    transform: rotate(360deg);
   }
 }

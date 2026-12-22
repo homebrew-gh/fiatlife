@@ -12,8 +12,7 @@ import com.fiatlife.app.data.server.Person
 import com.fiatlife.app.domain.model.BankAccount
 import com.fiatlife.app.domain.model.Bill
 import com.fiatlife.app.domain.model.BillPayment
-import com.fiatlife.app.domain.model.BillSource
-import com.fiatlife.app.domain.model.BillWithSource
+import com.fiatlife.app.domain.model.BillItem
 import com.fiatlife.app.domain.model.Biller
 import com.fiatlife.app.domain.model.CreditAccount
 import com.fiatlife.app.domain.model.CreditStatementUpdate
@@ -64,8 +63,8 @@ class BillDetailViewModel @Inject constructor(
 
     val people: StateFlow<List<Person>> = view.people.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val billWithSource: StateFlow<BillWithSource?> = repository.getBillById(billId).map { bill ->
-        bill?.let { BillWithSource(it, BillSource.NATIVE, null) }
+    val billWithSource: StateFlow<BillItem?> = repository.getBillById(billId).map { bill ->
+        bill?.let { BillItem(it) }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -141,7 +140,7 @@ class BillDetailViewModel @Inject constructor(
         }
     }
 
-    fun deleteBill(item: BillWithSource) {
+    fun deleteBill(item: BillItem) {
         viewModelScope.launch {
             item.bill.linkedBillerId?.let { billerId ->
                 billerRepository.unlinkIfLinkedToBill(billerId, item.bill.id)

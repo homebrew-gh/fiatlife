@@ -35,7 +35,7 @@ import com.fiatlife.app.domain.model.CreditCardMinPaymentType
 import com.fiatlife.app.domain.model.StatementEntry
 import com.fiatlife.app.domain.model.Bill
 import com.fiatlife.app.domain.model.BillSubcategory
-import com.fiatlife.app.domain.model.BillWithSource
+import com.fiatlife.app.domain.model.BillItem
 import com.fiatlife.app.domain.model.label
 import com.fiatlife.app.ui.navigation.Screen
 import androidx.compose.foundation.clickable
@@ -557,7 +557,7 @@ fun BillsScreen(
 
 @Composable
 private fun CreditLoanPaymentDialog(
-    item: BillWithSource,
+    item: BillItem,
     currentBalance: Double,
     defaultAmount: Double,
     onDismiss: () -> Unit,
@@ -690,7 +690,7 @@ private enum class CreditCardPaymentMode {
 
 @Composable
 private fun BillListCard(
-    item: BillWithSource,
+    item: BillItem,
     cardById: Map<String, BillCardUiModel>,
     onClick: () -> Unit,
     onMarkPaid: () -> Unit,

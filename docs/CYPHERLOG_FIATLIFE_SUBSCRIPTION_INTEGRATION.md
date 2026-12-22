@@ -1,5 +1,7 @@
 # Feasibility: CypherLog ↔ FiatLife subscription / bills integration
 
+> **History.** This describes the relay versions, up to 0.4 (web) and 1.x (Android). Nothing in the current apps works this way.
+
 This doc outlines whether and how **subscription** events from **[CypherLog](https://github.com/homebrew-gh/CypherLog)** (home management hub: appliances, vehicles, subscriptions, warranties, etc.) could be pulled into the **Bills** section of FiatLife, and whether updates could flow **both ways** (FiatLife ↔ CypherLog). No code—only feasibility and design thinking.
 
 **CypherLog protocol reference:** CypherLog documents its Nostr event kinds and schemas in **[NIP.md](https://github.com/homebrew-gh/CypherLog/blob/main/NIP.md)**. Subscriptions use **kind 37004** (addressable). Each subscription has a `d` tag (UUID), and tags such as `name`, `subscription_type`, `cost`, `currency`, `billing_frequency`, `company_id` / `company_name`, `linked_asset_*`, `notes`. Optional **NIP-44** encryption is used for sensitive categories (content field). Billing frequencies include `weekly`, `monthly`, `quarterly`, `semi-annually`, `annually`, `one-time`. This gives a concrete schema to map into FiatLife’s bill model (name, amount, frequency, due day, etc.).

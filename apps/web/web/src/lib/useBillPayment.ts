@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import type { BillWithSource } from "./bill";
+import type { BillItem } from "./bill";
 import { useBillsData } from "./billsData";
 import { useDebtData } from "./debtData";
 import { balanceAfterPayment } from "./mortgage";
@@ -16,7 +16,7 @@ export function useRecordBillPayment() {
 
   return useCallback(
     async (
-      item: BillWithSource,
+      item: BillItem,
       amount: number,
       newBalance?: number,
       paymentDate?: number,

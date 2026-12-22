@@ -17,7 +17,7 @@ import {
   serializePhysicalCash,
   type PhysicalCash,
 } from "./physicalCash";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { useOptionalNotices } from "./notices";
 
 type PhysicalCashDataContextValue = {
   holdings: PhysicalCash[];
@@ -43,7 +43,7 @@ export function PhysicalCashDataProvider({ children }: { children: ReactNode }) 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const holdingsRef = useRef(holdings);
   useEffect(() => {
@@ -100,7 +100,7 @@ export function PhysicalCashDataProvider({ children }: { children: ReactNode }) 
           d_tag: physicalCashDTag(normalized.id),
           plaintext: serializePhysicalCash(normalized),
         });
-        refresh({ afterPublish: true });
+        saved();
         return normalized;
       } catch (e) {
         setHoldings((list) => {
@@ -115,7 +115,7 @@ export function PhysicalCashDataProvider({ children }: { children: ReactNode }) 
         setSaving(false);
       }
     },
-    [notify, refresh],
+    [notify, saved],
   );
 
   const deleteHolding = useCallback(
@@ -129,7 +129,7 @@ export function PhysicalCashDataProvider({ children }: { children: ReactNode }) 
           d_tag: physicalCashDTag(holding.id),
           plaintext: JSON.stringify({ deleted: true }),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setHoldings((list) => {
           const without = list.filter((h) => h.id !== holding.id);
@@ -143,7 +143,7 @@ export function PhysicalCashDataProvider({ children }: { children: ReactNode }) 
         setSaving(false);
       }
     },
-    [notify, refresh],
+    [notify, saved],
   );
 
   const value = useMemo(

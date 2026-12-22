@@ -14,7 +14,6 @@ export type View = {
   othersPay: { userId: string; name: string; pay: SalaryConfig | null }[];
 };
 
-/** The relay build has one person, so it shows everything. */
 export const ViewContext = createContext<View>({ person: null, mine: true, people: [], show: () => {}, owner: () => undefined, othersPay: [] });
 
 export const useView = () => useContext(ViewContext);

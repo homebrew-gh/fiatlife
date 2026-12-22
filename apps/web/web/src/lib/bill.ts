@@ -57,8 +57,6 @@ export type BillGeneralCategory =
   | "PERSONAL"
   | "OTHER";
 
-export type BillSource = "NATIVE" | "CYPHERLOG";
-
 export type BillPayment = {
   date: number;
   amount: number;
@@ -144,13 +142,9 @@ export function carriedBill(bill: Bill): Bill {
   return { ...bill, amount: carriedAmount(bill, effectiveAmountDue(bill)), creditCardDetails: null };
 }
 
-export type BillWithSource = {
+export type BillItem = {
   bill: Bill;
-  source: BillSource;
   dTag: string;
-  isCypherLog?: boolean;
-  /** Unmapped CypherLog tags preserved for round-trip publish. */
-  preservedTags?: Record<string, string[]>;
 };
 
 export const GENERAL_CATEGORY_LABELS: Record<BillGeneralCategory, string> = {
@@ -240,14 +234,10 @@ function startOfDay(ms: number): number {
 export function parseBillRecord(
   dTag: string,
   plaintext: string,
-): BillWithSource | null {
+): BillItem | null {
   try {
     const parsed = JSON.parse(plaintext) as Record<string, unknown>;
     if (parsed.deleted === true) return null;
-
-    const source: BillSource = dTag.startsWith("subscription:")
-      ? "CYPHERLOG"
-      : "NATIVE";
 
     const bill: Bill = {
       id: String(parsed.id ?? dTag.split("/").pop() ?? crypto.randomUUID()),
@@ -322,7 +312,6 @@ export function parseBillRecord(
       createdAt: Number(parsed.createdAt ?? 0),
       updatedAt: Number(parsed.updatedAt ?? 0),
     };
-    // Only the new server has these; a relay record stays as it was.
     if (parsed.coverage != null) {
       bill.personUserId = parsed.personUserId != null ? String(parsed.personUserId) : null;
       bill.coverage = parsed.coverage as Bill["coverage"];
@@ -331,19 +320,14 @@ export function parseBillRecord(
     }
 
     if (!bill.name.trim()) return null;
-    return {
-      bill,
-      source,
-      dTag,
-      isCypherLog: source === "CYPHERLOG",
-    };
+    return { bill, dTag };
   } catch {
     return null;
   }
 }
 
-export function billDTag(id: string, source: BillSource): string {
-  return source === "CYPHERLOG" ? `subscription:${id}` : `fiatlife/bill/${id}`;
+export function billDTag(id: string): string {
+  return `fiatlife/bill/${id}`;
 }
 
 export function newBillId(): string {

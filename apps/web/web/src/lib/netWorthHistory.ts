@@ -1,6 +1,5 @@
 /** Net worth and each account's balance by day (own server only, SCHEMA §2.17). */
 import { useEffect, useState } from "react";
-import { OWN_SERVER } from "./api";
 import { send } from "./server/http";
 import { householdPath } from "./server/session";
 
@@ -38,7 +37,6 @@ export function parseHistory(a: Answer): NetWorthHistory {
 export function useNetWorthHistory(days: number, person: string | null, fresh: unknown): NetWorthHistory | null {
   const [history, setHistory] = useState<NetWorthHistory | null>(null);
   useEffect(() => {
-    if (!OWN_SERVER) return;
     let live = true;
     const owner = person ? `&owner=${encodeURIComponent(person)}` : "";
     send<Answer>(householdPath(`/net-worth/history?days=${days}${owner}`)).then(

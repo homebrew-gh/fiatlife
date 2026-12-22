@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BillWithSource } from "../../lib/bill";
+import type { BillItem } from "../../lib/bill";
 import { effectiveAmountDue } from "../../lib/bill";
 import { formatUsd } from "../../lib/format";
 
@@ -11,10 +11,10 @@ export function PastDueAutopayDialog({
   onDismiss,
   saving,
 }: {
-  bills: BillWithSource[];
+  bills: BillItem[];
   open: boolean;
   onClose: () => void;
-  onConfirm: (items: BillWithSource[]) => Promise<void>;
+  onConfirm: (items: BillItem[]) => Promise<void>;
   onDismiss: () => void;
   saving: boolean;
 }) {

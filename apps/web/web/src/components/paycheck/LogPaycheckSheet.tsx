@@ -6,11 +6,7 @@ import {
   todayDateInputValue,
 } from "../../lib/dateInput";
 import { formatUsd } from "../../lib/format";
-import {
-  BlossomNotConfiguredError,
-  downloadBlob,
-  uploadBlob,
-} from "../../lib/blossom";
+import { downloadFile, uploadFile } from "../../lib/files";
 import { ApiError } from "../../lib/api";
 import {
   EARNINGS_CATEGORIES,
@@ -164,11 +160,10 @@ export function LogPaycheckSheet({
     setError(null);
     setAttaching(true);
     try {
-      const blob = await uploadBlob(file);
-      setAttachmentHash(blob.sha256);
+      setAttachmentHash(await uploadFile(file));
       setAttachmentLabel(file.name);
     } catch (e) {
-      if (e instanceof BlossomNotConfiguredError || e instanceof ApiError) {
+      if (e instanceof ApiError) {
         setError(e.message);
       } else {
         setError("Could not attach paystub.");
@@ -181,7 +176,7 @@ export function LogPaycheckSheet({
   const onViewAttachment = async () => {
     if (!attachmentHash) return;
     try {
-      const blob = await downloadBlob(attachmentHash);
+      const blob = await downloadFile(attachmentHash);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

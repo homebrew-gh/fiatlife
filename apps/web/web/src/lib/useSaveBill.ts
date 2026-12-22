@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { BillSheetInput } from "../components/BillSheet";
-import type { Bill, BillWithSource } from "./bill";
+import type { Bill, BillItem } from "./bill";
 import { useBillsData } from "./billsData";
 import { useBillersData } from "./billersData";
 
@@ -47,7 +47,7 @@ export function useSaveBill() {
   return useCallback(
     async (
       input: BillSheetInput,
-      editing: BillWithSource | null,
+      editing: BillItem | null,
     ): Promise<string> => {
       const previousBillerId = editing?.bill.linkedBillerId ?? null;
       const requestedName = input.billerName.trim();
@@ -61,29 +61,20 @@ export function useSaveBill() {
       const fields = mapInputToBill(input, linkedBillerId);
 
       let savedId: string;
-      let source = editing?.source ?? "NATIVE";
       if (editing) {
         await saveBill(
           { ...editing.bill, ...fields, updatedAt: Date.now() } as Bill,
-          editing.source,
-          editing.dTag,
-          editing.preservedTags,
         );
         savedId = editing.bill.id;
       } else {
-        source = input.showInCypherLog ? "CYPHERLOG" : "NATIVE";
-        const bill = await addBill(fields, source);
+        const bill = await addBill(fields);
         savedId = bill.id;
       }
 
-      if (
-        previousBillerId &&
-        previousBillerId !== linkedBillerId &&
-        source !== "CYPHERLOG"
-      ) {
+      if (previousBillerId && previousBillerId !== linkedBillerId) {
         await unlinkFromBill(previousBillerId, savedId);
       }
-      if (linkedBillerId && source !== "CYPHERLOG") {
+      if (linkedBillerId) {
         await linkToBill(linkedBillerId, savedId);
       }
 

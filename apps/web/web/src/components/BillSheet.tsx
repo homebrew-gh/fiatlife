@@ -1,4 +1,3 @@
-import { OWN_SERVER } from "../lib/api";
 import { useEffect, useMemo, useState } from "react";
 import { CollapsibleSection } from "./ui";
 import {
@@ -11,7 +10,7 @@ import {
   type BillGeneralCategory,
   type BillRecurrenceUnit,
   type BillSubcategory,
-  type BillWithSource,
+  type BillItem,
   type CreditCardMinPaymentType,
 } from "../lib/bill";
 import {
@@ -52,10 +51,9 @@ export type BillSheetInput = {
   accountName: string;
   payFromBankAccountId: string | null;
   payFromCreditAccountId: string | null;
-  showInCypherLog: boolean;
   creditCardDetails: Bill["creditCardDetails"];
-  /** Whose it is and who else pays it. Only on the new server. */
-  household?: HouseholdBill;
+  /** Whose it is and who else pays it. */
+  household: HouseholdBill;
 };
 
 function creditMinimumDue(cc: NonNullable<Bill["creditCardDetails"]>): number {
@@ -97,7 +95,7 @@ export function BillSheet({
   saving,
 }: {
   open: boolean;
-  editing: BillWithSource | null;
+  editing: BillItem | null;
   billers: Biller[];
   bankAccounts: BankAccount[];
   creditAccounts: CreditAccount[];
@@ -124,7 +122,6 @@ export function BillSheet({
   const [payFromBankId, setPayFromBankId] = useState("");
   const [payFromCreditId, setPayFromCreditId] = useState("");
   const [householdBill, setHouseholdBill] = useState<HouseholdBill>(householdOf(undefined));
-  const [showInCypherLog, setShowInCypherLog] = useState(false);
   const [ccBalance, setCcBalance] = useState("");
   const [ccApr, setCcApr] = useState("");
   const [ccMinType, setCcMinType] =
@@ -146,8 +143,6 @@ export function BillSheet({
     () => subcategoriesForGeneral(generalCategory),
     [generalCategory],
   );
-
-  const showCypherLogToggle = !OWN_SERVER && !editing && generalCategory === "SUBSCRIPTION";
 
   const billerSuggestions = useMemo(() => {
     const q = billerName.trim().toLowerCase();
@@ -189,7 +184,6 @@ export function BillSheet({
     setAccountName(bill?.accountName ?? "");
     setPayFromBankId(bill?.payFromBankAccountId ?? "");
     setPayFromCreditId(bill?.payFromCreditAccountId ?? "");
-    setShowInCypherLog(false);
     setHouseholdBill(householdOf(bill));
     const cc = bill?.creditCardDetails;
     setCcBalance(cc?.currentBalance != null ? String(cc.currentBalance) : "");
@@ -244,7 +238,7 @@ export function BillSheet({
       }
     }
 
-    if (OWN_SERVER && householdBill.coverage === "partial" && !((householdBill.coveredAmount ?? 0) > 0 && householdBill.coveredAmount! <= resolvedAmount)) {
+    if (householdBill.coverage === "partial" && !((householdBill.coveredAmount ?? 0) > 0 && householdBill.coveredAmount! <= resolvedAmount)) {
       setError("Enter how much of it someone else pays, up to the bill's amount.");
       return;
     }
@@ -300,9 +294,8 @@ export function BillSheet({
         accountName: accountName.trim(),
         payFromBankAccountId: payFromBankId || null,
         payFromCreditAccountId: payFromCreditId || null,
-        showInCypherLog: showCypherLogToggle && showInCypherLog,
         creditCardDetails,
-        ...(OWN_SERVER ? { household: householdBill } : {}),
+        household: householdBill,
       });
       onClose();
     } catch {
@@ -326,9 +319,6 @@ export function BillSheet({
             Linked to a debt account — amount, due day, and APR are managed
             there.
           </p>
-        ) : null}
-        {editing?.source === "CYPHERLOG" ? (
-          <p className="text-sm text-muted mt-1">Synced from CypherLog.</p>
         ) : null}
         <form className="mt-4 space-y-4" onSubmit={onSubmit}>
           <div>
@@ -497,18 +487,8 @@ export function BillSheet({
               />
               Recurring
             </label>
-            {showCypherLogToggle ? (
-              <label className="flex items-center gap-2 cursor-pointer text-sm">
-                <input
-                  type="checkbox"
-                  checked={showInCypherLog}
-                  onChange={(e) => setShowInCypherLog(e.target.checked)}
-                />
-                Show in CypherLog
-              </label>
-            ) : null}
           </div>
-          {OWN_SERVER ? <BillHousehold value={householdBill} onChange={setHouseholdBill} /> : null}
+          <BillHousehold value={householdBill} onChange={setHouseholdBill} />
           {isRecurring ? (
             <>
               <div className="grid grid-cols-2 gap-3">

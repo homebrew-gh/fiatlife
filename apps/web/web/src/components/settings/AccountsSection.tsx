@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { OWN_SERVER } from "../../lib/api";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
   bankAccountType,
@@ -27,7 +26,7 @@ export function AccountsSection() {
           <p className="text-sm text-muted mt-1">
             Checking, savings, retirement, and investment accounts. Checking
             and savings can be tagged as a bill&apos;s pay-from account. No
-            credentials stored{OWN_SERVER ? "" : " — syncs to your relay for Android too"}.
+            credentials stored.
           </p>
         </div>
         {bankLoading ? (

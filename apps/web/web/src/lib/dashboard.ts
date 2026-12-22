@@ -8,7 +8,7 @@ import {
   monthlyEquivalent,
   nextDueDateMillis,
   type Bill,
-  type BillWithSource,
+  type BillItem,
 } from "./bill";
 import {
   effectiveAmountDue as accountAmountDue,
@@ -134,7 +134,7 @@ export function pickPrimaryGoal(
 export function computeDashboardState(input: {
   salary: SalaryConfig | null;
   calculation: PaycheckCalculation | null;
-  bills: BillWithSource[];
+  bills: BillItem[];
   goals: FinancialGoal[];
   creditAccounts?: CreditAccount[];
   /** Other people's pay to add in, for a household's combined view. */

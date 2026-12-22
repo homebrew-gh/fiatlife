@@ -8,8 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiError, OWN_SERVER, api } from "./api";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { ApiError, api } from "./api";
+import { useOptionalNotices } from "./notices";
 import {
   BUDGET_D_TAG,
   budgetFingerprint,
@@ -18,7 +18,6 @@ import {
   mergeBudget,
   normalizeBudgetConfig,
   parseBudgetRecord,
-  rollBudgetPeriod,
   type BudgetConfig,
 } from "./budget";
 
@@ -28,7 +27,7 @@ type BudgetDataContextValue = {
   error: string | null;
   saving: boolean;
   reload: () => Promise<void>;
-  /** Fetch what someone else changed, keeping anything typed here. Does nothing on a relay. */
+  /** Fetch what someone else changed, keeping anything typed here. */
   catchUp: () => Promise<void>;
   setConfig: (updater: (c: BudgetConfig) => BudgetConfig) => void;
 };
@@ -44,8 +43,8 @@ export function BudgetDataProvider({ children }: { children: ReactNode }) {
   const [saving, setSaving] = useState(false);
   const [savedFingerprint, setSavedFingerprint] = useState("");
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { notify, refresh } = useOptionalSyncStatus();
-  /** On FiatLife's own server: the shared copy this screen's edits started from. */
+  const { notify, saved } = useOptionalNotices();
+  /** The shared copy this screen's edits started from. */
   const sinceRef = useRef<BudgetConfig>(defaultBudgetConfig());
   /** Counts saves as they start and end, so a copy fetched around one is never used. */
   const savesRef = useRef(0);
@@ -64,11 +63,10 @@ export function BudgetDataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const catchUp = useCallback(async () => {
-    if (OWN_SERVER && !savingRef.current) await pull().catch(() => {}); // the screen keeps what it has
+    if (!savingRef.current) await pull().catch(() => {}); // the screen keeps what it has
   }, [pull]);
 
   useEffect(() => {
-    if (!OWN_SERVER) return;
     const back = () => {
       if (document.visibilityState === "visible") void catchUp();
     };
@@ -91,21 +89,7 @@ export function BudgetDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      if (OWN_SERVER) return await pull();
-      const records = await api.listAppData([BUDGET_D_TAG]);
-      const record = records.find((r) => r.d_tag === BUDGET_D_TAG);
-      const parsed = record?.plaintext ? parseBudgetRecord(record.plaintext) : null;
-      if (parsed) {
-        // Carry targets into the current month; reset manual spend if stale.
-        const rolled = rollBudgetPeriod(parsed);
-        setConfigState(rolled);
-        // Fingerprint of the *stored* config, so a month rollover persists once.
-        setSavedFingerprint(budgetFingerprint(parsed));
-      } else {
-        const fresh = defaultBudgetConfig();
-        setConfigState(fresh);
-        setSavedFingerprint(budgetFingerprint(fresh));
-      }
+      await pull();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not load budget data.");
     } finally {
@@ -134,16 +118,16 @@ export function BudgetDataProvider({ children }: { children: ReactNode }) {
       setError(null);
       try {
         const withId = next.id ? next : { ...next, id: crypto.randomUUID() };
-        const saved = { ...withId, updatedAt: Date.now() };
-        setConfigState(saved);
-        setSavedFingerprint(budgetFingerprint(saved));
+        const kept = { ...withId, updatedAt: Date.now() };
+        setConfigState(kept);
+        setSavedFingerprint(budgetFingerprint(kept));
         await api.publishAppData({
           d_tag: BUDGET_D_TAG,
-          plaintext: JSON.stringify(normalizeBudgetConfig(saved)),
-          ...(OWN_SERVER ? { since: JSON.stringify(since) } : {}),
+          plaintext: JSON.stringify(normalizeBudgetConfig(kept)),
+          since: JSON.stringify(since),
         });
-        sinceRef.current = saved;
-        refresh({ afterPublish: true });
+        sinceRef.current = kept;
+        saved();
       } catch (e) {
         const msg =
           e instanceof ApiError ? e.message : "Could not save budget data.";
@@ -157,14 +141,13 @@ export function BudgetDataProvider({ children }: { children: ReactNode }) {
       }
       void catchUp();
     },
-    [cancelPendingPersist, catchUp, notify, refresh, savedFingerprint],
+    [cancelPendingPersist, catchUp, notify, saved, savedFingerprint],
   );
 
-  // Do not publish to the relay until the first fetch completes (avoids a
-  // fresh device clobbering existing budget data with an empty config).
+  // Nothing is saved until the first fetch completes, so an empty budget can't replace the real one.
   useEffect(() => {
     if (loading) return;
-    if (OWN_SERVER && saving) return; // one at a time: the next starts from what this one saved
+    if (saving) return; // one at a time: the next starts from what this one saved
     if (budgetFingerprint(config) === savedFingerprint) return;
 
     cancelPendingPersist();

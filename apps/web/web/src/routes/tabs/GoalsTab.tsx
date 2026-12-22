@@ -4,7 +4,6 @@ import { SplitBar } from "../../components/charts/SplitBar";
 import { GoalSheet } from "../../components/goals/GoalSheet";
 import { UpdateProgressSheet } from "../../components/goals/UpdateProgressSheet";
 import { EmptyState, ErrorBanner, PageHeader, Panel, Slider, StatList } from "../../components/ui";
-import { OWN_SERVER } from "../../lib/api";
 import { SAVINGS_CATEGORY_KEY } from "../../lib/budget";
 import { formatPayoffDate } from "../../lib/debtPayoff";
 import { formatUsd } from "../../lib/format";
@@ -83,7 +82,7 @@ export function GoalsTab() {
     }
   };
   const onDelete = async (goal: FinancialGoal) => {
-    if (!window.confirm(`Delete "${goal.name}"?${OWN_SERVER ? "" : " This syncs to your relay."}`)) return;
+    if (!window.confirm(`Delete "${goal.name}"?`)) return;
     setDeletingId(goal.id);
     try {
       await data.deleteGoal(goal);

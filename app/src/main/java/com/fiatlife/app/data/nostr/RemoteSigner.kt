@@ -36,7 +36,7 @@ class RemoteSignerException(message: String) : Exception(message)
 class RemoteSigner private constructor(private val remote: String, private val secret: String, private val onApprove: (String) -> Unit) : NostrSigner, Closeable {
     private val key = ByteArray(32).also { bytes -> do SecureRandom().nextBytes(bytes) while (!Secp256k1.get().secKeyVerify(bytes)) }
     private val shared = Nip44.conversationKey(key, remote.hexToByteArray())
-    private val me = LocalSigner(key).pubkeyHex
+    private val me = NostrEvent.pubkeyOf(key)
     private val client = OkHttpClient()
     private val sockets = mutableListOf<WebSocket>()
     private val asked = ConcurrentHashMap<String, CompletableDeferred<String>>()
@@ -114,8 +114,6 @@ class RemoteSigner private constructor(private val remote: String, private val s
     }
 
     override suspend fun signEvent(unsignedEventJson: String): String = ask("sign_event", unsignedEventJson)
-    override suspend fun nip44Encrypt(plaintext: String, peerPubkeyHex: String): String? = null
-    override suspend fun nip44Decrypt(ciphertext: String, peerPubkeyHex: String): String? = null
 
     override fun close() {
         sockets.forEach { it.cancel() }

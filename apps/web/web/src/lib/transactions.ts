@@ -1,6 +1,5 @@
 /** Bank transactions and their categories (own server only, SCHEMA §2.18). Money is in dollars. */
 import { useEffect, useState } from "react";
-import { OWN_SERVER } from "./api";
 import { ALL_GENERAL_CATEGORIES, GENERAL_CATEGORY_LABELS } from "./bill";
 import { personalKey, VARIABLE_CATEGORIES } from "./budget";
 import { send } from "./server/http";
@@ -170,7 +169,6 @@ export async function listSpending(months: number): Promise<SpendingMonth[]> {
 export function useTransactions(from: string, to: string, person: string | null, fresh: unknown): { list: Txn[] | null; error: string | null } {
   const [got, setGot] = useState<{ list: Txn[] | null; error: string | null }>({ list: null, error: null });
   useEffect(() => {
-    if (!OWN_SERVER) return;
     let live = true;
     listTransactions({ from, to, ...(person ? { owner: person } : {}) }).then(
       (list) => live && setGot({ list, error: null }),

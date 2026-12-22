@@ -4,7 +4,7 @@ WORKDIR /src/apps/web/web
 COPY apps/web/web/package.json apps/web/web/package-lock.json ./
 RUN npm ci
 COPY apps/web/web/ ./
-RUN npm run build:server
+RUN npm run build
 
 # The version server/rust-toolchain.toml pins.
 FROM rust:1.93.1-bookworm AS server
@@ -20,7 +20,7 @@ RUN apt-get update \
 COPY --from=server /src/server/target/release/fiatlife /usr/local/bin/fiatlife
 COPY packages/start9/image/entrypoint.sh /usr/local/bin/fiatlife-run
 RUN chmod 755 /usr/local/bin/fiatlife /usr/local/bin/fiatlife-run
-COPY --from=web /src/apps/web/web/dist-server /srv/dist
+COPY --from=web /src/apps/web/web/dist /srv/dist
 RUN chmod -R a+rX /srv/dist
 ENV FIATLIFE_DATA=/data/server \
     FIATLIFE_LISTEN=0.0.0.0:3000 \

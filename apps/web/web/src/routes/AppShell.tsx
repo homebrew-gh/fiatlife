@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import { Logo } from "../components/Logo";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -15,11 +15,9 @@ import { PhysicalCashDataProvider } from "../lib/physicalCashData";
 import { SalaryDataProvider } from "../lib/salaryData";
 import { SimpleFinDataProvider } from "../lib/simplefinData";
 import { SpendingDataProvider } from "../lib/spendingData";
-import { SyncStatusProvider } from "../lib/syncStatus";
+import { NoticesProvider } from "../lib/notices";
 import { SideMenu } from "../components/SideMenu";
-import { SyncStatusOverlay } from "../components/SyncStatusOverlay";
-import { useAuth } from "../lib/auth";
-import { hasRelayConfigured } from "../lib/relayUrl";
+import { Notices } from "../components/Notices";
 
 /** `also`: pages opened from the tab that keep it highlighted. */
 const TABS: { to: string; label: string; also?: string[] }[] = [
@@ -40,43 +38,6 @@ function tabIsActive(tab: (typeof TABS)[number], path: string): boolean {
   return [tab.to, ...(tab.also ?? [])].some((p) => isUnder(path, p));
 }
 
-export function AppShell() {
-  const { status, loading, lock } = useAuth();
-  const navigate = useNavigate();
-  const [locking, setLocking] = useState(false);
-
-  if (loading) return null;
-  if (!status?.has_state) return <Navigate to="/setup" replace />;
-  if (!status.unlocked) return <Navigate to="/unlock" replace />;
-  if (!hasRelayConfigured(status)) return <Navigate to="/relay-setup" replace />;
-
-  const onLock = async () => {
-    if (locking) return;
-    setLocking(true);
-    try {
-      await lock();
-      navigate("/unlock", { replace: true });
-    } finally {
-      setLocking(false);
-    }
-  };
-
-  return (
-    <AppFrame
-      action={
-        <button
-          type="button"
-          className="btn-ghost text-sm py-1.5"
-          onClick={() => void onLock()}
-          disabled={locking}
-        >
-          {locking ? "Locking…" : "Lock"}
-        </button>
-      }
-    />
-  );
-}
-
 /** Screens laid out for the whole window; the rest read better in a column. */
 const WIDE = ["/app", "/app/spending", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/goals", "/app/paycheck"];
 
@@ -85,7 +46,7 @@ export function AppFrame({ action, banner, people }: { action: ReactNode; banner
   const path = useLocation().pathname.replace(/\/$/, "");
   const width = WIDE.includes(path) ? "max-w-5xl lg:max-w-[1440px]" : "max-w-5xl";
   return (
-    <SyncStatusProvider>
+    <NoticesProvider>
     <BillsDataProvider>
     <BillersDataProvider>
     <AppSettingsDataProvider>
@@ -113,7 +74,7 @@ export function AppFrame({ action, banner, people }: { action: ReactNode; banner
               >
                 Settings
               </NavLink>
-              {/* Spacer + divider keeps Lock away from Settings to avoid mis-taps. */}
+              {/* Spacer + divider keeps Sign out away from Settings to avoid mis-taps. */}
               <span className="h-5 w-px bg-outline/60 mx-1" aria-hidden="true" />
               {action}
             </div>
@@ -145,7 +106,7 @@ export function AppFrame({ action, banner, people }: { action: ReactNode; banner
           </div>
         </nav>
       </div>
-      <SyncStatusOverlay />
+      <Notices />
     </div>
     </BudgetDataProvider>
     </SpendingDataProvider>
@@ -159,6 +120,6 @@ export function AppFrame({ action, banner, people }: { action: ReactNode; banner
     </AppSettingsDataProvider>
     </BillersDataProvider>
     </BillsDataProvider>
-    </SyncStatusProvider>
+    </NoticesProvider>
   );
 }

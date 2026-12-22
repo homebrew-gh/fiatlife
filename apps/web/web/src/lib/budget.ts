@@ -1,11 +1,9 @@
 /**
  * Monthly budget model — mirrors the planned Android `BudgetConfig`.
  *
- * A budget is a single config record: one per user on a relay, one per household on FiatLife's own
- * server. As a record (d_tag `fiatlife/budget`), like
- * salary. It holds a monthly target for each spending category plus, for
- * categories that aren't backed by recurring bills, a manually-entered
- * "spent so far this month" figure.
+ * A budget is a single config record: one per household. It holds a monthly target for
+ * each spending category plus, for categories that aren't backed by recurring bills, a
+ * manually-entered "spent so far this month" figure.
  *
  * Actuals are hybrid:
  *  - "bill"-kind categories pull their actual from existing bill data
@@ -14,7 +12,7 @@
  *    transactions where FiatLife's own server has them (`manualSpent` is then for cash).
  *
  * `manualSpent` resets at the start of each calendar month (see
- * `rollBudgetPeriod`); targets persist month to month.
+ * `mergeBudget`); targets persist month to month.
  */
 import {
   ALL_GENERAL_CATEGORIES,
@@ -163,26 +161,6 @@ export function budgetFingerprint(config: BudgetConfig): string {
     .map((c) => `${c.key}:${c.kind}:${c.target}:${c.manualSpent}`)
     .sort();
   return `${config.periodMonth}|${sorted.join(",")}`;
-}
-
-/**
- * Roll the budget into the current month if it's stale: targets carry over,
- * manually-entered spend resets to 0. Returns the same object when no change.
- */
-export function rollBudgetPeriod(
-  config: BudgetConfig,
-  now = Date.now(),
-): BudgetConfig {
-  const period = currentPeriodMonth(now);
-  if (config.periodMonth === period) return config;
-  return {
-    ...config,
-    periodMonth: period,
-    categoryBudgets: config.categoryBudgets.map((c) => ({
-      ...c,
-      manualSpent: 0,
-    })),
-  };
 }
 
 export function getCategoryBudget(

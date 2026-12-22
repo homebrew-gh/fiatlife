@@ -8,8 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiError, OWN_SERVER, api } from "./api";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { ApiError, api } from "./api";
+import { useOptionalNotices } from "./notices";
 import {
   SALARY_D_TAG,
   calculateAnnual,
@@ -17,9 +17,8 @@ import {
   defaultSalaryConfig,
   applyInferredPayRatesForAllLogYears,
   generatePaycheckLogsForMissingDates,
-  mergeSalaryConfigPreserveLogs,
   normalizeSalaryConfig,
-  resolveSalaryConfigFromAppDataRecords,
+  parseSalaryRecord,
   salaryFingerprint,
   type AnnualProjection,
   type PaycheckCalculation,
@@ -54,7 +53,7 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
   const [savedFingerprint, setSavedFingerprint] = useState("");
   const configRef = useRef(config);
   const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const cancelPendingPersist = useCallback(() => {
     if (persistTimerRef.current) {
@@ -72,19 +71,13 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       const records = await api.listAppData([SALARY_D_TAG]);
-      const parsed = resolveSalaryConfigFromAppDataRecords(records);
+      const text = records.find((r) => r.d_tag === SALARY_D_TAG)?.plaintext;
+      const parsed = text ? parseSalaryRecord(text) : null;
       if (parsed) {
         const withInferred = applyInferredPayRatesForAllLogYears(parsed);
         setConfigState(withInferred);
         setSavedFingerprint(salaryFingerprint(withInferred));
       } else {
-        const salaryRecord = records.find((r) => r.d_tag === SALARY_D_TAG);
-        if (salaryRecord && !salaryRecord.plaintext) {
-          setError(
-            salaryRecord.decrypt_error ??
-              "Could not decrypt paycheck data from the relay.",
-          );
-        }
         const fresh = defaultSalaryConfig();
         setConfigState(fresh);
         setSavedFingerprint(salaryFingerprint(fresh));
@@ -115,26 +108,18 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
       const withId = next.id
         ? next
         : { ...next, id: crypto.randomUUID() };
-      // Our own server compares a save with what this screen loaded; reading again here would
-      // hide someone else's change. A relay has no such check, so read and merge.
-      const merged = OWN_SERVER
-        ? withId
-        : mergeSalaryConfigPreserveLogs(
-            withId,
-            resolveSalaryConfigFromAppDataRecords(
-              await api.listAppData([SALARY_D_TAG]),
-            ),
-          );
+      // The server compares this with what the screen loaded; reading again here would hide
+      // someone else's change.
       const updatedAt = Date.now();
-      const saved = { ...merged, updatedAt };
-      const published = JSON.stringify(saved);
-      setConfigState(saved);
-      setSavedFingerprint(salaryFingerprint(saved));
+      const kept = { ...withId, updatedAt };
+      const published = JSON.stringify(kept);
+      setConfigState(kept);
+      setSavedFingerprint(salaryFingerprint(kept));
       await api.publishAppData({
         d_tag: SALARY_D_TAG,
         plaintext: published,
       });
-      refresh({ afterPublish: true });
+      saved();
     } catch (e) {
       const msg =
         e instanceof ApiError ? e.message : "Could not save paycheck data.";
@@ -144,9 +129,9 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
     } finally {
       setSaving(false);
     }
-  }, [cancelPendingPersist, notify, refresh, savedFingerprint]);
+  }, [cancelPendingPersist, notify, saved, savedFingerprint]);
 
-  // Do not publish to the relay until the first fetch from relay/server completes.
+  // Nothing is saved until the first fetch completes, so empty pay can't replace the real one.
   useEffect(() => {
     if (loading) return;
     if (salaryFingerprint(config) === savedFingerprint) return;

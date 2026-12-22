@@ -1,7 +1,7 @@
 package com.fiatlife.app.data.nostr
 
 /**
- * Minimal Bech32 decoder for Nostr key formats (npub/nsec).
+ * Minimal Bech32 decoder for Nostr key formats (npub).
  * Based on BIP-173 specification.
  */
 object Bech32 {
@@ -65,23 +65,6 @@ object Bech32 {
         else if (bits >= fromBits || ((acc shl (toBits - bits)) and maxv) != 0) return null
         return result.map { it.toByte() }.toByteArray()
     }
-}
-
-/**
- * Decode nsec1... bech32 string to 32-byte private key, or return hex as-is.
- * Returns null if the input is invalid.
- */
-fun nsecToBytes(nsecOrHex: String): ByteArray? {
-    val trimmed = nsecOrHex.trim()
-    if (trimmed.startsWith("nsec1", ignoreCase = true)) {
-        val decoded = Bech32.decode(trimmed) ?: return null
-        if (decoded.first != "nsec" || decoded.second.size != 32) return null
-        return decoded.second
-    }
-    if (trimmed.length == 64 && trimmed.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
-        return trimmed.hexToByteArray()
-    }
-    return null
 }
 
 /**

@@ -8,11 +8,11 @@ IMAGE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../image" && pwd)"
 OUT="$ROOT/packages/start9/.pack"
 
 echo ">> vite build"
-(cd "$ROOT/apps/web/web" && npm ci && npm run build:server)
+(cd "$ROOT/apps/web/web" && npm ci && npm run build)
 
 mkdir -p "$OUT"
 rm -rf "$OUT/dist"
-cp -a "$ROOT/apps/web/web/dist-server" "$OUT/dist"
+cp -a "$ROOT/apps/web/web/dist" "$OUT/dist"
 rm -rf "$OUT/server"
 mkdir -p "$OUT/server"
 cp -a "$ROOT/server/Cargo.toml" "$ROOT/server/Cargo.lock" "$ROOT/server/src" "$OUT/server/"
