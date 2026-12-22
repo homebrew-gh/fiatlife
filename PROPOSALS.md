@@ -25,6 +25,7 @@ FiatLife builds on it. Wording changes to `homebrew-transition` are made there.
 | F12 | A shared bill may name a private account | homebrew-server, BACKEND §16 rule 1 | M1 |
 | F13 | A job that fails part way should write nothing | homebrew-server | M4 |
 | F14 | One budget for the household | FiatLife | M5 |
+| F15 | An agent may sort transactions without asking each time | BACKEND §5 ("agents only draft") | Transactions |
 
 ## F1. An import writer in the crate
 
@@ -307,6 +308,23 @@ what they were spent on. Paycheck settings stay one per person.
 migration because no FiatLife server holds real data yet. The importer leaves out a second person's
 budget rather than refuse their whole export. Android gets the same screen in M6. Today's relay app is
 unchanged.
+
+## F15. An agent may sort transactions without asking each time
+
+**Status: asked for by Sam, 21 Dec 2026** ("one of things i would like that agent to take care of is
+categorizing transactions, since this is a laborious process"); built, for Sam's review.
+
+**Problem.** Agents only draft: every change waits for a person's approval. Approving a hundred
+categories one by one is the same labor as choosing them.
+
+**Proposal.** Two of FiatLife's routes take an agent's `draft` scope and act at once: setting categories,
+and keeping merchant rules. Both are narrow. A category is not a record and changes no amount, balance,
+bill or budget target. The agent can't change what a person chose or a person's rule covers, every category
+says which key set it, and each run can be undone in one step. Tokens still never hold `write`, and
+everything else an agent proposes is still a draft.
+
+**The other way** was a draft per batch, approved in one press. It is safer and slower; it can still be
+added as a setting if Sam wants to see each batch first.
 
 ## Findings in today's code
 

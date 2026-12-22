@@ -9,11 +9,12 @@ use axum::http::Method;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use rusqlite::types::Value as SqlValue;
+use rusqlite::Transaction;
 use serde_json::{json, Map, Value};
 
-use homebrew_server::accounts::household_tx;
+use homebrew_server::accounts::{household_tx, Household};
 use homebrew_server::auth::Caller;
-use homebrew_server::records;
+use homebrew_server::records::{self, Record};
 use homebrew_server::routes::{Access, Ctx, RouteTable, Scope};
 use homebrew_server::{ApiError, ApiResult, State};
 
@@ -34,11 +35,11 @@ pub fn register(t: &mut RouteTable) {
     t.add(Method::GET, "/btc/price", Access::Token(Scope::Read), price_route);
 }
 
-fn invalid(f: &str) -> ApiError {
+pub fn invalid(f: &str) -> ApiError {
     ApiError::Validation(f.into())
 }
 
-fn body(b: &Bytes, allowed: &[&str]) -> ApiResult<Map<String, Value>> {
+pub fn body(b: &Bytes, allowed: &[&str]) -> ApiResult<Map<String, Value>> {
     let v: Value = serde_json::from_slice(b).map_err(|_| ApiError::BadRequest(homebrew_server::error::bad::BODY))?;
     let Value::Object(m) = v else { return Err(ApiError::BadRequest(homebrew_server::error::bad::BODY)) };
     match m.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -47,8 +48,21 @@ fn body(b: &Bytes, allowed: &[&str]) -> ApiResult<Map<String, Value>> {
     }
 }
 
-fn owner_of(q: &HashMap<String, String>, caller: &Caller) -> ApiResult<Owner> {
+pub fn owner_of(q: &HashMap<String, String>, caller: &Caller) -> ApiResult<Owner> {
     q.get("owner").map_or(Ok(Owner::All), |v| Owner::parse(v, caller))
+}
+
+/// Add a payment to a bill and mark it paid; the payment's id.
+pub fn pay(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, bill: &Record, date: &str, amount: &str, version: i64) -> ApiResult<String> {
+    let (rt, prt) = (st.app.record("bill").expect("bill"), st.app.record("bill_payment").expect("bill_payment"));
+    // The edit first: it refuses a reader and a stale version before anything is written.
+    let last = bill.str("last_paid_date").max(Some(date));
+    let edit = json!({"is_paid": true, "last_paid_date": last}).as_object().cloned().unwrap_or_default();
+    records::edit(tx, st, caller, h, rt, bill, edit, version)?;
+    let pay = json!({"bill_id": bill.id, "paid_date": date, "amount": amount}).as_object().cloned().unwrap_or_default();
+    Ok(match records::create(tx, st, caller, h, prt, pay)? {
+        records::Created::New(p) | records::Created::Existing(p) => p.id,
+    })
 }
 
 /// `{paid_date, amount, expected_version}`: the payment and the bill's paid state in one write.
@@ -70,14 +84,9 @@ async fn pay_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, P
         .db
         .write(move |tx| -> ApiResult<Value> {
             let h = household_tx(tx, &caller, &slug)?;
-            let (rt, prt) = (st.app.record("bill").expect("bill"), st.app.record("bill_payment").expect("bill_payment"));
+            let rt = st.app.record("bill").expect("bill");
             let bill = records::visible_in(tx, &caller, &h, rt, &id)?;
-            // The edit first: it refuses a reader and a stale version before anything is written.
-            let last = bill.str("last_paid_date").map(str::to_string).max(Some(date.clone()));
-            let edit = json!({"is_paid": true, "last_paid_date": last}).as_object().cloned().unwrap_or_default();
-            records::edit(tx, &st, &caller, &h, rt, &bill, edit, version)?;
-            let pay = json!({"bill_id": bill.id, "paid_date": date, "amount": amount}).as_object().cloned().unwrap_or_default();
-            records::create(tx, &st, &caller, &h, prt, pay)?;
+            pay(tx, &st, &caller, &h, &bill, &date, &amount, version)?;
             let now = records::load(tx, rt, &bill.id)?.ok_or(ApiError::NotFound)?;
             Ok(records::to_json(tx, &st, &caller, rt, &now, &h.slug)?)
         })

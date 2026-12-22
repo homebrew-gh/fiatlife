@@ -458,6 +458,12 @@ html.dark {
     color: var(--fl-on-primary-container);
   }
 
+  .tag-look {
+    @apply inline-block rounded-md px-2 py-0.5 text-sm font-medium;
+    background-color: color-mix(in srgb, var(--fl-chart-3) 24%, var(--fl-surface));
+    color: var(--fl-on-surface);
+  }
+
   .badge-autopay {
     background-color: var(--fl-primary-container);
     color: var(--fl-on-primary-container);

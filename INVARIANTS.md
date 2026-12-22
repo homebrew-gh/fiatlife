@@ -240,6 +240,19 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 - Tests: `TestInvBalanceHistory`, `TestInvBalanceHistoryFollowsSharing`, `TestInvBalanceDayFenced`
   (`server/tests/balances.rs`).
 
+### F18. Transactions are private to their account, and an agent sorts only what nobody chose
+- A transaction is seen, counted, searched and changed only by people who can see its account now. A
+  hidden one and a missing one answer the same. Merchant rules are shown only to the person whose they
+  are, and another member's rule reaches shared accounts only.
+- Fetching again adds nothing twice, whether a pending charge posts under a new id or amount or the bank
+  renumbers everything, and what a person chose stays with it. Nothing is kept from an account nobody linked.
+- An agent's key (`draft`, never `write`) sets a category only where no person or rule has, changes only
+  rules an agent made, and touches nothing else. Each run can be undone by its person, and only them.
+- The server never records a bill payment on its own; it ties one already recorded to its money.
+- Tests: `TestInvTransactionsSavedOnce`, `TestInvAgentSortsOnlyWhatNobodyChose`,
+  `TestInvTransactionsFollowTheirAccount`, `what_the_server_can_tell_by_itself`,
+  `spending_splits_and_bills` (`server/tests/transactions.rs`).
+
 ## Test data
 
 All import tests build their zips in code, never from real data:
@@ -296,5 +309,6 @@ A rule with no passing test keeps its milestone "In review".
 | F15 | `TestInvHouseholdViewsAddUp`, `TestInvHouseholdViewsHidePrivate`, `TestInvJointNeedsHousehold`, `TestInvBulkShareOwnOnly`, `TestInvMaskedReferenceRevealsNothing` (household), `TestInvBillsAlwaysShared`, `TestInvCoveredBillsLeaveTotals` (bills) | Passing (21 Dec 2026) |
 | F16 | `TestInvOneHouseholdBudget`, `personal_spending_is_a_members`, `a_second_persons_budget_stays_in_their_zip` (budget), `apps/web/web/tests/budget.test.ts` | Passing (21 Dec 2026) |
 | F17 | `TestInvBalanceHistory`, `TestInvBalanceHistoryFollowsSharing`, `TestInvBalanceDayFenced` (balances) | Passing (21 Dec 2026) |
+| F18 | `TestInvTransactionsSavedOnce`, `TestInvAgentSortsOnlyWhatNobodyChose`, `TestInvTransactionsFollowTheirAccount`, `what_the_server_can_tell_by_itself`, `spending_splits_and_bills` (transactions) | Passing (21 Dec 2026) |
 
 Tests are in `server/tests/<file>.rs`. Rules not listed have no FiatLife test yet.

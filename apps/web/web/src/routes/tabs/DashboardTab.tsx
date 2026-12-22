@@ -19,6 +19,8 @@ import { useHouseholdBudget } from "../../lib/householdBudget";
 import { changeOver, useNetWorthHistory } from "../../lib/netWorthHistory";
 import { calculatePaycheck, type SalaryConfig } from "../../lib/salary";
 import { useSalaryData } from "../../lib/salaryData";
+import { useSpendingData } from "../../lib/spendingData";
+import { pace, periodDays, useTransactions, type Txn } from "../../lib/transactions";
 import { useAccounts } from "../../lib/useAccounts";
 import { useNow } from "../../lib/useNow";
 import { billId, recordId, useShown, useView } from "../../lib/view";
@@ -80,6 +82,8 @@ export function DashboardTab() {
 
   const history = useNetWorthHistory(365, person, accounts.netWorth.total);
   const change = history && changeOver(history.days.map((d) => d.total));
+  const bank = useSpendingData();
+  const { list: purchases } = useTransactions(periodDays("last", now).from, periodDays("this", now).to, person, bank.version);
   const cushion = Number(settings.flags.cushion ?? "") || 0;
 
   const loading = billsData.loading || salary.loading || goalsData.loading || budget.loading || accounts.loading;
@@ -98,6 +102,14 @@ export function DashboardTab() {
   const looks: Look[] = [];
   if (dash.overdueBillCount > 0) {
     looks.push({ to: "/app/bills", title: `${dash.overdueBillCount} bill${dash.overdueBillCount === 1 ? " is" : "s are"} past due`, detail: "Pay, or mark as paid if already done.", bad: true });
+  }
+  const paid = purchases?.filter((t) => t.suggestedBill) ?? [];
+  if (paid.length > 0) {
+    looks.push({ to: "/app/spending", title: paid.length === 1 ? `${paid[0]!.suggestedBill!.name} looks paid` : `${paid.length} bills look paid`, detail: "Check the payment in Spending, then mark it." });
+  }
+  const unsorted = purchases?.filter((t) => t.category == null).length ?? 0;
+  if (unsorted > 0) {
+    looks.push({ to: "/app/spending", title: `${unsorted} transaction${unsorted === 1 ? " needs" : "s need"} a category`, detail: "From this month and last." });
   }
   if (forecast && forecast.low.balance < Math.max(0, cushion)) {
     looks.push({
@@ -171,7 +183,7 @@ export function DashboardTab() {
             )}
           </Panel>
 
-          <SpendingPanel className="lg:col-span-3 xl:col-span-4" />
+          <SpendingPanel purchases={bank.hasAny ? purchases : null} now={now} className="lg:col-span-3 xl:col-span-4" />
           <MonthPanel className="lg:col-span-6 xl:col-span-8" />
 
           <Panel title="Closest goal" right={<Open to="/app/goals" />} className="lg:col-span-6 xl:col-span-4">
@@ -307,32 +319,72 @@ function NextPanel({ forecast, className }: { forecast: Forecast | null; classNa
   );
 }
 
-function SpendingPanel({ className }: { className?: string }) {
+function SpendingPanel({ purchases, now, className }: { purchases: Txn[] | null; now: number; className?: string }) {
   const { summary } = useHouseholdBudget();
   const rows = [...summary.variableRows, ...summary.personalRows].filter((r) => r.key !== SAVINGS_CATEGORY_KEY && (r.target > 0 || r.actual > 0));
   const spent = rows.reduce((s, r) => s + r.actual, 0);
   const target = rows.reduce((s, r) => s + r.target, 0);
-  const month = new Date().toLocaleDateString("en-US", { month: "long" });
+  const month = new Date(now).toLocaleDateString("en-US", { month: "long" });
+  if (purchases) return <PacePanel purchases={purchases} now={now} title={`${month} spending`} className={className} />;
   return (
     <Panel title={`${month} spending`} right={<Open to="/app/spending" />} className={className}>
       {rows.length === 0 ? (
         <p className="text-sm text-muted">Set targets in Spending to follow them here.</p>
       ) : (
         <>
-          <Figure value={formatUsd(spent)} note={`of ${formatUsd(target)}`} />
+          <Figure value={formatUsd(spent)} note={target > 0 ? `of ${formatUsd(target)}` : undefined} />
           <ul className="space-y-2.5">
             {[...rows].sort((a, b) => b.target - a.target).slice(0, 5).map((r) => (
               <li key={r.key} className="space-y-1">
                 <div className="flex justify-between gap-3 text-sm">
                   <span className="truncate">{r.label}</span>
-                  <span className={clsx("font-mono tabular-nums whitespace-nowrap", r.actual > r.target && "text-error")}>{formatUsd(r.actual)} <span className="text-muted">/ {formatUsd(r.target)}</span></span>
+                  <span className={clsx("font-mono tabular-nums whitespace-nowrap", r.target > 0 && r.actual > r.target && "text-error")}>{formatUsd(r.actual)}{r.target > 0 ? <span className="text-muted"> / {formatUsd(r.target)}</span> : null}</span>
                 </div>
-                <Bar percent={r.percentUsed} over={r.actual > r.target} />
+                <Bar percent={r.percentUsed} over={r.target > 0 && r.actual > r.target} />
               </li>
             ))}
           </ul>
         </>
       )}
+    </Panel>
+  );
+}
+
+/** This month's everyday spending beside last month's, day by day. */
+function PacePanel({ purchases, now, title, className }: { purchases: Txn[]; now: number; title: string; className?: string }) {
+  const d = new Date(now);
+  const today = d.getDate();
+  const month = (back: number) => periodDays(back ? "last" : "this", now).from.slice(0, 7);
+  const length = (back: number) => new Date(d.getFullYear(), d.getMonth() + 1 - back, 0).getDate();
+  const days = Math.max(length(0), length(1));
+  const before = pace(purchases, month(1), length(1));
+  const so = pace(purchases, month(0), length(0)).slice(0, today);
+  const spent = so[so.length - 1] ?? 0;
+  const gap = spent - before[Math.min(today, before.length) - 1]!;
+  const named = (back: number) => new Date(d.getFullYear(), d.getMonth() - back, 1).toLocaleDateString("en-US", { month: "long" });
+  const pad = (v: number[]) => Array.from({ length: days }, (_, i) => v[i] ?? null);
+  const unsorted = purchases.filter((t) => t.category == null && t.date.startsWith(month(0))).length;
+  return (
+    <Panel title={title} right={<Open to="/app/spending" />} className={className}>
+      <Figure value={formatUsd(spent)} note={Math.abs(gap) < 1 ? `level with ${named(1)}` : `${formatUsd(Math.abs(gap))} ${gap > 0 ? "more" : "less"} than ${named(1)} by now`} />
+      <LineChart
+        label={`Everyday spending added up by day: ${formatUsd(spent)} so far in ${named(0)}, ${formatUsd(before[before.length - 1]!)} in all of ${named(1)}`}
+        height={190}
+        fromZero
+        names={Array.from({ length: days }, (_, i) => `Day ${i + 1}`)}
+        series={[
+          { name: named(0), values: pad(so), color: "var(--fl-chart-1)" },
+          { name: named(1), values: pad(before), color: "var(--fl-chart-rest)" },
+        ]}
+        marks={[{ index: today - 1 }]}
+        ticks={[1, 8, 15, 22, 29].filter((n) => n <= days).map((n) => ({ index: n - 1, label: String(n) }))}
+      />
+      <ul className="flex flex-wrap gap-x-5 text-sm">
+        {[["var(--fl-chart-1)", named(0)], ["var(--fl-chart-rest)", named(1)]].map(([color, name]) => (
+          <li key={name} className="flex items-center gap-2"><span className="h-0.5 w-4" style={{ background: color }} aria-hidden />{name}</li>
+        ))}
+      </ul>
+      <p className="text-sm text-muted">Without bills and saving.{unsorted > 0 ? ` ${unsorted} not sorted yet ${unsorted === 1 ? "isn't" : "aren't"} counted.` : ""}</p>
     </Panel>
   );
 }

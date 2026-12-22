@@ -382,4 +382,64 @@ CREATE TABLE btc_price_days (
   usd              TEXT NOT NULL
 );
 ",
+}, Migration {
+    id: "fiatlife_0005",
+    // Bank transactions, the rules that sort them, and what agents sorted (SCHEMA §2.18).
+    sql: "
+CREATE TABLE bank_transactions (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  account_type     TEXT NOT NULL CHECK (account_type IN ('bank_account', 'credit_account')),
+  account_id       TEXT NOT NULL,
+  external_id      TEXT NOT NULL,
+  date             TEXT NOT NULL,
+  pending          INTEGER NOT NULL CHECK (pending IN (0, 1)),
+  amount           TEXT NOT NULL,
+  description      TEXT NOT NULL,
+  payee            TEXT NOT NULL,
+  memo             TEXT NOT NULL,
+  merchant         TEXT NOT NULL,
+  category         TEXT,
+  splits_json      TEXT,
+  source           TEXT CHECK (source IN ('person', 'rule', 'agent', 'match')),
+  set_by           TEXT,
+  set_utc          TEXT,
+  rule_id          TEXT,
+  batch_id         TEXT,
+  bill_id          TEXT,
+  payment_id       TEXT,
+  not_a_bill       INTEGER NOT NULL DEFAULT 0 CHECK (not_a_bill IN (0, 1)),
+  created_utc      TEXT NOT NULL,
+  UNIQUE (account_id, external_id),
+  CHECK ((source IS NULL) = (category IS NULL))
+);
+CREATE INDEX bank_transactions_day ON bank_transactions(household_id, date);
+
+CREATE TABLE transaction_accounts (
+  account_id       TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  account_key      TEXT NOT NULL,
+  through_utc      TEXT NOT NULL
+);
+
+CREATE TABLE merchant_rules (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  owner_user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  merchant         TEXT NOT NULL,
+  category         TEXT NOT NULL,
+  made_by          TEXT NOT NULL,
+  created_utc      TEXT NOT NULL,
+  UNIQUE (household_id, owner_user_id, merchant)
+);
+
+CREATE TABLE category_batches (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  made_by          TEXT NOT NULL,
+  created_utc      TEXT NOT NULL,
+  last_utc         TEXT NOT NULL
+);
+",
 }];

@@ -128,6 +128,88 @@ pub fn tools() -> Vec<McpTool> {
             &["household", "company_id"],
             Arc::new(|a| Ok((Method::GET, format!("/api/v1/households/{}/companies/{}/history", enc(arg(a, "household")?), enc(arg(a, "company_id")?)), None))),
         ),
+        tool(
+            "list_transactions",
+            "Bank and card transactions, newest first. A negative amount is money out. category NONE is what still needs a category; source person shows what the person chose themselves, which is the best guide to what they want. source says who set a category: person, rule, agent, or match (worked out by FiatLife).",
+            json!({
+                "household": s("household slug"),
+                "category": s("a category, or NONE"),
+                "source": s("person, rule, agent or match"),
+                "merchant": s("exactly this merchant, as an earlier answer gave it"),
+                "q": s("text to find"),
+                "account_id": s("one account"),
+                "from": s("first day, YYYY-MM-DD"),
+                "to": s("last day, YYYY-MM-DD"),
+                "owner": s("me, a user id, or all"),
+                "limit": {"type": "integer", "description": "1 to 500, else 100"},
+                "cursor": s("next_cursor from the previous page"),
+            }),
+            &["household"],
+            Arc::new(|a| {
+                let mut q = owner(a);
+                for k in ["category", "source", "merchant", "q", "account_id", "from", "to", "cursor"] {
+                    q.extend(a.get(k).and_then(Value::as_str).map(|v| format!("{k}={}", enc(v))));
+                }
+                if let Some(l) = opt_int(a, "limit")? {
+                    q.push(format!("limit={l}"));
+                }
+                Ok((Method::GET, with_query(format!("/api/v1/households/{}/transactions", enc(arg(a, "household")?)), &q), None))
+            }),
+        ),
+        tool(
+            "categorize_transactions",
+            "Set the category of up to 500 transactions at once. It takes effect straight away and the person can undo it. What a person chose or a rule covers is skipped, with the reason. Leave out any you aren't sure of. Categories: GROCERIES, DINING, TRANSPORTATION, ENTERTAINMENT, SHOPPING, PERSONAL_CARE, SAVINGS, MISC, PERSONAL_SPENDING:<user id>; for bills AUTO, UTILITIES, HOME, HEALTH, CREDIT_LOANS, SUBSCRIPTION, PERSONAL, OTHER; not spending: INCOME, TRANSFER (between the household's own accounts, or paying a card), HIDDEN. null takes back a category an agent set.",
+            json!({
+                "household": s("household slug"),
+                "items": {"type": "array", "maxItems": 500, "items": {
+                    "type": "object",
+                    "properties": {"id": s("transaction id"), "category": {"type": ["string", "null"]}},
+                    "required": ["id", "category"],
+                }},
+            }),
+            &["household", "items"],
+            Arc::new(|a| {
+                let items = a.get("items").ok_or("items is required")?;
+                Ok((Method::POST, format!("/api/v1/households/{}/transactions/categorize", enc(arg(a, "household")?)), Some(json!({"items": items}))))
+            }),
+        ),
+        tool(
+            "merchant_rules",
+            "The person's merchant rules: every transaction whose merchant is, or begins with, the rule's words gets its category.",
+            json!({"household": s("household slug")}),
+            &["household"],
+            Arc::new(|a| Ok((Method::GET, format!("/api/v1/households/{}/transaction-rules", enc(arg(a, "household")?)), None))),
+        ),
+        tool(
+            "set_merchant_rule",
+            "Make a merchant rule, or change the category of one an agent made. It sorts past and future transactions at once, except those a person chose. A rule a person made can't be changed (forbidden). Use the merchant as list_transactions gives it, or its first words.",
+            json!({"household": s("household slug"), "merchant": s("merchant, or its first words"), "category": s("a category, as in categorize_transactions")}),
+            &["household", "merchant", "category"],
+            Arc::new(|a| {
+                let b = json!({"merchant": arg(a, "merchant")?, "category": arg(a, "category")?});
+                Ok((Method::POST, format!("/api/v1/households/{}/transaction-rules", enc(arg(a, "household")?)), Some(b)))
+            }),
+        ),
+        tool(
+            "delete_merchant_rule",
+            "Remove a merchant rule an agent made. What it sorted goes back to having no category.",
+            json!({"household": s("household slug"), "rule_id": s("rule id")}),
+            &["household", "rule_id"],
+            Arc::new(|a| Ok((Method::DELETE, format!("/api/v1/households/{}/transaction-rules/{}", enc(arg(a, "household")?), enc(arg(a, "rule_id")?)), None))),
+        ),
+        tool(
+            "spending",
+            "What each category came to in each of the last months (default 6, this month last), with refunds taken off, plus income and how many transactions have no category yet.",
+            json!({"household": s("household slug"), "months": {"type": "integer"}, "owner": s("me, a user id, or all")}),
+            &["household"],
+            Arc::new(|a| {
+                let mut q = owner(a);
+                if let Some(m) = opt_int(a, "months")? {
+                    q.push(format!("months={m}"));
+                }
+                Ok((Method::GET, with_query(format!("/api/v1/households/{}/spending", enc(arg(a, "household")?)), &q), None))
+            }),
+        ),
     ]
 }
 

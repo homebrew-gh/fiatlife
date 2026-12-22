@@ -67,7 +67,7 @@ export function SegmentedControl<T extends string>({
           aria-selected={value === option.id}
           onClick={() => onChange(option.id)}
           className={clsx(
-            "flex-1 text-xs sm:text-sm py-2 px-2 rounded-md font-medium transition-colors",
+            "flex-1 whitespace-nowrap text-xs sm:text-sm py-2 px-2 rounded-md font-medium transition-colors",
             value === option.id
               ? "bg-surface text-heading shadow-sm"
               : "text-muted hover:text-body",

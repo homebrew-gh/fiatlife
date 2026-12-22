@@ -9,8 +9,8 @@ use homebrew_server::outbound::{ip_allowed, Outbound};
 use homebrew_server::State;
 use url::Url;
 
-/// The most of an answer that is read.
-const MAX_BODY: usize = 2 * 1024 * 1024;
+/// The most of an answer that is read: 90 days of transactions for every account fits well inside.
+const MAX_BODY: usize = 8 * 1024 * 1024;
 
 pub struct Ask {
     pub post: bool,

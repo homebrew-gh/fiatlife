@@ -1,4 +1,4 @@
-//! SimpleFIN: one person's read-only view of their bank balances (SCHEMA §2.16, §6.2). The access
+//! SimpleFIN: one person's read-only view of their bank balances and transactions (SCHEMA §2.16, §6.2). The access
 //! URL is a password. It is sealed, opened only for a fetch, and never in an answer, a log or a job.
 
 use std::collections::HashMap;
@@ -27,6 +27,7 @@ use homebrew_server::{ApiError, ApiResult, State};
 
 use crate::net::{Ask, Net};
 use crate::rules::{fmt_money, money, to_cents};
+use crate::transactions::{self, Asked};
 
 pub const KIND: &str = "simplefin_access_url";
 pub const FAILED: &str = "simplefin_failed";
@@ -68,15 +69,16 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Where to ask for balances, and the name and password to ask with, taken out of the address.
-fn accounts_url(access: &str) -> Option<(Url, (String, String))> {
+/// Where to ask for balances, and for transactions since `since` (seconds) when there is one, with
+/// the name and password to ask with, taken out of the address.
+fn accounts_url(access: &str, since: Option<i64>) -> Option<(Url, (String, String))> {
     let mut u = Url::parse(access.trim()).ok().filter(|u| u.scheme() == "https" && !u.username().is_empty())?;
     let auth = (decode(u.username()), decode(u.password().unwrap_or("")));
     u.set_username("").ok()?;
     u.set_password(None).ok()?;
     let path = format!("{}/accounts", u.path().trim_end_matches('/'));
     u.set_path(&path);
-    u.set_query(Some("version=2&balances-only=1"));
+    u.set_query(Some(&since.map_or("version=2&balances-only=1".into(), |s| format!("version=2&pending=1&start-date={s}"))));
     u.set_fragment(None);
     Some((u, auth))
 }
@@ -92,6 +94,38 @@ pub struct Account {
     pub balance: Option<String>,
     pub available: Option<String>,
     pub date: Option<String>,
+    /// `None` when the answer said nothing of transactions.
+    pub transactions: Option<Vec<Entry>>,
+}
+
+/// One transaction as the bank reports it: negative is money out of the account.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub id: String,
+    pub amount: String,
+    pub description: String,
+    pub payee: String,
+    pub memo: String,
+    /// Seconds, when the bank says.
+    pub posted: Option<i64>,
+    pub made: Option<i64>,
+    pub pending: bool,
+}
+
+fn seconds(v: &Value) -> Option<i64> {
+    match v {
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        n => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+    }
+    .filter(|s| *s > 0)
+}
+
+fn entry(v: &Value) -> Option<Entry> {
+    let id = v["id"].as_str().map(str::trim).filter(|i| !i.is_empty() && i.len() <= 300)?.to_string();
+    let text = |k: &str| clean(v[k].as_str().unwrap_or(""));
+    let posted = seconds(&v["posted"]);
+    let amount = amount(&v["amount"]).filter(|a| money(a) != Some(0))?;
+    Some(Entry { id, amount, description: text("description"), payee: text("payee"), memo: text("memo"), posted, made: seconds(&v["transacted_at"]), pending: v["pending"] == true || posted.is_none() })
 }
 
 /// Text from outside: no control characters, and not endless.
@@ -128,17 +162,14 @@ fn read(body: &[u8]) -> Option<Vec<Account>> {
         if key.len() > 300 || out.iter().any(|o| o.key == key) {
             continue;
         }
-        let secs = match &a["balance-date"] {
-            Value::String(s) => s.trim().parse::<i64>().ok(),
-            n => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
-        };
         out.push(Account {
             key,
             name: clean(a["name"].as_str().unwrap_or("")),
             institution: clean(&institution.unwrap_or_default()),
             balance: amount(&a["balance"]),
             available: amount(&a["available-balance"]),
-            date: secs.filter(|s| *s > 0).and_then(|s| time::OffsetDateTime::from_unix_timestamp(s).ok()).map(fmt_utc),
+            date: seconds(&a["balance-date"]).and_then(|s| time::OffsetDateTime::from_unix_timestamp(s).ok()).map(fmt_utc),
+            transactions: a["transactions"].as_array().map(|l| l.iter().filter_map(entry).collect()),
         });
     }
     let errors = ["errlist", "errors"].iter().filter_map(|k| v[*k].as_array()).map(Vec::len).max().unwrap_or(0);
@@ -176,7 +207,7 @@ fn change(rtype: &str, have: &Map<String, Value>, a: &Account) -> Option<Map<Str
     new.as_object().cloned()
 }
 
-fn apply(tx: &Transaction<'_>, ctx: &JobCtx, household: &str, user: &str, accounts: &[Account]) -> ApiResult<()> {
+fn apply(tx: &Transaction<'_>, ctx: &JobCtx, household: &str, user: &str, accounts: &[Account], asked: &[Asked]) -> ApiResult<()> {
     let st = &ctx.state;
     let now = st.now();
     tx.execute("DELETE FROM simplefin_accounts WHERE household_id = ?1 AND user_id = ?2", [household, user])?;
@@ -211,6 +242,7 @@ fn apply(tx: &Transaction<'_>, ctx: &JobCtx, household: &str, user: &str, accoun
             }
         }
     }
+    transactions::store(tx, st, household, user, &by_key, asked)?;
     Ok(())
 }
 
@@ -225,6 +257,7 @@ fn next_allowed(attempt: Option<&str>, fetched: Option<&str>) -> Option<time::Of
 struct Fetch {
     credential: String,
     secret: Option<String>,
+    asked: Vec<Asked>,
 }
 
 /// Count this fetch against the limits, before it is made: a crash can't give one back.
@@ -254,11 +287,11 @@ fn reserve(tx: &Transaction<'_>, st: &State, household: &str, user: &str) -> Api
             params![household, user, st.now(), count + 1, today],
         )?;
     }
-    Ok(Some(Fetch { credential, secret }))
+    Ok(Some(Fetch { credential, secret, asked: transactions::linked(tx, st, household, user)? }))
 }
 
-pub async fn fetch(net: &Arc<dyn Net>, st: &State, access: &str) -> Option<Vec<Account>> {
-    let (url, auth) = accounts_url(access)?;
+async fn fetch(net: &Arc<dyn Net>, st: &State, access: &str, since: Option<i64>) -> Option<Vec<Account>> {
+    let (url, auth) = accounts_url(access, since)?;
     let (code, body) = net.ask(st, Ask { post: false, url, auth: Some(auth), local: false, timeout: TIMEOUT }).await?;
     if code != 200 {
         tracing::warn!("SimpleFIN answered {code}");
@@ -282,24 +315,25 @@ pub fn sync_handler(net: Arc<dyn Net>) -> JobHandler {
             let Some(f) = ready else { return Ok(()) };
             let lost = f.secret.is_none();
             let got = match &f.secret {
-                Some(s) => fetch(&net, &ctx.state, s).await,
+                Some(s) => fetch(&net, &ctx.state, s, f.asked.iter().map(|a| a.since).min()).await,
                 None => None,
             };
             let inner = JobCtx { state: ctx.state.clone(), id: ctx.id.clone(), kind: ctx.kind.clone(), payload: Value::Null, attempts: ctx.attempts, cancel: ctx.cancel.clone() };
-            commit(&ctx, move |tx| finish(tx, &inner, &h, &u, &f.credential, lost, got).map_err(|e| JobError::Transient(e.to_string()))).await
+            commit(&ctx, move |tx| finish(tx, &inner, &h, &u, &f, lost, got).map_err(|e| JobError::Transient(e.to_string()))).await
         }
     })
 }
 
 /// Save what a fetch brought, unless the person disconnected or connected again meanwhile.
-fn finish(tx: &Transaction<'_>, ctx: &JobCtx, h: &str, u: &str, credential: &str, lost: bool, got: Option<Vec<Account>>) -> ApiResult<()> {
+fn finish(tx: &Transaction<'_>, ctx: &JobCtx, h: &str, u: &str, f: &Fetch, lost: bool, got: Option<Vec<Account>>) -> ApiResult<()> {
+    let credential = f.credential.as_str();
     let now = ctx.state.now();
     let mine = "household_id = ?1 AND user_id = ?2 AND credential_id = ?3";
     let failures: Option<i64> = tx.query_row(&format!("SELECT failures FROM simplefin_connections WHERE {mine}"), [h, u, credential], |r| r.get(0)).optional()?;
     let Some(failures) = failures else { return Ok(()) };
     if let Some(accounts) = got {
         tx.execute(&format!("UPDATE simplefin_connections SET last_result = 'ok', last_fetched_utc = ?4, failures = 0 WHERE {mine}"), params![h, u, credential, now])?;
-        return apply(tx, ctx, h, u, &accounts);
+        return apply(tx, ctx, h, u, &accounts, &f.asked);
     }
     let result = if lost { "needs_reentry" } else { "failed" };
     tx.execute(&format!("UPDATE simplefin_connections SET last_result = ?4, failures = failures + 1 WHERE {mine}"), params![h, u, credential, result])?;
@@ -393,7 +427,7 @@ async fn connect(net: Arc<dyn Net>, AxState(s): AxState<State>, Extension(ctx): 
     s.db.read(move |tx| household_tx(tx, &c, &sl).map(|_| ())).await?;
     let (code, body) = net.ask(&s, Ask { post: true, url, auth: None, local: false, timeout: TIMEOUT }).await.ok_or(NOT_CONNECTED)?;
     let access = String::from_utf8(body).unwrap_or_default().trim().to_string();
-    if code != 200 || access.len() > 8192 || accounts_url(&access).is_none() {
+    if code != 200 || access.len() > 8192 || accounts_url(&access, None).is_none() {
         tracing::warn!("SimpleFIN refused a setup token or answered oddly ({code})");
         return Err(NOT_CONNECTED);
     }

@@ -1,6 +1,8 @@
 # Transactions and Spending — plan
 
-Status: **planning, no code yet.** Last updated: October 2026.
+Status: **built on FiatLife's own server, December 2026**: see [SCHEMA §2.18](../SCHEMA.md) for how it
+works. This plan was written for the relay app; its relay records (§3) and AI pipeline (§5) were not
+built. An agent connected over MCP does the sorting instead (PROPOSALS F15).
 
 Bring bank and card transactions into FiatLife from SimpleFIN, show them in a new **Spending** tab
 (budget + transactions), categorize them privately, and use them to fill in data the user types by

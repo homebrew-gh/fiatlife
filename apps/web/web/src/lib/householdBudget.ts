@@ -6,6 +6,7 @@ import { computeBudgetSummary } from "./budget";
 import { useBudgetData } from "./budgetData";
 import { computeMonthlyTakeHome, type SalaryConfig } from "./salary";
 import { useSalaryData } from "./salaryData";
+import { useBankSpending } from "./spendingData";
 import { useView, type View } from "./view";
 
 /** This month's take-home of everyone who shares theirs, and the names of those who don't. */
@@ -23,6 +24,7 @@ export function useHouseholdBudget() {
   const { bills } = useBillsData();
   const salary = useSalaryData();
   const { othersPay, people } = useView();
+  const bank = useBankSpending();
 
   const billCategoryTotals = useMemo(() => {
     const totals: Partial<Record<BillGeneralCategory, number>> = {};
@@ -34,6 +36,6 @@ export function useHouseholdBudget() {
     return totals;
   }, [bills]);
   const { takeHome, missing } = useMemo(() => householdTakeHome(salary.config, othersPay), [salary.config, othersPay]);
-  const summary = useMemo(() => computeBudgetSummary({ config, billCategoryTotals, takeHome, people }), [config, billCategoryTotals, takeHome, people]);
+  const summary = useMemo(() => computeBudgetSummary({ config, billCategoryTotals, takeHome, people, bank }), [config, billCategoryTotals, takeHome, people, bank]);
   return { summary, missing, people };
 }
