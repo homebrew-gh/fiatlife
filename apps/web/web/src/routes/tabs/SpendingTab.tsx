@@ -5,7 +5,6 @@ import { BarChart } from "../../components/charts/BarChart";
 import { SortingPanels } from "../../components/spending/SortingPanel";
 import { TransactionPanel } from "../../components/spending/TransactionPanel";
 import { DataTable, ErrorBanner, PageHeader, Panel, SegmentedControl } from "../../components/ui";
-import { OWN_SERVER } from "../../lib/api";
 import { useBudgetData } from "../../lib/budgetData";
 import { SAVINGS_CATEGORY_KEY, VARIABLE_CATEGORIES } from "../../lib/budget";
 import { formatUsd } from "../../lib/format";
@@ -24,18 +23,16 @@ export function SpendingTab() {
   const { hasAny, months } = useSpendingData();
   const { status } = useSimpleFinData();
   const [budget, setBudget] = useState(false);
-  if (OWN_SERVER && !months) return <p className="text-sm text-muted">Loading spending…</p>;
+  if (!months) return <p className="text-sm text-muted">Loading spending…</p>;
   if (!hasAny) {
     return (
       <div className="mx-auto max-w-5xl">
         <BudgetTab
           hint={
-            OWN_SERVER ? (
-              <p className="notice-panel p-4 text-sm">
-                {status?.connected ? "Your bank is connected, but no account here is linked to it yet, or it hasn't sent any purchases. " : "Your purchases can come in by themselves through SimpleFIN. "}
-                <Link to="/app/settings" className="text-accent underline">{status?.connected ? "Link your accounts in Settings" : "Connect it in Settings"}</Link>.
-              </p>
-            ) : null
+            <p className="notice-panel p-4 text-sm">
+              {status?.connected ? "Your bank is connected, but no account here is linked to it yet, or it hasn't sent any purchases. " : "Your purchases can come in by themselves through SimpleFIN. "}
+              <Link to="/app/settings" className="text-accent underline">{status?.connected ? "Link your accounts in Settings" : "Connect it in Settings"}</Link>.
+            </p>
           }
         />
       </div>

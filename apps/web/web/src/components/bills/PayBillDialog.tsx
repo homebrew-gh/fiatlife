@@ -3,7 +3,7 @@ import { DateInput } from "../DateInput";
 import {
   effectiveAmountDue,
   isCreditOrLoan,
-  type BillWithSource,
+  type BillItem,
 } from "../../lib/bill";
 import { parseDateInput, todayDateInputValue } from "../../lib/dateInput";
 import {
@@ -22,7 +22,7 @@ export function PayBillDialog({
   onConfirm,
   saving,
 }: {
-  item: BillWithSource | null;
+  item: BillItem | null;
   open: boolean;
   onClose: () => void;
   onConfirm: (

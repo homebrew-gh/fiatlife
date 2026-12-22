@@ -1,7 +1,7 @@
 package com.fiatlife.app.ui.viewmodel
 
 import com.fiatlife.app.data.server.Person
-import com.fiatlife.app.domain.model.BillWithSource
+import com.fiatlife.app.domain.model.BillItem
 import com.fiatlife.app.domain.model.CreditAccountType
 import com.fiatlife.app.domain.model.currentMortgagePaymentSnapshot
 import com.fiatlife.app.ui.components.billShareNotes
@@ -11,7 +11,7 @@ import java.util.Date
 import java.util.Locale
 
 data class BillCardUiModel(
-    val item: BillWithSource,
+    val item: BillItem,
     val linkedAccountName: String? = null,
     val linkedAccountId: String? = null,
     val linkedAccountBalance: Double? = null,
@@ -32,7 +32,7 @@ private val billCardDateFormat = ThreadLocal.withInitial {
 }
 
 internal fun buildBillCardUiModel(
-    item: BillWithSource,
+    item: BillItem,
     creditAccountsById: Map<String, com.fiatlife.app.domain.model.CreditAccount>,
     now: Long = System.currentTimeMillis(),
     people: List<Person> = emptyList()

@@ -8,8 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fiatlife.app.data.security.BackSoon
 import com.fiatlife.app.data.security.PinPrefs
@@ -30,17 +28,6 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var syncer: Syncer
 
     private val locked = mutableStateOf(false)
-
-    /** What the relay app kept here. Nothing reads or clears it now: the key may be someone's only copy. */
-    companion object {
-        val KEY_AUTH_TYPE = stringPreferencesKey("auth_type")
-        val KEY_PRIVATE_KEY = stringPreferencesKey("private_key")
-        val KEY_AMBER_PUBKEY = stringPreferencesKey("amber_pubkey")
-        val KEY_SIGNER_PACKAGE = stringPreferencesKey("signer_package")
-        val KEY_RELAY_URL = stringPreferencesKey("relay_url")
-        val KEY_BLOSSOM_URL = stringPreferencesKey("blossom_url")
-        val KEY_TRUST_SELF_SIGNED_LAN_TLS = booleanPreferencesKey("trust_self_signed_lan_tls")
-    }
 
     private fun pinIsOn() = pinPrefs.isPinLockEnabled() && pinPrefs.hasPinSet()
 

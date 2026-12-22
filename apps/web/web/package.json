@@ -9,9 +9,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test": "vitest run",
-    "build:server": "tsc -b && VITE_BACKEND=server vite build --outDir dist-server",
-    "dev:server": "VITE_BACKEND=server vite"
+    "test": "vitest run"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.2.5",

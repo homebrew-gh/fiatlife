@@ -5,7 +5,7 @@ import type { BankAccount } from "./bankAccount";
 import type {
   Bill,
   BillGeneralCategory,
-  BillWithSource,
+  BillItem,
 } from "./bill";
 import {
   dueAmountInMonth,
@@ -29,7 +29,7 @@ export type PaymentBreakdownRow = {
 const DAY_MS = 86_400_000;
 
 function billDueSoonestComparator(now: number) {
-  return (a: BillWithSource, b: BillWithSource) => {
+  return (a: BillItem, b: BillItem) => {
     const aDue = nextDueDateMillis(a.bill, now) ?? Number.MAX_SAFE_INTEGER;
     const bDue = nextDueDateMillis(b.bill, now) ?? Number.MAX_SAFE_INTEGER;
     return aDue - bDue;
@@ -38,9 +38,9 @@ function billDueSoonestComparator(now: number) {
 
 /** Bills included in cost-basis totals (excludes cancelled, zero-balance linked debt). */
 export function costBasisBills(
-  items: BillWithSource[],
+  items: BillItem[],
   creditAccounts: CreditAccount[],
-): BillWithSource[] {
+): BillItem[] {
   const accountsById = new Map(creditAccounts.map((a) => [a.id, a]));
   return items.filter((item) => {
     if (item.bill.isCancelled) return false;
@@ -63,10 +63,10 @@ export function costBasisBills(
 
 /** Bills shown in main list (hides paid utilities until next cycle). */
 export function visibleBills(
-  items: BillWithSource[],
+  items: BillItem[],
   creditAccounts: CreditAccount[],
   now = Date.now(),
-): BillWithSource[] {
+): BillItem[] {
   return costBasisBills(items, creditAccounts).filter((item) => {
     if (
       generalCategoryForBill(item.bill) === "UTILITIES" &&
@@ -79,9 +79,9 @@ export function visibleBills(
 }
 
 export function billsDueInNext7Days(
-  items: BillWithSource[],
+  items: BillItem[],
   now = Date.now(),
-): BillWithSource[] {
+): BillItem[] {
   const sevenDaysMs = 7 * DAY_MS;
   const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
@@ -89,7 +89,7 @@ export function billsDueInNext7Days(
 
   return items
     .filter((item) => {
-      if (item.isCypherLog || isPaidForCurrentCycle(item.bill, now)) {
+      if (isPaidForCurrentCycle(item.bill, now)) {
         return false;
       }
       if (isCreditOrLoan(item.bill) && isPaidForCurrentCycle(item.bill, now)) {
@@ -113,11 +113,11 @@ export function billsDueInNext7Days(
 }
 
 export function otherBillsByCategory(
-  items: BillWithSource[],
+  items: BillItem[],
   dueIn7Ids: Set<string>,
   now = Date.now(),
-): Map<BillGeneralCategory, BillWithSource[]> {
-  const map = new Map<BillGeneralCategory, BillWithSource[]>();
+): Map<BillGeneralCategory, BillItem[]> {
+  const map = new Map<BillGeneralCategory, BillItem[]>();
   const cmp = billDueSoonestComparator(now);
   for (const item of items) {
     if (dueIn7Ids.has(item.bill.id)) continue;
@@ -133,19 +133,18 @@ export function otherBillsByCategory(
 }
 
 export function pastDueAutopayBills(
-  items: BillWithSource[],
+  items: BillItem[],
   now = Date.now(),
-): BillWithSource[] {
+): BillItem[] {
   return items.filter(
     (item) =>
-      !item.isCypherLog &&
       Boolean(item.bill.autoPay) &&
       isPastDue(item.bill, now),
   );
 }
 
 export function computePaymentBreakdown(
-  items: BillWithSource[],
+  items: BillItem[],
   bankAccounts: BankAccount[],
   creditAccounts: CreditAccount[],
   monthAnchor: number,

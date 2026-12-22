@@ -14,7 +14,7 @@ import com.fiatlife.app.domain.model.Biller
 import com.fiatlife.app.domain.model.BillGeneralCategory
 import com.fiatlife.app.domain.model.BillSubcategory
 import com.fiatlife.app.domain.model.BillPayment
-import com.fiatlife.app.domain.model.BillWithSource
+import com.fiatlife.app.domain.model.BillItem
 import com.fiatlife.app.domain.model.StatementEntry
 import com.fiatlife.app.domain.model.balanceAfterPayment
 import com.fiatlife.app.data.repository.stateWhileSubscribed
@@ -38,13 +38,13 @@ data class PaymentBreakdownRow(
 
 data class SubscriptionSubcategoryGroup(
     val subcategory: BillSubcategory,
-    val bills: List<BillWithSource>,
+    val bills: List<BillItem>,
     val subtotal: Double
 )
 
 data class BillsState(
-    val bills: List<BillWithSource> = emptyList(),
-    val filteredBills: List<BillWithSource> = emptyList(),
+    val bills: List<BillItem> = emptyList(),
+    val filteredBills: List<BillItem> = emptyList(),
     val creditAccounts: List<CreditAccount> = emptyList(),
     val bankAccounts: List<BankAccount> = emptyList(),
     val billers: List<Biller> = emptyList(),
@@ -68,14 +68,14 @@ data class BillsState(
     val isSaving: Boolean = false,
     val message: String = "",
     /** Bills due in the next 7 days or overdue (all unpaid bills in that window). Credit/loan first, then by due date. */
-    val billsDueInNext7Days: List<BillWithSource> = emptyList(),
+    val billsDueInNext7Days: List<BillItem> = emptyList(),
     /** Other bills grouped by general category (excluding those in billsDueInNext7Days for the "by category" list). */
-    val otherBillsByCategory: Map<BillGeneralCategory, List<BillWithSource>> = emptyMap(),
+    val otherBillsByCategory: Map<BillGeneralCategory, List<BillItem>> = emptyMap(),
     /** Autopay bills whose due date has passed (for "were these paid?" prompt). */
-    val pastDueAutopayBills: List<BillWithSource> = emptyList(),
+    val pastDueAutopayBills: List<BillItem> = emptyList(),
     val showPastDueAutopayDialog: Boolean = false,
     /** Credit/loan payment dialog: item to record payment for, then amount + optional new balance. */
-    val showCreditLoanPaymentDialog: BillWithSource? = null,
+    val showCreditLoanPaymentDialog: BillItem? = null,
     /** Precomputed display fields for bill list cards (built off the main thread). */
     val billCardById: Map<String, BillCardUiModel> = emptyMap(),
     /** Subscription bills grouped and sorted off the main thread. */
@@ -104,7 +104,7 @@ class BillsViewModel @Inject constructor(
             view.people
         ) { bills, creditAccounts, bankAccounts, billers, people ->
             BillsRepoInputs(
-                bills.sortedBy { it.name.lowercase() }.map { BillWithSource(it, com.fiatlife.app.domain.model.BillSource.NATIVE, null) },
+                bills.sortedBy { it.name.lowercase() }.map { BillItem(it) },
                 creditAccounts, bankAccounts, billers, people
             )
         }
@@ -133,7 +133,7 @@ class BillsViewModel @Inject constructor(
         }
     }
 
-    fun showEditBill(item: BillWithSource) {
+    fun showEditBill(item: BillItem) {
         uiOverlay.update {
             it.copy(
                 showAddDialog = true,
@@ -201,7 +201,7 @@ class BillsViewModel @Inject constructor(
         }
     }
 
-    fun deleteBill(item: BillWithSource) {
+    fun deleteBill(item: BillItem) {
         viewModelScope.launch {
             item.bill.linkedBillerId?.let { billerId ->
                 billerRepository.unlinkIfLinkedToBill(billerId, item.bill.id)
@@ -211,7 +211,7 @@ class BillsViewModel @Inject constructor(
     }
 
     /** Record a payment: add to history with amount and date, mark paid, and for credit cards reduce balance. */
-    fun recordPayment(item: BillWithSource) {
+    fun recordPayment(item: BillItem) {
         if (item.bill.isCreditOrLoan()) {
             uiOverlay.update { it.copy(showCreditLoanPaymentDialog = item) }
             return
@@ -222,7 +222,7 @@ class BillsViewModel @Inject constructor(
     }
 
     /** Record payment for credit/loan with optional amount and new balance. If newBalance is null, amount is subtracted from current balance. */
-    fun recordCreditLoanPayment(item: BillWithSource, amount: Double, newBalance: Double?) {
+    fun recordCreditLoanPayment(item: BillItem, amount: Double, newBalance: Double?) {
         viewModelScope.launch {
             recordPaymentInternal(item, amount, newBalance)
             uiOverlay.update { it.copy(showCreditLoanPaymentDialog = null) }
@@ -247,7 +247,7 @@ class BillsViewModel @Inject constructor(
         }
     }
 
-    private suspend fun recordPaymentInternal(item: BillWithSource, amount: Double, newBalance: Double?) {
+    private suspend fun recordPaymentInternal(item: BillItem, amount: Double, newBalance: Double?) {
         val bill = item.bill
         val payment = BillPayment(date = System.currentTimeMillis(), amount = amount)
         val updatedCcDetails = bill.creditCardDetails?.let { cc ->
@@ -273,7 +273,7 @@ class BillsViewModel @Inject constructor(
     }
 
     /** Mark selected past-due autopay bills as paid (logs payment, updates next due via isPaid/lastPaidDate). */
-    fun markPastDueAsPaid(selected: List<BillWithSource>) {
+    fun markPastDueAsPaid(selected: List<BillItem>) {
         viewModelScope.launch {
             selected.forEach { item ->
                 recordPaymentInternal(item, item.bill.effectiveAmountDue(), null)
@@ -348,7 +348,7 @@ class BillsViewModel @Inject constructor(
 }
 
 private data class BillsRepoInputs(
-    val mergedBills: List<BillWithSource>,
+    val mergedBills: List<BillItem>,
     val creditAccounts: List<CreditAccount>,
     val bankAccounts: List<BankAccount>,
     val billers: List<Biller>,
@@ -356,7 +356,7 @@ private data class BillsRepoInputs(
 )
 
 private data class BillsComputed(
-    val bills: List<BillWithSource> = emptyList(),
+    val bills: List<BillItem> = emptyList(),
     val creditAccounts: List<CreditAccount> = emptyList(),
     val bankAccounts: List<BankAccount> = emptyList(),
     val billers: List<Biller> = emptyList(),
@@ -371,9 +371,9 @@ private data class BillsComputed(
     val categoryTotals: Map<BillGeneralCategory, Double> = emptyMap(),
     val totalAnnual: Double = 0.0,
     val annualCategoryTotals: Map<BillGeneralCategory, Double> = emptyMap(),
-    val billsDueInNext7Days: List<BillWithSource> = emptyList(),
-    val otherBillsByCategory: Map<BillGeneralCategory, List<BillWithSource>> = emptyMap(),
-    val pastDueAutopayBills: List<BillWithSource> = emptyList(),
+    val billsDueInNext7Days: List<BillItem> = emptyList(),
+    val otherBillsByCategory: Map<BillGeneralCategory, List<BillItem>> = emptyMap(),
+    val pastDueAutopayBills: List<BillItem> = emptyList(),
     val billCardById: Map<String, BillCardUiModel> = emptyMap(),
     val subscriptionGroups: List<SubscriptionSubcategoryGroup> = emptyList()
 )
@@ -387,7 +387,7 @@ private data class BillsUiOverlay(
     val isSaving: Boolean = false,
     val message: String = "",
     val showPastDueAutopayDialog: Boolean = false,
-    val showCreditLoanPaymentDialog: BillWithSource? = null
+    val showCreditLoanPaymentDialog: BillItem? = null
 )
 
 private fun mergeBillsState(computed: BillsComputed, ui: BillsUiOverlay): BillsState =
@@ -475,7 +475,7 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
         val dueToday = item.bill.lastDueDateMillis()?.let { it in todayStart..todayEnd } == true
         inWindow || dueToday
     }.sortedWith(
-        compareBy<BillWithSource> { !it.bill.isCreditOrLoan() }
+        compareBy<BillItem> { !it.bill.isCreditOrLoan() }
             .thenBy { it.bill.nextDueDateMillis() ?: Long.MAX_VALUE }
     )
     val dueIn7Ids = dueIn7Days.map { it.id }.toSet()
@@ -574,13 +574,13 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
     )
 }
 
-private fun filterBills(bills: List<BillWithSource>, generalCategory: BillGeneralCategory?): List<BillWithSource> =
+private fun filterBills(bills: List<BillItem>, generalCategory: BillGeneralCategory?): List<BillItem> =
     if (generalCategory == null) bills
     else bills
         .filter { it.bill.effectiveGeneralCategory == generalCategory }
         .sortedWith(billDueSoonestComparator())
 
-private fun billDueSortKey(item: BillWithSource): Long {
+private fun billDueSortKey(item: BillItem): Long {
     val bill = item.bill
     return if (bill.isPastDue()) {
         bill.lastDueDateMillis() ?: Long.MAX_VALUE
@@ -589,6 +589,6 @@ private fun billDueSortKey(item: BillWithSource): Long {
     }
 }
 
-private fun billDueSoonestComparator(): Comparator<BillWithSource> =
-    compareBy<BillWithSource> { billDueSortKey(it) }
+private fun billDueSoonestComparator(): Comparator<BillItem> =
+    compareBy<BillItem> { billDueSortKey(it) }
         .thenBy { it.bill.name.lowercase() }

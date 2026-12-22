@@ -1,4 +1,4 @@
-name: Web & server
+name: Web
 
 on:
   push:
@@ -39,10 +39,9 @@ jobs:
 
       - run: npm ci
       - run: npm run build
-      - run: npm run build:server
 
   web-tests:
-    name: Web tests against the new server
+    name: Web tests against the server
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -67,25 +66,3 @@ jobs:
 
       - run: npm ci && npm test
         working-directory: apps/web/web
-
-  server:
-    name: Server tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    defaults:
-      run:
-        working-directory: apps/web/server
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: OpenSSL headers (native-tls)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libssl-dev pkg-config
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/web/server
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - run: cargo test --locked

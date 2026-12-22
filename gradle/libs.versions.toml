@@ -13,8 +13,6 @@ lifecycle = "2.8.6"
 core-ktx = "1.13.1"
 activity-compose = "1.9.2"
 secp256k1 = "0.15.0"
-lazysodium = "5.1.0"
-jna = "5.14.0"
 coil = "2.7.0"
 datastore = "1.1.1"
 security-crypto = "1.1.0-alpha06"
@@ -71,8 +69,6 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 # Crypto (Nostr)
 secp256k1-kmp = { group = "fr.acinq.secp256k1", name = "secp256k1-kmp", version.ref = "secp256k1" }
 secp256k1-kmp-jni-android = { group = "fr.acinq.secp256k1", name = "secp256k1-kmp-jni-android", version.ref = "secp256k1" }
-lazysodium-android = { group = "com.goterl", name = "lazysodium-android", version.ref = "lazysodium" }
-jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 
 # Image Loading
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }

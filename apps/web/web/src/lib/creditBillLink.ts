@@ -2,8 +2,7 @@ import {
   effectiveAmountDue,
   newBillId,
   type Bill,
-  type BillSource,
-  type BillWithSource,
+  type BillItem,
 } from "./bill";
 import {
   effectiveAmountDue as effectiveAccountAmountDue,
@@ -16,15 +15,11 @@ import {
 } from "./creditAccount";
 
 export type BillOps = {
-  getBillById: (id: string) => BillWithSource | undefined;
-  getBillsLinkedToAccount: (accountId: string) => BillWithSource[];
+  getBillById: (id: string) => BillItem | undefined;
+  getBillsLinkedToAccount: (accountId: string) => BillItem[];
   getAllBills: () => Bill[];
-  saveBill: (
-    bill: Bill,
-    source?: BillSource,
-    dTag?: string,
-  ) => Promise<void>;
-  deleteBill: (item: BillWithSource) => Promise<void>;
+  saveBill: (bill: Bill) => Promise<void>;
+  deleteBill: (item: BillItem) => Promise<void>;
 };
 
 function dayOfMonthFromMillis(ms: number): number {
@@ -60,7 +55,7 @@ async function createAndLinkBill(
     createdAt: now,
     updatedAt: now,
   };
-  await ops.saveBill(bill, "NATIVE");
+  await ops.saveBill(bill);
   return { ...account, linkedBillId: billId };
 }
 
@@ -70,7 +65,7 @@ async function ensurePrimaryBillForAccount(
 ): Promise<CreditAccount> {
   const subcategory = billSubcategoryForAccount(account);
   const allBills = ops.getAllBills();
-  const updateLinkedBill = async (item: BillWithSource): Promise<void> => {
+  const updateLinkedBill = async (item: BillItem): Promise<void> => {
     await ops.saveBill(
       {
         ...item.bill,
@@ -83,8 +78,6 @@ async function ensurePrimaryBillForAccount(
         linkedCreditAccountId: account.id,
         updatedAt: Date.now(),
       },
-      item.source,
-      item.dTag,
     );
   };
 
@@ -127,7 +120,7 @@ async function ensurePrimaryBillForAccount(
     allBills
       .filter((bill) => bill.linkedCreditAccountId === account.id)
       .map((bill) => ops.getBillById(bill.id))
-      .find((item): item is BillWithSource => item != null);
+      .find((item): item is BillItem => item != null);
   if (existingPaidOff) {
     await updateLinkedBill(existingPaidOff);
     return account.linkedBillId === existingPaidOff.bill.id
@@ -178,7 +171,7 @@ async function ensureAnnualFeeBill(
   if (account.annualFeeLinkedBillId) {
     const linked = ops.getBillById(account.annualFeeLinkedBillId);
     if (linked) {
-      await ops.saveBill(updateBill(linked.bill), linked.source, linked.dTag);
+      await ops.saveBill(updateBill(linked.bill));
       return account;
     }
   }
@@ -193,7 +186,7 @@ async function ensureAnnualFeeBill(
   if (existingByName) {
     const item = ops.getBillById(existingByName.id);
     if (item) {
-      await ops.saveBill(updateBill(item.bill), item.source, item.dTag);
+      await ops.saveBill(updateBill(item.bill));
       return { ...account, annualFeeLinkedBillId: existingByName.id };
     }
   }
@@ -218,7 +211,7 @@ async function ensureAnnualFeeBill(
     createdAt: now,
     updatedAt: now,
   };
-  await ops.saveBill(feeBill, "NATIVE");
+  await ops.saveBill(feeBill);
   return { ...account, annualFeeLinkedBillId: feeBillId };
 }
 
@@ -324,7 +317,7 @@ async function ensureHousingSatelliteBills(
     if (line.linkedId) {
       const linked = ops.getBillById(line.linkedId);
       if (linked) {
-        await ops.saveBill(updateBill(linked.bill), linked.source, linked.dTag);
+        await ops.saveBill(updateBill(linked.bill));
         continue;
       }
     }
@@ -337,7 +330,7 @@ async function ensureHousingSatelliteBills(
     if (existingByName) {
       const item = ops.getBillById(existingByName.id);
       if (item) {
-        await ops.saveBill(updateBill(item.bill), item.source, item.dTag);
+        await ops.saveBill(updateBill(item.bill));
         next = { ...next, [line.idField]: existingByName.id };
       }
       continue;
@@ -361,7 +354,7 @@ async function ensureHousingSatelliteBills(
       createdAt: now,
       updatedAt: now,
     };
-    await ops.saveBill(bill, "NATIVE");
+    await ops.saveBill(bill);
     next = { ...next, [line.idField]: billId };
   }
   return next;
@@ -412,15 +405,13 @@ export async function inferCreditPaymentFromBalanceDrop(
       lastPaidDate: now,
       updatedAt: now,
     },
-    item.source,
-    item.dTag,
   );
 }
 
 export function findLinkedBill(
   account: CreditAccount,
-  bills: BillWithSource[],
-): BillWithSource | undefined {
+  bills: BillItem[],
+): BillItem | undefined {
   if (account.linkedBillId) {
     const byId = bills.find((b) => b.bill.id === account.linkedBillId);
     if (byId) return byId;

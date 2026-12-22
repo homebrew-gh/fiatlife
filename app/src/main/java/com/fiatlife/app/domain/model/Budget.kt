@@ -6,10 +6,9 @@ import java.util.Calendar
 /**
  * Monthly budget model — the Android counterpart of the web `BudgetConfig`.
  *
- * A budget is a single config record: one for the household on FiatLife's own server
- * (one per user on a relay, d_tag `fiatlife/budget`). It holds a monthly target per spending category plus, for categories
- * that aren't backed by recurring bills, a manually-entered "spent so far this
- * month" figure.
+ * A budget is a single config record: one for the household. It holds a
+ * monthly target per spending category plus, for categories that aren't backed by recurring
+ * bills, a manually-entered "spent so far this month" figure.
  *
  * Actuals are hybrid:
  *  - [BudgetCategoryKind.BILL] categories pull their actual from existing bill

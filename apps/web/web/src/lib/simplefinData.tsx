@@ -27,7 +27,7 @@ import {
   withSimpleFinBalance,
   withSimpleFinDebtBalance,
 } from "./simplefin";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { useOptionalNotices } from "./notices";
 
 export type SimpleFinLinkTarget =
   | { kind: "none" }
@@ -66,7 +66,7 @@ export function SimpleFinDataProvider({ children }: { children: ReactNode }) {
     saveSyncedAccount,
   } = useDebtData();
   const accountsLoading = bankLoading || debtLoading;
-  const { notify } = useOptionalSyncStatus();
+  const { notify } = useOptionalNotices();
   const [status, setStatus] = useState<SimpleFinStatus | null>(null);
   const [balances, setBalances] = useState<SimpleFinBalances | null>(null);
   const [loading, setLoading] = useState(true);

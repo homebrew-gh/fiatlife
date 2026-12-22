@@ -1,7 +1,7 @@
 # FiatLife StartOS package (2.x)
 
 Runs the FiatLife server ([`server/`](../../server/), on the shared `homebrew-server` crate) as a
-`.s9pk` for **StartOS 0.4.x**. The server serves the web app (`npm run build:server` in
+`.s9pk` for **StartOS 0.4.x**. The server serves the web app (`npm run build` in
 `apps/web/web`) and keeps its data folder at `/data/server` on the `main` volume.
 
 - **Addresses:** the package reads every address StartOS gives the Web UI and passes them to the server

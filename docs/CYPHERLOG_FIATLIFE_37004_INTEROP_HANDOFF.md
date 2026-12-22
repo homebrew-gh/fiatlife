@@ -1,5 +1,7 @@
 # CypherLog ↔ FiatLife Interop Handoff (Kind 37004)
 
+> **History.** This describes the relay versions, up to 0.4 (web) and 1.x (Android). Nothing in the current apps works this way.
+
 This document is intended for the CypherLog project team/AI to resolve interoperability issues between CypherLog subscriptions and FiatLife bill UI.
 
 ## Problem Summary

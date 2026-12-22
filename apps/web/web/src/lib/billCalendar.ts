@@ -7,7 +7,7 @@ import {
   upcomingDueDates,
   type Bill,
   type BillPayment,
-  type BillWithSource,
+  type BillItem,
 } from "./bill";
 import type { CreditAccount } from "./creditAccount";
 import { billDisplayAmount } from "./dashboard";
@@ -16,7 +16,7 @@ const DAY_MS = 86_400_000;
 
 /** `past` is a date gone by with no payment written down, other than the one still owed. */
 export type DueState = "paid" | "late" | "due" | "past";
-export type DueEntry = { item: BillWithSource; date: number; amount: number; state: DueState };
+export type DueEntry = { item: BillItem; date: number; amount: number; state: DueState };
 
 function startOfDay(ms: number): number {
   const d = new Date(ms);
@@ -42,7 +42,7 @@ function closestPayment(bill: Bill, date: number, within: number): BillPayment |
 }
 
 /** Every bill due in the month that holds `anchor`, by date. */
-export function dueEntries(items: BillWithSource[], creditAccounts: CreditAccount[], anchor: number, now = Date.now()): DueEntry[] {
+export function dueEntries(items: BillItem[], creditAccounts: CreditAccount[], anchor: number, now = Date.now()): DueEntry[] {
   const today = startOfDay(now);
   const entries: DueEntry[] = [];
   for (const item of items) {

@@ -146,13 +146,9 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
-    // Nostr Crypto
+    // Nostr key sign-in
     implementation(libs.secp256k1.kmp)
     implementation(libs.secp256k1.kmp.jni.android)
-    implementation(libs.lazysodium.android) {
-        exclude(group = "net.java.dev.jna", module = "jna")
-    }
-    implementation(libs.jna) { artifact { type = "aar" } }
 
     // Image Loading
     implementation(libs.coil.compose)

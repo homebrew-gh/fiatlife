@@ -1,28 +1,12 @@
 package com.fiatlife.app.data.nostr
 
-/**
- * Abstraction for Nostr signing and encryption operations.
- * Implementations: [LocalSigner] (raw private key) and [AmberSigner] (NIP-55 external signer).
- * The private key never leaves the signer implementation.
- */
+/** Something that holds a Nostr key and signs with it: [AmberSigner] or [RemoteSigner]. The key stays there. */
 interface NostrSigner {
     val pubkeyHex: String
 
     /**
-     * Sign an unsigned Nostr event JSON (contains pubkey, created_at, kind, tags, content
-     * but id and sig are empty). Returns full signed event JSON or null on failure/rejection.
+     * Sign an unsigned event's JSON (pubkey, created_at, kind, tags and content; id and sig empty).
+     * Returns the signed event's JSON, or null when it wasn't signed.
      */
     suspend fun signEvent(unsignedEventJson: String): String?
-
-    /**
-     * NIP-44 encrypt plaintext for the given peer pubkey (hex, 64 chars, x-only).
-     * For self-encryption, pass our own pubkey.
-     */
-    suspend fun nip44Encrypt(plaintext: String, peerPubkeyHex: String): String?
-
-    /**
-     * NIP-44 decrypt ciphertext from the given peer pubkey (hex, 64 chars, x-only).
-     * For self-decryption, pass our own pubkey.
-     */
-    suspend fun nip44Decrypt(ciphertext: String, peerPubkeyHex: String): String?
 }

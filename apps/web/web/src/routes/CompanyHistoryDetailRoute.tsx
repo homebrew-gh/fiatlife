@@ -1,4 +1,3 @@
-import { OWN_SERVER } from "../lib/api";
 import { useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -73,16 +72,10 @@ export function CompanyHistoryDetailRoute() {
   const [activateDate, setActivateDate] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
-  const history = useMemo(() => {
-    const cypherIds = new Set(
-      allBills.filter((b) => b.isCypherLog).map((b) => b.bill.id),
-    );
-    return buildCompanyHistory(
-      allBills.map((b) => b.bill),
-      billers,
-      cypherIds,
-    );
-  }, [allBills, billers]);
+  const history = useMemo(
+    () => buildCompanyHistory(allBills.map((b) => b.bill), billers),
+    [allBills, billers],
+  );
 
   const companyMeta = history.companies.find((c) => c.key === companyKey);
   const payments = history.paymentsByCompanyKey.get(companyKey) ?? [];
@@ -183,9 +176,7 @@ export function CompanyHistoryDetailRoute() {
         </button>
       </div>
       <p className="text-xs text-muted">
-        {OWN_SERVER
-          ? "Deleting a company also deletes its bills."
-          : "Deletion is permanent locally. Nostr events may still exist depending on relay deletion policy."}
+        Deleting a company also deletes its bills.
       </p>
 
       {subscriptions.length > 0 ? (
@@ -390,7 +381,6 @@ export function CompanyHistoryDetailRoute() {
             <h2 className="page-title text-xl">Delete Company?</h2>
             <p className="text-sm text-muted mt-2">
               This will delete all company-associated bills in FiatLife.
-              {OWN_SERVER ? "" : " Relay-side Nostr history may still remain."}
             </p>
             <div className="flex gap-2 mt-4">
               <button

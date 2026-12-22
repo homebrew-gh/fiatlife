@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, api } from "./api";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { useOptionalNotices } from "./notices";
 import {
   BILLER_D_TAG_PREFIX,
   billerDTag,
@@ -52,7 +52,7 @@ export function BillersDataProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const billersRef = useRef(billers);
   useEffect(() => {
@@ -108,7 +108,7 @@ export function BillersDataProvider({ children }: { children: ReactNode }) {
           d_tag: billerDTag(biller.id),
           plaintext: serializeBiller(biller),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setBillers((list) => {
           const without = list.filter((b) => b.id !== biller.id);
@@ -122,7 +122,7 @@ export function BillersDataProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [notify, refresh, sortBillers],
+    [notify, saved, sortBillers],
   );
 
   const getBillerById = useCallback(
@@ -213,7 +213,7 @@ export function BillersDataProvider({ children }: { children: ReactNode }) {
           d_tag: billerDTag(biller.id),
           plaintext: JSON.stringify({ deleted: true }),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setBillers((list) => {
           const without = list.filter((b) => b.id !== biller.id);
@@ -227,7 +227,7 @@ export function BillersDataProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [notify, refresh, sortBillers],
+    [notify, saved, sortBillers],
   );
 
   const setCompanyArchived = useCallback(

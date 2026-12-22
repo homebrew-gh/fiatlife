@@ -1,7 +1,7 @@
-/** What the screens ask for, answered by FiatLife's own server. The rest of `Api` is relay-only. */
-import type { Api, BtcPrice, SimpleFinAccount, SimpleFinBalances, SimpleFinStatus } from "../api";
+/** What the screens ask FiatLife's server for. */
+import type { BtcPrice, SimpleFinAccount, SimpleFinBalances, SimpleFinStatus } from "../api";
 import { ApiError } from "../apiError";
-import { send, sendForBlob } from "./http";
+import { send } from "./http";
 import { household, householdPath } from "./session";
 
 const HOUR = 3_600_000;
@@ -52,40 +52,12 @@ async function settled(before: Connection): Promise<SimpleFinBalances> {
   throw new ApiError(502, "SimpleFIN didn't answer. Your balances are as they were; the server tries again every 6 hours.");
 }
 
-export const serverApi: Pick<
-  Api,
-  | "listAppData"
-  | "publishAppData"
-  | "listCypherLogSubscriptions"
-  | "outboxStatus"
-  | "blossomStatus"
-  | "blossomUpload"
-  | "blossomDownload"
-  | "btcPrice"
-  | "simplefinStatus"
-  | "simplefinConnect"
-  | "simplefinSync"
-  | "simplefinBalances"
-  | "simplefinDisconnect"
-> = {
-  listAppData: (prefixes) => household().records.list(prefixes),
-  publishAppData: async ({ d_tag, plaintext, since }) => {
+export const api = {
+  /** `prefixes`: the addresses the caller wants. */
+  listAppData: (prefixes: string[]) => household().records.list(prefixes),
+  /** `since`: the copy these edits started from. */
+  publishAppData: async ({ d_tag, plaintext, since }: { d_tag: string; plaintext: string; since?: string }) => {
     await household().records.save(d_tag, plaintext, since);
-    return { event_id: "" };
-  },
-  // Imported subscriptions are ordinary bills here (SCHEMA §8.7).
-  listCypherLogSubscriptions: async () => [],
-  // A save is finished when it returns: nothing waits in a queue.
-  outboxStatus: async () => ({ pending: 0, failed: 0, failed_items: [] }),
-  blossomStatus: async () => ({ configured: true, url: null }),
-  blossomUpload: async (file) => {
-    const f = await send<{ sha256: string; bytes: number; mime: string }>(householdPath("/files"), { raw: file });
-    return { url: "", sha256: f.sha256, size: f.bytes, type: f.mime, uploaded: Math.floor(Date.now() / 1000) };
-  },
-  blossomDownload: async (sha256) => {
-    const path = household().records.filePath(sha256);
-    if (!path) throw new ApiError(404, "This file wasn't in the import, or its record isn't saved yet.");
-    return sendForBlob(path);
   },
   btcPrice: async (): Promise<BtcPrice> => {
     const p = await send<{ usd: string; as_of_utc: string; source: string }>("/btc/price").catch((e) => {
@@ -98,7 +70,7 @@ export const serverApi: Pick<
     const c = await connection();
     return { connected: c.connected, connected_at_ms: at(c.connected_utc), last_fetched_at_ms: at(c.last_fetched_utc), create_token_url: CREATE_TOKEN };
   },
-  simplefinBalances: async () => {
+  simplefinBalances: async (): Promise<SimpleFinBalances | null> => {
     const c = await connection();
     return c.last_fetched_utc ? balances(c, true) : null;
   },
@@ -106,7 +78,7 @@ export const serverApi: Pick<
     await send(householdPath("/simplefin"), { method: "DELETE" });
     return { ok: true };
   },
-  simplefinConnect: async (token) => {
+  simplefinConnect: async (token: string) => {
     const c = await send<Connection>(householdPath("/simplefin/connect"), { json: { setup_token: token } });
     return settled(c);
   },

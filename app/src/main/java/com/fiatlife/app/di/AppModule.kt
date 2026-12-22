@@ -14,6 +14,7 @@ import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
 import javax.inject.Singleton
 
+/** The relay app's settings are still in this file, a pasted key among them. Nothing reads or clears those: the key may be someone's only copy. */
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "fiatlife_prefs")
 
 @Module

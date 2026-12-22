@@ -17,7 +17,7 @@ import {
   serializeBitcoinWallet,
   type BitcoinWallet,
 } from "./bitcoin";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { useOptionalNotices } from "./notices";
 
 const PRICE_REFRESH_MS = 5 * 60 * 1000;
 
@@ -49,7 +49,7 @@ export function BitcoinDataProvider({ children }: { children: ReactNode }) {
   const [saving, setSaving] = useState(false);
   const [price, setPrice] = useState<BtcPrice | null>(null);
   const [priceError, setPriceError] = useState<string | null>(null);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const walletsRef = useRef(wallets);
   useEffect(() => {
@@ -119,7 +119,7 @@ export function BitcoinDataProvider({ children }: { children: ReactNode }) {
           d_tag: bitcoinWalletDTag(normalized.id),
           plaintext: serializeBitcoinWallet(normalized),
         });
-        refresh({ afterPublish: true });
+        saved();
         return normalized;
       } catch (e) {
         setWallets((list) => {
@@ -134,7 +134,7 @@ export function BitcoinDataProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [notify, refresh],
+    [notify, saved],
   );
 
   const deleteWallet = useCallback(
@@ -148,7 +148,7 @@ export function BitcoinDataProvider({ children }: { children: ReactNode }) {
           d_tag: bitcoinWalletDTag(wallet.id),
           plaintext: JSON.stringify({ deleted: true }),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setWallets((list) => {
           const without = list.filter((w) => w.id !== wallet.id);
@@ -162,7 +162,7 @@ export function BitcoinDataProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [notify, refresh],
+    [notify, saved],
   );
 
   const value = useMemo(

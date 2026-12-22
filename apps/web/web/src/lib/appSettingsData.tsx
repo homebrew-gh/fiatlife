@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, api } from "./api";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { useOptionalNotices } from "./notices";
 import {
   APP_SETTINGS_D_TAG,
   defaultAppSettings,
@@ -33,7 +33,7 @@ export function AppSettingsDataProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const reload = useCallback(async () => {
     setError(null);
@@ -76,7 +76,7 @@ export function AppSettingsDataProvider({ children }: { children: ReactNode }) {
           d_tag: APP_SETTINGS_D_TAG,
           plaintext: serializeAppSettings(next),
         });
-        refresh({ afterPublish: true });
+        saved();
         return next;
       } catch (e) {
         setSettings(prev);
@@ -88,7 +88,7 @@ export function AppSettingsDataProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [settings, notify, refresh],
+    [settings, notify, saved],
   );
 
   const value = useMemo(

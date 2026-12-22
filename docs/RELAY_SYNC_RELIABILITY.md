@@ -1,5 +1,7 @@
 # Relay Sync Reliability – Why Data Sometimes Doesn’t All Load
 
+> **History.** This describes the relay versions, up to 0.4 (web) and 1.x (Android). Nothing in the current apps works this way.
+
 This doc explains why the app sometimes doesn’t get all data from the relay (missing credit cards, goals, bills) and what was done to improve it.
 
 ---

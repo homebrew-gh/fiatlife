@@ -1,11 +1,5 @@
-import { OWN_SERVER } from "../../lib/api";
-import { useEffect, useRef, useState } from "react";
-import {
-  BlossomNotConfiguredError,
-  downloadBlob,
-  fetchBlossomStatus,
-  type BlossomStatus,
-} from "../../lib/blossom";
+import { useRef, useState } from "react";
+import { downloadFile } from "../../lib/files";
 import type { CreditAccount } from "../../lib/creditAccount";
 import { ApiError } from "../../lib/api";
 
@@ -28,15 +22,8 @@ export function StatementAttachments({
   attaching: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<BlossomStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewingHash, setViewingHash] = useState<string | null>(null);
-
-  useEffect(() => {
-    void fetchBlossomStatus()
-      .then(setStatus)
-      .catch(() => setStatus({ configured: false, url: null }));
-  }, []);
 
   const statements = [...account.statementEntries].sort(
     (a, b) => b.addedAt - a.addedAt,
@@ -48,9 +35,7 @@ export function StatementAttachments({
     try {
       await onAttach(file);
     } catch (e) {
-      if (e instanceof BlossomNotConfiguredError) {
-        setError(e.message);
-      } else if (e instanceof ApiError) {
+      if (e instanceof ApiError) {
         setError(e.message);
       } else {
         setError("Could not attach statement.");
@@ -62,7 +47,7 @@ export function StatementAttachments({
     setError(null);
     setViewingHash(hash);
     try {
-      const blob = await downloadBlob(hash);
+      const blob = await downloadFile(hash);
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -70,9 +55,7 @@ export function StatementAttachments({
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      if (e instanceof BlossomNotConfiguredError) {
-        setError(e.message);
-      } else if (e instanceof ApiError) {
+      if (e instanceof ApiError) {
         setError(e.message);
       } else {
         setError("Could not download statement.");
@@ -84,14 +67,7 @@ export function StatementAttachments({
 
   return (
     <section className="card p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="section-title">Statements</h2>
-        {OWN_SERVER ? null : status?.configured ? (
-          <span className="text-xs text-success">Blossom ready</span>
-        ) : (
-          <span className="text-xs text-muted">Blossom not configured</span>
-        )}
-      </div>
+      <h2 className="section-title">Statements</h2>
 
       {statements.length === 0 ? (
         <p className="text-sm text-muted">No statements attached.</p>
@@ -135,17 +111,10 @@ export function StatementAttachments({
         type="button"
         className="btn-ghost w-full text-sm"
         onClick={() => inputRef.current?.click()}
-        disabled={attaching || !status?.configured}
+        disabled={attaching}
       >
         {attaching ? "Uploading…" : "Attach statement"}
       </button>
-
-      {!status?.configured ? (
-        <p className="text-xs text-muted">
-          Set a Blossom server URL in the Android app Settings tab — it syncs via{" "}
-          <code className="font-mono">fiatlife/settings/app</code> on your relay.
-        </p>
-      ) : null}
 
       {error ? (
         <p className="text-sm text-error" role="alert">

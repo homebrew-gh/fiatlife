@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, api } from "./api";
-import { useOptionalSyncStatus } from "./syncStatus";
+import { useOptionalNotices } from "./notices";
 import {
   GOAL_D_TAG_PREFIX,
   defaultGoal,
@@ -45,7 +45,7 @@ export function GoalsDataProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { notify, refresh } = useOptionalSyncStatus();
+  const { notify, saved } = useOptionalNotices();
 
   const goalsRef = useRef(goals);
   useEffect(() => {
@@ -101,7 +101,7 @@ export function GoalsDataProvider({ children }: { children: ReactNode }) {
           d_tag: goalDTag(goal.id),
           plaintext: serializeGoal(goal),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setGoals((list) => {
           const without = list.filter((g) => g.id !== goal.id);
@@ -115,7 +115,7 @@ export function GoalsDataProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [notify, refresh, sortGoals],
+    [notify, saved, sortGoals],
   );
 
   const saveGoal = useCallback(
@@ -167,7 +167,7 @@ export function GoalsDataProvider({ children }: { children: ReactNode }) {
           d_tag: goalDTag(goal.id),
           plaintext: JSON.stringify({ deleted: true }),
         });
-        refresh({ afterPublish: true });
+        saved();
       } catch (e) {
         setGoals((list) => {
           const without = list.filter((g) => g.id !== goal.id);
@@ -181,7 +181,7 @@ export function GoalsDataProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [notify, refresh, sortGoals],
+    [notify, saved, sortGoals],
   );
 
   const value = useMemo(

@@ -261,9 +261,9 @@ All import tests build their zips in code, never from real data:
   (records with status, versions, deletions, failures, blobs, secrets included or redacted). It
   signs `raw.jsonl` lines with a throwaway key made per test, so signatures verify, and can break
   any single property on purpose for F5's cases.
-- **A golden zip made by the real exporter.** One fixture is produced by the current
+- **A golden zip made by the real exporter.** One fixture was produced by 0.4's
   `apps/web/server/src/export.rs` code path (its test harness, against a fake relay serving
-  synthetic events), and checked in with the script that regenerates it. It proves the importer
+  synthetic events), and is checked in. The exporter and the script that ran it are in the Git history. It proves the importer
   reads what the exporter actually writes, not only our reading of the document.
 - **A large generated export** (at least 2,000 records across every type, with 1,000 paychecks in
   one salary and 50 blobs) for the counts, round-trip and kill-loop tests.

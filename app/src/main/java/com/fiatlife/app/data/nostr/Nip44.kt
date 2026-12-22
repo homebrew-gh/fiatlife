@@ -9,7 +9,7 @@ import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-/** NIP-44 version 2, as other Nostr programs have it. [Nip44Encryption] is the relay app's own variant, which they can't read. */
+/** NIP-44 version 2, as other Nostr programs have it. */
 object Nip44 {
     private const val VERSION: Byte = 2
     private const val NONCE = 32

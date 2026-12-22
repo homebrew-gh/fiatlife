@@ -1,10 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  BlossomNotConfiguredError,
-  downloadBlob,
-  fetchBlossomStatus,
-  type BlossomStatus,
-} from "../../lib/blossom";
+import { useRef, useState } from "react";
+import { downloadFile } from "../../lib/files";
 import { statementsOrderedByDate, type Bill } from "../../lib/bill";
 import { ApiError } from "../../lib/api";
 
@@ -27,15 +22,8 @@ export function BillStatementAttachments({
   attaching: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<BlossomStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [viewingHash, setViewingHash] = useState<string | null>(null);
-
-  useEffect(() => {
-    void fetchBlossomStatus()
-      .then(setStatus)
-      .catch(() => setStatus({ configured: false, url: null }));
-  }, []);
 
   const statements = statementsOrderedByDate(bill);
 
@@ -45,9 +33,7 @@ export function BillStatementAttachments({
     try {
       await onAttach(file);
     } catch (e) {
-      if (e instanceof BlossomNotConfiguredError) {
-        setError(e.message);
-      } else if (e instanceof ApiError) {
+      if (e instanceof ApiError) {
         setError(e.message);
       } else {
         setError("Could not attach statement.");
@@ -59,7 +45,7 @@ export function BillStatementAttachments({
     setViewingHash(hash);
     setError(null);
     try {
-      const blob = await downloadBlob(hash);
+      const blob = await downloadFile(hash);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -80,7 +66,7 @@ export function BillStatementAttachments({
         <button
           type="button"
           className="btn-ghost text-sm"
-          disabled={attaching || status?.configured === false}
+          disabled={attaching}
           onClick={() => inputRef.current?.click()}
         >
           {attaching ? "Uploading…" : "+ Attach"}
@@ -93,11 +79,6 @@ export function BillStatementAttachments({
           onChange={(e) => void onPickFile(e.target.files?.[0] ?? null)}
         />
       </div>
-      {status && !status.configured ? (
-        <p className="text-xs text-muted">
-          Configure Blossom in Settings to attach statements.
-        </p>
-      ) : null}
       {error ? (
         <p className="text-sm text-error" role="alert">
           {error}

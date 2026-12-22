@@ -4,7 +4,7 @@ For Sam to review and close (see [`MILESTONES.md`](../MILESTONES.md)). Walked on
 headless Chromium against a local server holding the generated export (`server/tests/golden/export.zip`)
 and three made-up people. No real data was used.
 
-Today's relay build is still the default (`npm run build`). The new one is `npm run build:server`.
+At the time the relay build was the default and this one was `npm run build:server`. It is now the only build, `npm run build`.
 
 ## Walked in a browser
 
