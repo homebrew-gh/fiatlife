@@ -22,6 +22,7 @@ export {
   daysUntilDue,
   dueAmountInMonth,
   dueAmountInYear,
+  dueDatesInMonth,
   dueOccurrencesInMonth,
   effectiveAmountDue,
   formatDueCountdown,

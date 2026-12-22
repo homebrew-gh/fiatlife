@@ -25,7 +25,7 @@ const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: "/app", label: "Home", also: ["/app/paycheck", "/app/goals"] },
   { to: "/app/spending", label: "Spending" },
   { to: "/app/bills", label: "Bills" },
-  { to: "/app/accounts", label: "Accounts", also: ["/app/debt", "/app/net-worth"] },
+  { to: "/app/accounts", label: "Accounts", also: ["/app/debt"] },
 ];
 
 function isUnder(path: string, base: string): boolean {
@@ -77,7 +77,7 @@ export function AppShell() {
 }
 
 /** Screens laid out for the whole window; the rest read better in a column. */
-const WIDE = ["/app"];
+const WIDE = ["/app", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/goals"];
 
 /** The records' providers around the open screen, with a side menu, or tabs where there's no room. */
 export function AppFrame({ action, banner, people }: { action: ReactNode; banner?: ReactNode; /** The side menu's own copy of `banner`. */ people?: ReactNode }) {

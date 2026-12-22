@@ -430,18 +430,19 @@ export function isPastDue(bill: Bill, now = Date.now()): boolean {
   return now > endOfDayMillis(lastDue);
 }
 
-export function dueOccurrencesInMonth(
-  bill: Bill,
-  monthAnchorMillis: number,
-): number {
-  if (bill.isCancelled) return 0;
+export function dueOccurrencesInMonth(bill: Bill, monthAnchorMillis: number): number {
+  return dueDatesInMonth(bill, monthAnchorMillis).length;
+}
+
+/** The days the bill falls due in a month, paid or not. */
+export function dueDatesInMonth(bill: Bill, monthAnchorMillis: number): number[] {
+  if (bill.isCancelled) return [];
   const monthStart = startOfMonthMillis(monthAnchorMillis);
   const monthEnd = endOfMonthMillis(monthAnchorMillis);
 
   if (bill.isRecurring === false) {
     const oneTimeDue = oneTimeDueDateMillis(bill);
-    if (oneTimeDue == null) return 0;
-    return oneTimeDue >= monthStart && oneTimeDue <= monthEnd ? 1 : 0;
+    return oneTimeDue != null && oneTimeDue >= monthStart && oneTimeDue <= monthEnd ? [oneTimeDue] : [];
   }
 
   const [unit, interval] = recurrenceConfig(bill);
@@ -451,7 +452,7 @@ export function dueOccurrencesInMonth(
     (bill.initialPurchaseDateMillis != null
       ? firstDueDateFromAnchor(bill, bill.initialPurchaseDateMillis)
       : lastDueDateMillis(bill) ?? nextDueDateMillis(bill));
-  if (seed == null) return 0;
+  if (seed == null) return [];
 
   let occurrence = seed;
   while (occurrence > monthEnd) {
@@ -470,14 +471,14 @@ export function dueOccurrencesInMonth(
     bill.renewalDateMillis == null && !isCreditOrLoan(bill) && countsFromAdded(bill) && freq !== "MONTHLY" && freq !== "ANNUALLY"
       ? firstDueSinceAdded(bill, Date.now())
       : -Infinity;
-  let count = 0;
+  const dates: number[] = [];
   let cursor = occurrence;
   while (cursor >= monthStart && cursor <= monthEnd) {
-    if (cursor >= first) count++;
+    if (cursor >= first) dates.push(cursor);
     cursor = addRecurrence(cursor, unit, interval);
     cursor = applyDueDayForMonthBased(cursor, day, unit);
   }
-  return count;
+  return dates;
 }
 
 export function dueAmountInMonth(bill: Bill, monthAnchorMillis: number): number {

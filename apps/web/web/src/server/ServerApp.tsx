@@ -80,7 +80,7 @@ function NeedsHttps() {
 }
 
 /** The screens the switch applies to; the others always show everything. */
-const SWITCHED = ["/app", "/app/bills", "/app/net-worth", "/app/paycheck"];
+const SWITCHED = ["/app", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/paycheck", "/app/goals"];
 
 function Views({ children }: { children: ReactNode }) {
   const { me, members } = useHousehold();

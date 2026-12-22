@@ -16,7 +16,6 @@ import { PaycheckTab } from "./routes/tabs/PaycheckTab";
 import { DebtDetailRoute } from "./routes/DebtDetailRoute";
 import { DebtPlannerRoute } from "./routes/DebtPlannerRoute";
 import { MortgageCalculatorRoute } from "./routes/MortgageCalculatorRoute";
-import { NetWorthRoute } from "./routes/NetWorthRoute";
 import { AccountsRoute } from "./routes/AccountsRoute";
 import { GoalsTab } from "./routes/tabs/GoalsTab";
 import { BudgetTab } from "./routes/tabs/BudgetTab";
@@ -80,7 +79,7 @@ export function appRoutes(shell: ReactNode, settings: ReactNode) {
       <Route path="debt/planner" element={<DebtPlannerRoute />} />
       <Route path="debt/mortgage-calculator" element={<MortgageCalculatorRoute />} />
       <Route path="debt/:accountId" element={<DebtDetailRoute />} />
-      <Route path="net-worth" element={<NetWorthRoute />} />
+      <Route path="net-worth" element={<Navigate to="/app/accounts" replace />} />
       <Route path="goals" element={<GoalsTab />} />
       <Route path="spending" element={<BudgetTab />} />
       <Route path="budget" element={<Navigate to="/app/spending" replace />} />

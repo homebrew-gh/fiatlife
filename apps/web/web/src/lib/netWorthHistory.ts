@@ -7,19 +7,30 @@ import { householdPath } from "./server/session";
 export type NetWorthDay = { date: number; total: number; assets: number; debt: number };
 export type NetWorthHistory = {
   days: NetWorthDay[];
-  /** One figure per day by account id; null before it was first saved. Sats for a wallet. */
+  /** One figure per day by account id; null before it was first saved. Dollars that day for a wallet. */
   accounts: Map<string, (number | null)[]>;
 };
 
 type Answer = {
-  days: { date: string; total: string; assets: string; debt: string }[];
-  accounts: { id: string; values: (string | null)[] }[];
+  days: { date: string; total: string; assets: string; debt: string; bitcoin_sats?: number; bitcoin_usd?: string | null }[];
+  accounts: { id: string; type?: string; values: (string | null)[] }[];
 };
 
 export function parseHistory(a: Answer): NetWorthHistory {
+  // The day's price for one sat, as the server used it.
+  const price = a.days.map((d) => (d.bitcoin_usd != null && d.bitcoin_sats ? Number(d.bitcoin_usd) / d.bitcoin_sats : null));
   return {
     days: a.days.map((d) => ({ date: new Date(`${d.date}T00:00`).getTime(), total: Number(d.total), assets: Number(d.assets), debt: Number(d.debt) })),
-    accounts: new Map(a.accounts.map((x) => [x.id, x.values.map((v) => (v == null ? null : Number(v)))])),
+    accounts: new Map(
+      a.accounts.map((x) => [
+        x.id,
+        x.values.map((v, i) => {
+          if (v == null) return null;
+          if (x.type !== "btc_wallet") return Number(v);
+          return price[i] == null ? null : Number(v) * price[i]!;
+        }),
+      ]),
+    ),
   };
 }
 

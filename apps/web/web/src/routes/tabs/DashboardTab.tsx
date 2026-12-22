@@ -5,7 +5,6 @@ import { LineChart } from "../../components/charts/LineChart";
 import { SplitBar } from "../../components/charts/SplitBar";
 import { NetWorthChart, dayName } from "../../components/networth/NetWorthChart";
 import { EmptyState, ErrorBanner, PageHeader, Panel } from "../../components/ui";
-import { OWN_SERVER } from "../../lib/api";
 import { useAppSettingsData } from "../../lib/appSettingsData";
 import { bankAccountType } from "../../lib/bankAccount";
 import { useBillsData } from "../../lib/billsData";
@@ -163,7 +162,7 @@ export function DashboardTab() {
             </ul>
           </Panel>
 
-          <Panel title="Net worth" right={<Open to={OWN_SERVER ? "/app/accounts" : "/app/net-worth"} />} className="lg:col-span-3 xl:col-span-4">
+          <Panel title="Net worth" right={<Open to="/app/accounts" />} className="lg:col-span-3 xl:col-span-4">
             <Figure value={formatUsd(accounts.netWorth.total)} note={change ? `${signed(change.amount)} in ${change.days} day${change.days === 1 ? "" : "s"}` : undefined} />
             {history ? (
               <NetWorthChart history={history} height={190} ticks={3} />
@@ -225,7 +224,7 @@ function ForecastPanel({ forecast, cushion, className }: { forecast: Forecast | 
     return (
       <Panel title="Checking over the next six weeks" className={className}>
         <p className="text-sm text-muted">
-          Add a checking account with a balance in <Link to="/app/net-worth" className="text-accent underline">Accounts</Link> to see where it's heading.
+          Add a checking account with a balance in <Link to="/app/accounts" className="text-accent underline">Accounts</Link> to see where it's heading.
         </p>
       </Panel>
     );

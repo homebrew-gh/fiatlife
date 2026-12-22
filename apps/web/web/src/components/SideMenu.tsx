@@ -19,7 +19,6 @@ const ITEMS: Item[] = [
 const SETTINGS: Item = { to: "/app/settings", label: "Settings", icon: "M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4M7 12v4" };
 
 function current(path: string): string {
-  if (path === "/app/net-worth") return "/app/accounts";
   const under = (base: string) => path === base || path.startsWith(`${base}/`);
   return ITEMS.flatMap((i) => [i.to, ...(i.also ? [i.also] : [])].filter((b) => b !== "/app" && under(b)).map((b) => ({ to: i.to, b })))
     .sort((a, b) => b.b.length - a.b.length)[0]?.to ?? (path === "/app" ? "/app" : path);

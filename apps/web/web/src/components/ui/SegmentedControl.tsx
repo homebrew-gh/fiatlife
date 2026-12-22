@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       className={clsx(
-        "flex gap-1 p-1 rounded-lg bg-surfaceVariant/80",
+        "flex gap-1 p-1 rounded-lg bg-surfaceVariant",
         className,
       )}
       role="tablist"

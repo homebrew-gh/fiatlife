@@ -15,6 +15,25 @@ export const STRATEGY_LABELS: Record<PayoffStrategy, string> = {
   SNOWBALL: "Snowball",
 };
 
+/** A plan someone kept, saved with their settings. */
+export type SavedDebtPlan = { strategy: PayoffStrategy; extra: number; perAccount: Record<string, number>; mortgage: boolean };
+
+export function parseSavedPlan(text: string | undefined): SavedDebtPlan {
+  let p: Partial<SavedDebtPlan> = {};
+  try {
+    p = (JSON.parse(text || "{}") as Partial<SavedDebtPlan> | null) ?? {};
+  } catch {
+    // Not one of ours: start afresh.
+  }
+  const amounts = Object.entries(p.perAccount ?? {}).map(([id, n]) => [id, Number(n)] as const);
+  return {
+    strategy: p.strategy === "SNOWBALL" ? "SNOWBALL" : "AVALANCHE",
+    extra: Number(p.extra) > 0 ? Number(p.extra) : 0,
+    perAccount: Object.fromEntries(amounts.filter(([, n]) => n > 0)),
+    mortgage: p.mortgage === true,
+  };
+}
+
 export const STRATEGY_DESCRIPTIONS: Record<PayoffStrategy, string> = {
   AVALANCHE: "Highest interest rate first — saves the most money.",
   SNOWBALL: "Smallest balance first — quickest early wins.",
