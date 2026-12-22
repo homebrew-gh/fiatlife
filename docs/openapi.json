@@ -2984,6 +2984,206 @@
         ]
       }
     },
+    "/api/v1/households/{slug}/spending": {
+      "get": {
+        "operationId": "get_households_slug_spending",
+        "summary": "Spending by category for each of the last ?months (default 6), and income (?owner)",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transaction-rules": {
+      "get": {
+        "operationId": "get_households_slug_transaction_rules",
+        "summary": "The caller's merchant rules",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_households_slug_transaction_rules",
+        "summary": "Make or change a merchant rule; an agent's key can't change a person's",
+        "x-access": "token:draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transaction-rules/{id}": {
+      "delete": {
+        "operationId": "delete_households_slug_transaction_rules_id",
+        "summary": "Remove a merchant rule; an agent's key can't remove a person's",
+        "x-access": "token:draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transactions": {
+      "get": {
+        "operationId": "get_households_slug_transactions",
+        "summary": "Bank transactions, newest first (?from, ?to, ?category or NONE, ?source, ?merchant, ?account_id, ?q, ?owner, ?limit, ?cursor)",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transactions/batches": {
+      "get": {
+        "operationId": "get_households_slug_transactions_batches",
+        "summary": "What the caller's agents sorted, run by run",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transactions/batches/{id}/undo": {
+      "post": {
+        "operationId": "post_households_slug_transactions_batches_id_undo",
+        "summary": "Take back one run of an agent's categories",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transactions/categorize": {
+      "post": {
+        "operationId": "post_households_slug_transactions_categorize",
+        "summary": "Set up to 500 categories; an agent's key skips what a person chose or a rule covers",
+        "x-access": "token:draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transactions/{id}/bill": {
+      "post": {
+        "operationId": "post_households_slug_transactions_id_bill",
+        "summary": "Say which bill a transaction paid (recording the payment), or that it paid none",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transactions/{id}/split": {
+      "post": {
+        "operationId": "post_households_slug_transactions_id_split",
+        "summary": "Divide a transaction among categories, or join it again",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/invitations/accept": {
       "post": {
         "operationId": "post_invitations_accept",

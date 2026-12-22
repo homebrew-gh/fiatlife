@@ -717,6 +717,59 @@ CREATE TABLE btc_price_days (
 - A deleted account leaves every past day too, as it leaves every other sum (B2); restoring it brings
   them back, and a hard delete removes the rows.
 
+### 2.18 Bank transactions
+
+What SimpleFIN says went in and out of each linked account, and the category of each. As with §2.17 the
+server writes these rows; they aren't records, and never appear in the feed, search or cards.
+
+```sql
+CREATE TABLE bank_transactions (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  account_type     TEXT NOT NULL,            -- bank_account or credit_account
+  account_id       TEXT NOT NULL,
+  external_id      TEXT NOT NULL,            -- the bank's id, unique within the account
+  date             TEXT NOT NULL,            -- home-zone day it posted (or was made, while pending)
+  pending          INTEGER NOT NULL,
+  amount           TEXT NOT NULL,            -- negative: money out
+  description      TEXT NOT NULL,
+  payee            TEXT NOT NULL,
+  memo             TEXT NOT NULL,
+  merchant         TEXT NOT NULL,            -- payee or description without store numbers, dates, …
+  category         TEXT,
+  splits_json      TEXT,                     -- [{category, amount}] when category is SPLIT
+  source           TEXT,                     -- person, rule, agent or match
+  set_by           TEXT,                     -- user:<id> or agent:<token id>
+  set_utc          TEXT,
+  rule_id          TEXT,
+  batch_id         TEXT,                     -- the agent's run, to undo it
+  bill_id          TEXT,
+  payment_id       TEXT,                     -- the bill_payment this money is
+  not_a_bill       INTEGER NOT NULL DEFAULT 0,
+  created_utc      TEXT NOT NULL,
+  UNIQUE (account_id, external_id)
+);
+-- How far each account has been read, and under which SimpleFIN key.
+CREATE TABLE transaction_accounts (account_id TEXT PRIMARY KEY, household_id TEXT NOT NULL, account_key TEXT NOT NULL, through_utc TEXT NOT NULL);
+-- Every merchant that is, or begins with, these words gets this category.
+CREATE TABLE merchant_rules (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, merchant TEXT NOT NULL, category TEXT NOT NULL, made_by TEXT NOT NULL, created_utc TEXT NOT NULL, UNIQUE (household_id, owner_user_id, merchant));
+-- One agent's work, until it has been quiet for an hour.
+CREATE TABLE category_batches (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, user_id TEXT NOT NULL, made_by TEXT NOT NULL, created_utc TEXT NOT NULL, last_utc TEXT NOT NULL);
+```
+
+- **Who sees one:** whoever can see its account now, as in §2.17. A hard-deleted account takes its
+  transactions with it. If two members each link the same bank account, each has a copy.
+- **Categories** are the budget's keys (§2.9), so spending lands on its budget line, plus three that
+  aren't spending: `INCOME`, `TRANSFER` and `HIDDEN`. `SPLIT` means the parts are in `splits_json`.
+- **Where a category comes from**, first match wins: a person's choice; a merchant rule (the account
+  owner's, then, on a shared account, another member's; the longest match); an agent (F15); then what the
+  server can tell: money moving in a loan or investment account, both sides of a transfer (the same amount
+  within four days, and either bank calls it a transfer or payment), a card's payment received, a payment
+  already recorded on a bill, and pay. Rules and matches are worked out again after each sync and change.
+- **Bills.** An unpaid bill that a transaction looks like (a telling word of its company or name, within a
+  tenth of the amount, within ten days of the due date) is offered as `suggested_bill`. Only a person ties
+  it, which records the payment.
+
 ## 3. Routes
 
 Everything is under `/api/v1` and listed with its credential in `docs/openapi.json`, with the
@@ -761,6 +814,14 @@ crate's restore:
 | `GET /households/{slug}/net-worth` | `read` | From records the caller can see only: `{cash, physical_cash, invested, bitcoin_sats, bitcoin_usd, btc_price: {usd, as_of_utc, source} \| null, home_value, mortgage_debt, other_debt, assets, debt, total, by_person: {"<user id>": {…same fields}, "joint": {…}}}`; takes `owner=` (§1.6), money as strings, the same sums as `netWorth.ts` and Android's net-worth code today (shared vectors, F5) |
 | `GET /households/{slug}/net-worth/history?days=90` | `read` | The last `days` days (1–1830), today last, starting no earlier than the first saved day (§2.17): `{"days": [{date, …the net-worth figures without by_person}], "accounts": [{ref, id, type, name, values: [one per day: money, sats for a wallet, or null before its first row]}]}`. Takes `owner=` (§1.6). The last day equals `/net-worth`; past days use that day's bitcoin price |
 | `GET /households/{slug}/companies/{id}/history` | `read` | The company's bills and payments the caller can see, newest first, with totals: what `companyHistory.ts` computes today |
+| `GET /households/{slug}/transactions` | `read` | Newest first: `{transactions: [{id, account_id, account_type, account_name, owner_user_id, date, pending, amount, description, payee, memo, merchant, category, source, splits, set_by, set_utc, rule_id, bill_id, payment_id, suggested_bill: {id, name} \| null}], count, next_cursor}`. Filters: `from`, `to`, `category` (`NONE`: still needs one), `source`, `merchant`, `account_id`, `q`, `owner`; `limit` 1–500 (100) |
+| `POST /households/{slug}/transactions/categorize` | `draft`, contributor | `{items: [{id, category \| null}]}`, at most 500: `{changed, skipped: [{id, reason}]}`. An agent's key skips what a person chose or a rule covers (F15) |
+| `POST /households/{slug}/transactions/{id}/split` | `write`, contributor | `{splits: [{category, amount}]}`, adding up to it; none joins it again |
+| `POST /households/{slug}/transactions/{id}/bill` | `write`, contributor | `{bill_id}`: ties it to a payment already recorded for that amount that week, or records one as `/pay` does. `null`: it paid no bill |
+| `GET /households/{slug}/transactions/batches` | `read` | What the caller's own agents sorted, run by run: `{batches: [{id, made_by, label, created_utc, last_utc, count}]}` |
+| `POST /households/{slug}/transactions/batches/{id}/undo` | `write`, contributor | Takes back a run, where nobody has changed it since |
+| `GET`, `POST /households/{slug}/transaction-rules`, `DELETE …/{id}` | `read`; `draft`, contributor | The caller's own rules: `{id, merchant, category, made_by, label, created_utc, count}`. `POST {merchant, category}` makes one or changes its category. An agent's key gets `403` on a person's rule |
+| `GET /households/{slug}/spending?months=6` | `read` | `{months: [{month, spent, income, unsorted, categories: {"<key>": amount}}]}`, 1–24 months, this one last. Refunds are taken off; `NONE` is money out with no category yet. Takes `owner=` |
 | `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, next_sync_after_utc, accounts: [simplefin_accounts rows]}`; without one, `{connected: false, accounts: []}`. Never the URL |
 | `POST /households/{slug}/simplefin/connect` | session | `{setup_token}`: claims the access URL from SimpleFIN through the outbound client, stores it (§2.16), then queues a sync. Replaces any connection the caller has. A failure is one fixed text |
 | `POST /households/{slug}/simplefin/sync` | session | Queues `simplefin_sync` now. `202` with the connection and `queued`, which is false inside the hour after the last fetch or when one is already waiting |
@@ -824,6 +885,13 @@ FiatLife adds:
 | `net_worth` | `{household, owner?}` | `GET …/net-worth` | `read` |
 | `net_worth_history` | `{household, days?, owner?}` | `GET …/net-worth/history` | `read` |
 | `company_history` | `{household, company_id}` | `GET …/companies/{id}/history` | `read` |
+| `list_transactions` | `{household, category?, source?, merchant?, q?, account_id?, from?, to?, owner?, limit?, cursor?}` | `GET …/transactions` | `read` |
+| `spending` | `{household, months?, owner?}` | `GET …/spending` | `read` |
+| `merchant_rules` | `{household}` | `GET …/transaction-rules` | `read` |
+| `categorize_transactions` | `{household, items}` | `POST …/transactions/categorize` | `draft` |
+| `set_merchant_rule`, `delete_merchant_rule` | `{household, merchant, category}`, `{household, rule_id}` | `POST`, `DELETE …/transaction-rules` | `draft` |
+
+The last two rows are the only FiatLife tools that change anything without a person's approval (F15).
 
 No MCP tool reaches SimpleFIN, the importer, files' bytes or hard delete. Results carry the crate's
 "data, not instructions" notice. PLAN keeps money on private or local inference; that is the agent
@@ -837,7 +905,7 @@ Kinds every app has (crate): `notify`, `backup_db`, `cleanup`. FiatLife adds:
 |---|---|---|
 | `bill_due_scan` | `bill_due_scan:<household id>:<local date>` | Once a day: recomputes `next_due_date` for bills whose date has passed, then queues `bill_due` notices (§7) |
 | `balance_day` | `balance_day:<household id>:<local date>` | Once a day: saves what every account holds (§2.17) |
-| `simplefin_sync` | `simplefin_sync:<household id>:<user id>` | Fetches balances for one connection and applies them (§6.2) |
+| `simplefin_sync` | `simplefin_sync:<household id>:<user id>` | Fetches balances and transactions for one connection and applies them (§6.2) |
 | `btc_price` | `btc_price:<UTC hour>` | Refreshes the cached BTC/USD price (§6.3) |
 
 What an import cut short leaves behind is removed at startup, before anything is served, not by a job
@@ -893,6 +961,10 @@ Where the web and Android code disagreed, or never finished, Sam ruled on 21 Dec
 - The changes are made on the records as they are when the answer arrives, each as one edit, so what
   a person changed meanwhile stays; an edit they make on an older copy gets the usual `409`. A record
   that can't be changed is skipped without stopping the rest.
+- The same request asks for transactions when any account is linked: 89 days back the first time (90 is
+  SimpleFIN's limit), then from ten days before the day the bank itself had reached, since banks add
+  some late. Only linked accounts' transactions are kept (§2.18). A pending charge that posts, under a new
+  id or for another amount, stays the same row; one the bank drops is removed.
 - A failure records `last_result = 'failed'` and, after three in a row, a `simplefin_failed`
   notice (§7), once until a sync works again. An address that no longer opens is `needs_reentry`: told
   at once, and not tried again until the person reconnects. SimpleFIN's own error text can name a

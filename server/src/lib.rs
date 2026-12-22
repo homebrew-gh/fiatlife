@@ -24,6 +24,8 @@ pub mod routes;
 pub mod rules;
 pub mod schema;
 pub mod simplefin;
+pub mod spending;
+pub mod transactions;
 pub mod types;
 
 /// The app description the crate runs.
@@ -40,6 +42,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
     let n = net.clone();
     a.routes = Some(Arc::new(move |t| {
         routes::register(t);
+        spending::register(t);
         files::register(t);
         import::register(t);
         simplefin::register(t, n.clone());

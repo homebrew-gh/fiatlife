@@ -32,6 +32,17 @@ const OWN: &[(&str, &str)] = &[
     ("GET /api/v1/households/{slug}/companies/{id}/history", "read"),
     ("GET /api/v1/btc/price", "read"),
     ("POST /api/v1/households/{slug}/bills/{id}/pay", "write"),
+    ("GET /api/v1/households/{slug}/transactions", "read"),
+    ("GET /api/v1/households/{slug}/transactions/batches", "read"),
+    ("GET /api/v1/households/{slug}/transaction-rules", "read"),
+    ("GET /api/v1/households/{slug}/spending", "read"),
+    // The only things an agent's key changes without a person's approval (F18).
+    ("POST /api/v1/households/{slug}/transactions/categorize", "draft"),
+    ("POST /api/v1/households/{slug}/transaction-rules", "draft"),
+    ("DELETE /api/v1/households/{slug}/transaction-rules/{id}", "draft"),
+    ("POST /api/v1/households/{slug}/transactions/{id}/split", "write"),
+    ("POST /api/v1/households/{slug}/transactions/{id}/bill", "write"),
+    ("POST /api/v1/households/{slug}/transactions/batches/{id}/undo", "write"),
 ];
 
 #[tokio::test]
@@ -68,7 +79,7 @@ async fn TestInvRouteTableCoversEveryRoute() {
         }
     }
     for (key, scope) in OWN {
-        let want = if *scope == "write" { homebrew_server::routes::Scope::Write } else { homebrew_server::routes::Scope::Read };
+        let want = homebrew_server::routes::Scope::parse(scope).unwrap();
         assert_eq!(class(key), Some(Access::Token(want)), "[B7] {key}");
     }
     // Bulk sharing is a person's act: no token reaches it.
@@ -141,14 +152,16 @@ async fn TestInvTokensCantBecomePeople() {
         TYPES.iter().map(|(t, _)| c.query_row(&format!("SELECT count(*), coalesce(sum(version), 0) FROM {}", fiatlife::app().record(t).unwrap().table), [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).unwrap()).collect::<Vec<_>>()
     });
     assert_eq!(before, after, "[B6] an agent token changed a record");
-    // Over MCP, FiatLife's tools only read; the only writing tool is the crate's create_draft.
+    // Over MCP, FiatLife's tools only read, but for sorting transactions (F18), which Sam asked for;
+    // no record changes through any of them. The only other writing tool is the crate's create_draft.
+    const SORTS: &[&str] = &["categorize_transactions", "set_merchant_rule", "delete_merchant_rule"];
     let list = ts.post("/mcp", Cred::Bearer(&mcp_tok), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;
     let tools: Vec<String> = list.json["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    for own in ["list_records", "bills_due", "net_worth", "net_worth_history", "company_history"] {
+    for own in ["list_records", "bills_due", "net_worth", "net_worth_history", "company_history", "list_transactions", "merchant_rules", "spending"].iter().chain(SORTS) {
         assert!(tools.contains(&own.to_string()), "[B6] MCP is missing {own}");
     }
     for t in &tools {
-        assert!(!["create", "update", "edit", "delete", "remove", "approve"].iter().any(|v| t.starts_with(v)) || t == "create_draft", "[B6] MCP offers a writing tool {t}");
+        assert!(!["create", "update", "edit", "set", "delete", "remove", "approve"].iter().any(|v| t.starts_with(v)) || t == "create_draft" || SORTS.contains(&t.as_str()), "[B6] MCP offers a writing tool {t}");
     }
     // An api token with write can write: the refusals above are about the kind, not the setup.
     let r = ts.post("/api/v1/households/home/goals", Cred::Bearer(&api), &json!({"name": "Ok"})).await;

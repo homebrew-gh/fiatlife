@@ -465,6 +465,7 @@ async fn bitcoin_prices_in_order() {
     pass(ts).await;
     let p = price().await;
     assert_eq!((&p["usd"], &p["source"]), (&json!("86493.515"), &json!("Coinbase")), "{p}");
+    let mut started = vec![(ts.state.today(), "86493.515")];
     let order: Vec<String> = net.0.lock().unwrap().asked.iter().map(|a| a.1.clone()).collect();
     assert_eq!(order, ["http://mempool.startos:8080/api/v1/prices", "https://mempool.space/api/v1/prices", "https://api.coinbase.com/v2/prices/BTC-USD/spot"]);
     // Once an hour, however often the scheduler looks.
@@ -476,13 +477,16 @@ async fn bitcoin_prices_in_order() {
     ts.advance(HOUR);
     pass(ts).await;
     assert_eq!(price().await["source"], "mempool.space");
+    started.push((ts.state.today(), "90000.00"));
     net.answer("http://mempool.startos:8080/", 200, r#"{"USD":100000}"#);
     ts.advance(HOUR);
     pass(ts).await;
     let nw = ts.get("/api/v1/households/home/net-worth", b(&w.owner)).await.json;
     assert_eq!((&nw["btc_price"]["source"], &nw["bitcoin_usd"]), (&json!("your mempool"), &json!("50000.00")), "{nw}");
-    // Each day keeps its last price, for net worth over time: midnight passed before the second hour.
-    assert_eq!(ts.sql(|c| c.query_row("SELECT group_concat(usd) FROM btc_price_days", [], |r| r.get::<_, String>(0)).unwrap()), "86493.515,100000.00");
+    // Each day keeps its last price, for net worth over time, whatever time of day this runs at.
+    let days: std::collections::BTreeMap<String, &str> = started.into_iter().chain([(ts.state.today(), "100000.00")]).collect();
+    let kept = ts.sql(|c| c.prepare("SELECT day, usd FROM btc_price_days ORDER BY day").unwrap().query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).unwrap().collect::<Result<Vec<_>, _>>().unwrap());
+    assert_eq!(kept, days.into_iter().map(|(d, u)| (d, u.to_string())).collect::<Vec<_>>());
     // Nonsense is passed over, and when nobody answers the last price stays, with its time.
     let was = price().await;
     for bad in [r#"{"USD":0}"#, r#"{"USD":-5}"#, r#"{"USD":"x"}"#, "{", "[]"] {

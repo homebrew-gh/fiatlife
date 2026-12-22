@@ -43,6 +43,11 @@ impl Bridge {
         let v = json!({"errlist": [], "connections": [{"conn_id": "C", "name": "My Bank"}], "accounts": accounts});
         self.answer("https://bridge.example/simplefin/accounts", 200, v.to_string());
     }
+    /// One answer with these accounts' transactions: (account, balance date, transactions).
+    pub fn transactions(&self, list: &[(&str, i64, Vec<Value>)]) {
+        let accounts: Vec<Value> = list.iter().map(|(id, at, t)| json!({"id": id, "name": id, "conn_id": "C", "balance": "1", "balance-date": at, "transactions": t})).collect();
+        self.answer("https://bridge.example/simplefin/accounts", 200, json!({"errlist": [], "accounts": accounts}).to_string());
+    }
     /// A bridge that takes the token `token()` and answers with `ACCESS`.
     pub fn claims(&self) {
         self.answer("https://bridge.example/claim/", 200, ACCESS);

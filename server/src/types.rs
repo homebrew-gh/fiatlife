@@ -484,6 +484,7 @@ impl RecordHooks for Hooks {
     fn after_hard_delete(&self, tx: &Transaction<'_>, st: &State, rec: &Record) -> ApiResult<()> {
         tx.execute("DELETE FROM record_files WHERE record_id = ?1", [&rec.id])?;
         crate::balances::forget(tx, &rec.id)?;
+        crate::transactions::forget(tx, &rec.id)?;
         if self.t == "bill_payment" {
             // The payment's row is still there; recompute without it.
             tx.execute("UPDATE bill_payments SET deleted_utc = COALESCE(deleted_utc, ?2) WHERE id = ?1", params![rec.id, st.now()])?;
@@ -572,6 +573,20 @@ pub fn free_name<E>(base: &str, taken: impl Fn(&str) -> Result<bool, E>) -> Resu
         n = format!("{base} ({i})");
     }
     Ok(n)
+}
+
+/// The budget category a bill of this kind counts in (the apps' `SUBCATEGORY_GENERAL`).
+pub fn bill_category(subcategory: &str) -> &'static str {
+    match subcategory {
+        "MORTGAGE_RENT" | "HOME_INSURANCE" | "INTERNET" | "PHONE" | "HOA" | "PROPERTY_TAX" => "HOME",
+        "ELECTRIC" | "GAS_HEATING" | "WATER_SEWER" | "TRASH" => "UTILITIES",
+        "CAR_PAYMENT" | "CAR_INSURANCE" | "GAS_FUEL" => "AUTO",
+        "CREDIT_CARD" | "STUDENT_LOAN" | "OTHER_LOAN" => "CREDIT_LOANS",
+        "GYM_FITNESS" | "MEDICAL" => "HEALTH",
+        "GROCERIES" | "CHILDCARE" | "PET" => "PERSONAL",
+        "OTHER" => "OTHER",
+        _ => "SUBSCRIPTION",
+    }
 }
 
 /// Whether a budget category is a variable one (`true`) or follows bills; `None`: no such category.
