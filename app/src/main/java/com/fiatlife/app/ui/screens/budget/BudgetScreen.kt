@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.domain.model.BudgetCategoryKind
 import com.fiatlife.app.domain.model.BudgetMetric
 import com.fiatlife.app.domain.model.BudgetRow
@@ -58,6 +59,7 @@ private fun colorForKey(key: String): Color = CATEGORY_COLORS[key] ?: CHART_PALE
 
 @Composable
 fun BudgetScreen(
+    modifier: Modifier = Modifier,
     viewModel: BudgetViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -65,7 +67,7 @@ fun BudgetScreen(
     var chartMetric by remember { mutableStateOf(BudgetMetric.ACTUAL) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -115,12 +117,14 @@ fun BudgetScreen(
         item {
             SectionHeader(
                 title = "Spending",
-                subtitle = "Variable purchases that aren't bills. Enter what you've spent this month."
+                subtitle = if (state.fromBank) "Purchases from your bank count by themselves. Type in only cash and what the bank doesn't show."
+                else "Variable purchases that aren't bills. Enter what you've spent this month."
             )
         }
         items(summary.variableRows, key = { "var-${it.key}" }) { row ->
             VariableBudgetCard(
                 row = row,
+                fromBank = state.fromBank,
                 onTargetChange = { viewModel.updateTarget(row.key, BudgetCategoryKind.VARIABLE, it) },
                 onSpentChange = { viewModel.updateSpent(row.key, it) }
             )
@@ -131,6 +135,7 @@ fun BudgetScreen(
             items(summary.personalRows, key = { "own-${it.key}" }) { row ->
                 VariableBudgetCard(
                     row = row,
+                    fromBank = state.fromBank,
                     onTargetChange = { viewModel.updateTarget(row.key, BudgetCategoryKind.VARIABLE, it) },
                     onSpentChange = { viewModel.updateSpent(row.key, it) }
                 )
@@ -189,7 +194,7 @@ private fun BudgetOverviewCard(
                 OverviewStat(
                     "Unbudgeted",
                     unbudgeted.formatCurrency(),
-                    if (unbudgeted >= 0) ProfitGreen else LossRed
+                    if (unbudgeted >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
             }
 
@@ -223,7 +228,7 @@ private fun BudgetOverviewCard(
                     text = "${remaining.formatCurrency()} left",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (remaining >= 0) ProfitGreen else LossRed
+                    color = if (remaining >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
             }
 
@@ -353,11 +358,7 @@ private fun BreakdownCard(
 ) {
     val slices = budgetBreakdown(summary, metric)
     val total = slices.sumOf { it.value }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
+    AppCard {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -548,14 +549,11 @@ private fun CategoryDot(color: Color) {
 @Composable
 private fun VariableBudgetCard(
     row: BudgetRow,
+    fromBank: Boolean,
     onTargetChange: (Double) -> Unit,
     onSpentChange: (Double) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
+    AppCard {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -565,15 +563,17 @@ private fun VariableBudgetCard(
                 Text(
                     text = row.label,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
+                if (fromBank) Text(row.actual.formatCurrency(), style = MaterialTheme.typography.titleMedium)
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BudgetAmountField(
-                    value = row.actual,
+                    value = row.manual,
                     onCommit = onSpentChange,
-                    label = "Spent",
+                    label = if (fromBank) "Cash, other" else "Spent",
                     modifier = Modifier.weight(1f)
                 )
                 BudgetAmountField(
@@ -593,11 +593,7 @@ private fun BillBudgetCard(
     row: BudgetRow,
     onTargetChange: (Double) -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
+    AppCard {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -621,7 +617,7 @@ private fun BillBudgetCard(
                             "${row.actual.formatCurrency()}/mo in bills"
                         } else {
                             "No bills yet"
-                        },
+                        } + if (row.bank > 0) ". ${row.bank.formatCurrency()} left the bank this month" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

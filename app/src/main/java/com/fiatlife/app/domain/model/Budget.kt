@@ -14,7 +14,8 @@ import java.util.Calendar
  * Actuals are hybrid:
  *  - [BudgetCategoryKind.BILL] categories pull their actual from existing bill
  *    data (sum of monthly-equivalent amounts per [BillGeneralCategory]).
- *  - [BudgetCategoryKind.VARIABLE] categories use the user-entered [CategoryBudget.manualSpent].
+ *  - [BudgetCategoryKind.VARIABLE] categories use the user-entered [CategoryBudget.manualSpent], plus
+ *    this month's bank transactions where the server has them (`manualSpent` is then for cash).
  *
  * `manualSpent` resets at the start of each calendar month (see
  * [rollBudgetPeriod]); targets persist month to month.
@@ -161,8 +162,12 @@ data class BudgetRow(
     val label: String,
     val kind: BudgetCategoryKind,
     val target: Double,
-    /** BILL: derived from bills. VARIABLE: manualSpent. */
-    val actual: Double
+    /** BILL: derived from bills. VARIABLE: manualSpent, and what the bank reported. */
+    val actual: Double,
+    /** The part of [actual] typed in by hand (variable-kind). */
+    val manual: Double = 0.0,
+    /** What bank transactions came to this month. For bills it is part of [actual], not on top of it. */
+    val bank: Double = 0.0
 ) {
     val remaining: Double get() = target - actual
     /** 0–100+, where >100 means over budget. */
@@ -200,12 +205,17 @@ fun computeBudgetSummary(
     billCategoryTotals: Map<BillGeneralCategory, Double>,
     takeHome: Double,
     /** Everyone in the household: user id to name. */
-    people: List<Pair<String, String>> = emptyList()
+    people: List<Pair<String, String>> = emptyList(),
+    /** This month's bank transactions by category. */
+    bank: Map<String, Double> = emptyMap()
 ): BudgetSummary {
+    fun spent(key: String) = bank[key] ?: 0.0
+    // Cents, so sums stay exact.
+    fun together(manual: Double, key: String) = Math.round((manual + spent(key)) * 100) / 100.0
     val billRows = BillGeneralCategory.entries.mapNotNull { cat ->
         val billActual = billCategoryTotals[cat] ?: 0.0
         val target = getCategoryBudget(config, cat.name)?.target ?: 0.0
-        if (billActual <= 0.0 && target <= 0.0 && cat.name !in ALWAYS_SHOWN_BILL_CATEGORIES) {
+        if (billActual <= 0.0 && target <= 0.0 && spent(cat.name) <= 0.0 && cat.name !in ALWAYS_SHOWN_BILL_CATEGORIES) {
             return@mapNotNull null
         }
         BudgetRow(
@@ -213,7 +223,8 @@ fun computeBudgetSummary(
             label = cat.displayName,
             kind = BudgetCategoryKind.BILL,
             target = target,
-            actual = billActual
+            actual = billActual,
+            bank = spent(cat.name)
         )
     }
 
@@ -224,7 +235,9 @@ fun computeBudgetSummary(
             label = label,
             kind = BudgetCategoryKind.VARIABLE,
             target = entry?.target ?: 0.0,
-            actual = entry?.manualSpent ?: 0.0
+            actual = together(entry?.manualSpent ?: 0.0, key),
+            manual = entry?.manualSpent ?: 0.0,
+            bank = spent(key)
         )
     }
 
@@ -236,7 +249,9 @@ fun computeBudgetSummary(
             label = "$name's personal spending",
             kind = BudgetCategoryKind.VARIABLE,
             target = entry?.target ?: 0.0,
-            actual = entry?.manualSpent ?: 0.0
+            actual = together(entry?.manualSpent ?: 0.0, personalBudgetKey(id)),
+            manual = entry?.manualSpent ?: 0.0,
+            bank = spent(personalBudgetKey(id))
         )
     }
     val spendingRows = variableRows + personalRows

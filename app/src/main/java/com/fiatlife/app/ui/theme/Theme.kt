@@ -19,8 +19,9 @@ private val LightColorScheme = lightColorScheme(
     onPrimaryContainer = Green10,
     secondary = Teal40,
     onSecondary = Color.White,
-    secondaryContainer = Teal90,
-    onSecondaryContainer = Teal10,
+    // What is selected: chips and switches between views.
+    secondaryContainer = Green90,
+    onSecondaryContainer = Green10,
     tertiary = Amber40,
     onTertiary = Color.White,
     tertiaryContainer = Amber90,
@@ -36,7 +37,12 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = Neutral90,
     onSurfaceVariant = Neutral30,
     outline = Neutral50,
-    outlineVariant = Neutral80
+    outlineVariant = Neutral80,
+    surfaceContainerLowest = Raised100,
+    surfaceContainerLow = Raised100,
+    surfaceContainer = Raised96,
+    surfaceContainerHigh = Raised93,
+    surfaceContainerHighest = Raised91
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -46,8 +52,8 @@ private val DarkColorScheme = darkColorScheme(
     onPrimaryContainer = Green90,
     secondary = Teal80,
     onSecondary = Teal20,
-    secondaryContainer = Teal30,
-    onSecondaryContainer = Teal90,
+    secondaryContainer = Green30,
+    onSecondaryContainer = Green90,
     tertiary = Amber80,
     onTertiary = Amber20,
     tertiaryContainer = Amber30,
@@ -63,7 +69,12 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = Neutral30,
     onSurfaceVariant = Neutral80,
     outline = Neutral60,
-    outlineVariant = Neutral40
+    outlineVariant = Neutral40,
+    surfaceContainerLowest = Raised8,
+    surfaceContainerLow = Raised14,
+    surfaceContainer = Raised17,
+    surfaceContainerHigh = Raised20,
+    surfaceContainerHighest = Raised24
 )
 
 @Composable

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import com.fiatlife.app.domain.model.Txn
 
 data class Person(val id: String, val name: String)
 
@@ -27,5 +28,10 @@ class HouseholdView(private val session: ServerSession, private val store: Recor
     /** [list], less what the chosen view leaves out. A joint record counts only in the combined view. */
     fun <T> shown(type: String, list: Flow<List<T>>, id: (T) -> String): Flow<List<T>> = combine(list, person, store.ledger) { all, who, ledger ->
         if (who == null) all else all.filter { ledger.person(Key(type, id(it))) == who }
+    }.distinctUntilChanged()
+
+    /** [list], less what's on accounts the chosen view leaves out. */
+    fun shownTransactions(list: Flow<List<Txn>>): Flow<List<Txn>> = combine(list, person, store.ledger) { all, who, ledger ->
+        if (who == null) all else all.filter { t -> listOf(RecordTypes.BANK_ACCOUNT, RecordTypes.CREDIT_ACCOUNT).any { ledger.person(Key(it, t.accountId)) == who } }
     }.distinctUntilChanged()
 }

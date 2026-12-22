@@ -57,7 +57,7 @@ sealed class Screen(
     data object Spending : Screen(
         route = "spending",
         title = "Spending",
-        subtitle = "Monthly targets and spending",
+        subtitle = "Transactions and budget",
         selectedIcon = Icons.Filled.PieChart,
         unselectedIcon = Icons.Outlined.PieChart
     )

@@ -41,8 +41,6 @@ import com.fiatlife.app.ui.components.formatBalanceAsOf
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.navigation.PersonBar
 import com.fiatlife.app.ui.navigation.Screen
-import com.fiatlife.app.ui.theme.LossRed
-import com.fiatlife.app.ui.theme.ProfitGreen
 import com.fiatlife.app.ui.viewmodel.NetWorthViewModel
 
 private data class BreakdownItem(
@@ -194,7 +192,7 @@ fun NetWorthScreen(
                         summary.total.formatCurrency(),
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
-                        color = if (summary.total >= 0) ProfitGreen else LossRed
+                        color = if (summary.total >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(

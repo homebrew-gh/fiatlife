@@ -1,6 +1,7 @@
 package com.fiatlife.app.ui.screens.bills
 
 import android.widget.Toast
+import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.ui.components.rememberFilePicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -143,10 +144,7 @@ fun CompanyHistoryDetailScreen(
                     )
                 }
                 items(subscriptions, key = { it.id }) { sub ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
+                    AppCard {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = sub.name,
@@ -200,10 +198,7 @@ fun CompanyHistoryDetailScreen(
                     )
                 }
                 items(payments, key = { it.id }) { payment ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
+                    AppCard {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = payment.billName,
@@ -301,10 +296,7 @@ fun CompanyHistoryDetailScreen(
                 }
             } else {
                 items(statements, key = { it.id }) { row ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
+                    AppCard {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(
                                 text = row.label,

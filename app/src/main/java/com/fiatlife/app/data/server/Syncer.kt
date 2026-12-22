@@ -35,7 +35,7 @@ data class SyncState(
 )
 
 /** Keeps the phone and the server in step: on opening the app, after each change, and every few minutes while it's open. */
-class Syncer(private val session: ServerSession, private val store: RecordStore, private val scope: CoroutineScope, private val later: () -> Unit) {
+class Syncer(private val session: ServerSession, private val store: RecordStore, private val scope: CoroutineScope, private val bank: BankFeed? = null, private val later: () -> Unit) {
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state
 
@@ -45,6 +45,7 @@ class Syncer(private val session: ServerSession, private val store: RecordStore,
     fun start() {
         scope.launch {
             store.open()
+            bank?.open()
             store.ledger.map { l -> l.edits.filterValues { it.stuck == null }.mapValues { it.value.at } }.distinctUntilChanged().collect { if (it.isNotEmpty()) run() }
         }
     }
@@ -67,6 +68,7 @@ class Syncer(private val session: ServerSession, private val store: RecordStore,
             if (people || account.household == null) session.refresh()
             val slug = session.account.value.household?.slug
             if (slug != null) store.sync(http) { http.upload("/households/$slug/files", it, "application/octet-stream") }
+            if (slug != null) bank?.refresh(force = people)
             null
         } catch (e: Unreachable) {
             e.explain()

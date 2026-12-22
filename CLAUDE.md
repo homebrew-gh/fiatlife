@@ -56,9 +56,10 @@ Start9 (`packages/start9`): `npm ci && make x86-import` → `fiatlife_x86_64.s9p
 - **Databases**: `fiatlife_server.db` (`ServerDatabase`) is a cache of the server. The relay app's `fiatlife_db` and its preferences are never opened or cleared: a pasted key there may be someone's only copy.
 - **Room migrations**: `exportSchema = false`, no destructive fallback. When adding/changing an entity: bump `version` in `FiatLifeDatabase`, add a `MIGRATION_N_N+1` in `di/DatabaseModule.kt`, and register it in `addMigrations(...)`. Never edit an old migration.
 - **Repositories (2.0.0)**: save = `RecordStore.save(type, value)`, which writes the phone's copy and queues the edit; `Syncer` sends it with `expected_version` and reads the change feed. A clash waits on the Review screen (`StuckScreen`). New fields go in `RecordMap`.
+- **Bank transactions**: not records, so not in the change feed. `BankFeed` fetches this month's and last month's after a sync, keeps them in a file for reading offline, and sends each sorting straight to the server (no offline queue). Logic shared with web `lib/transactions.ts` is in `domain/model/Transactions.kt`.
 - **Repository pattern (relay app, unused)**: save = upsert locally first, then (if `nostrClient.hasSigner`) `publishEncryptedAppData("fiatlife/<type>/<uuid>", json)`; publish failures are logged, not thrown. `syncFromNostr()` pulls kind-30078 events, decrypts, and writes to Room. Decode defensively (see `GoalRepository.decodeGoalSafely`) — unknown/broken payloads are skipped, not fatal. Use `Log` with a file-level `TAG`.
 - **Nostr**: kind 30078 parameterized-replaceable events, `d` tag = `fiatlife/<type>/<id>` (`fiatlife/salary` is singular). Content is NIP-44 v2 encrypted to the user's own pubkey. Auth via NIP-42. Signers implement `NostrSigner`: `LocalSigner` (in-app key) or `AmberSigner` (NIP-55 external signer). Deletes = tombstone `{"deleted":true}` + NIP-09 kind-5. CypherLog subscription events are interop data — see `docs/CYPHERLOG_*`.
-- **UI**: Jetpack Compose + Material 3, strong skipping enabled. Navigation via `navigation-compose` (`ui/navigation`).
+- **UI**: Jetpack Compose + Material 3, strong skipping enabled. Plain cards are `AppCard`/`SectionCard`; `primaryContainer` cards are for the one figure a screen leads with. Navigation via `navigation-compose` (`ui/navigation`).
 
 ## Gotchas
 

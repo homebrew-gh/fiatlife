@@ -12,6 +12,8 @@ import com.fiatlife.app.data.repository.CreditAccountRepository
 import com.fiatlife.app.data.repository.GoalRepository
 import com.fiatlife.app.data.repository.SalaryRepository
 import com.fiatlife.app.data.repository.stateWhileSubscribed
+import com.fiatlife.app.data.server.BankCopy
+import com.fiatlife.app.data.server.BankFeed
 import com.fiatlife.app.data.server.HouseholdView
 import com.fiatlife.app.data.server.RecordTypes.BANK_ACCOUNT
 import com.fiatlife.app.data.server.RecordTypes.BILL
@@ -19,11 +21,15 @@ import com.fiatlife.app.data.server.RecordTypes.BTC_WALLET
 import com.fiatlife.app.data.server.RecordTypes.CASH_HOLDING
 import com.fiatlife.app.data.server.RecordTypes.CREDIT_ACCOUNT
 import com.fiatlife.app.data.server.RecordTypes.GOAL
+import com.fiatlife.app.data.server.Wanted
 import com.fiatlife.app.domain.model.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
 import javax.inject.Inject
 
 data class DashboardState(
@@ -33,23 +39,21 @@ data class DashboardState(
     /** False while another person's figures are shown. */
     val mine: Boolean = true,
     val monthlyBills: Double = 0.0,
-    /** Unpaid bills with next due date in the next 7 days (not overdue). */
-    val billsComingDueCount: Int = 0,
-    /** Unpaid bills that are past due. */
-    val overdueBillCount: Int = 0,
+    /** Unpaid bills that are past due, less those a transaction looks to have paid. */
+    val pastDue: List<PastDueRow> = emptyList(),
+    /** Transactions that look like a bill's payment. */
+    val looksPaid: List<Txn> = emptyList(),
+    /** Transactions without a category, of this month and last. */
+    val unsorted: Int = 0,
+    /** Null until bank transactions come in. */
+    val pace: SpendingPace? = null,
     val housingMonthly: Double = 0.0,
     val mortgageAccountId: String? = null,
     val missingPaycheckCount: Int = 0,
     val goalCount: Int = 0,
     val monthlyDisposable: Double = 0.0,
     val monthlyTakeHomeSource: MonthlyTakeHomeSource = MonthlyTakeHomeSource.ESTIMATED,
-    val monthlyLoggedTakeHome: Double = 0.0,
-    val monthlyProjectedRemainder: Double = 0.0,
     val monthlyLoggedPaycheckCount: Int = 0,
-    val monthlyRemainingPaycheckCount: Double = 0.0,
-    val monthlyLoggedOvertimeHours: Double = 0.0,
-    val monthlyLoggedBonus: Double = 0.0,
-    val monthlyPerPaycheckEstimate: Double = 0.0,
     val hasSalary: Boolean = false,
     val hasData: Boolean = false,
     val primaryGoal: FinancialGoal? = null,
@@ -65,6 +69,15 @@ data class DashboardState(
     /** Bank balances or bitcoin wallets are on file (debt alone isn't a net worth). */
     val hasNetWorthData: Boolean = false,
 )
+
+data class PastDueRow(val id: String, val name: String, val amount: Double, val dueMs: Long?)
+
+/** Everyday spending added up day by day: this month's until today, and all of last month's. */
+data class SpendingPace(val month: YearMonth, val soFar: List<Double>, val before: List<Double>, val unsorted: Int) {
+    val spent: Double get() = soFar.lastOrNull() ?: 0.0
+    /** How far ahead of last month on the same day. */
+    val gap: Double get() = spent - before[minOf(soFar.size, before.size) - 1]
+}
 
 data class UpcomingBillRow(
     val id: String,
@@ -86,7 +99,8 @@ class DashboardViewModel @Inject constructor(
     private val bitcoinWalletRepository: BitcoinWalletRepository,
     private val physicalCashRepository: PhysicalCashRepository,
     private val btcPriceRepository: BtcPriceRepository,
-    private val view: HouseholdView
+    private val view: HouseholdView,
+    private val bank: BankFeed
 ) : ViewModel() {
 
     private val monthAnchor = MutableStateFlow(System.currentTimeMillis())
@@ -111,7 +125,9 @@ class DashboardViewModel @Inject constructor(
             NetWorthInputs(bank, wallets, physical, price?.usd)
         }
 
-        combine(baseFlow, netWorthFlow, monthAnchor) { data, holdings, currentMonthAnchor ->
+        val bankFlow = combine(bank.copy, view.shownTransactions(bank.copy.map { it?.transactions.orEmpty() }), ::Pair)
+
+        combine(baseFlow, netWorthFlow, bankFlow, monthAnchor) { data, holdings, (purchases, shown), currentMonthAnchor ->
             val netWorth = computeNetWorth(
                 holdings.bank,
                 holdings.wallets,
@@ -119,7 +135,7 @@ class DashboardViewModel @Inject constructor(
                 data.credit,
                 holdings.physical
             )
-            buildDashboardState(data, currentMonthAnchor).copy(
+            buildDashboardState(data, purchases, shown, currentMonthAnchor).copy(
                 netWorth = netWorth.total,
                 netWorthCash = netWorth.cash,
                 hasNetWorthData = holdings.bank.any { it.balance != null } ||
@@ -131,6 +147,9 @@ class DashboardViewModel @Inject constructor(
             .distinctUntilChanged()
             .stateWhileSubscribed(viewModelScope, DashboardState())
     }
+
+    /** Spending opens on what needs a look, or on one transaction of it. */
+    fun lookAt(transaction: String? = null) { bank.wanted.value = Wanted(transaction) }
 }
 
 private data class NetWorthInputs(
@@ -159,6 +178,8 @@ private data class DashboardInputs(
 
 private fun buildDashboardState(
     inputs: DashboardInputs,
+    purchases: BankCopy?,
+    transactions: List<Txn>,
     currentMonthAnchor: Long
 ): DashboardState {
     val creditAccounts = inputs.allCredit
@@ -172,13 +193,14 @@ private fun buildDashboardState(
     }
     val monthlyBills = allBills.sumOf { b -> b.carried().dueAmountInMonth(currentMonthAnchor) }
     val now = System.currentTimeMillis()
-    val sevenDaysMs = 7L * 24 * 60 * 60 * 1000
     val fourteenDaysFromNow = now + 14L * 24 * 60 * 60 * 1000
-    val overdueCount = visibleBills.count {
+    val looksPaid = transactions.filter { it.suggestedBillId != null }
+    val pastDue = visibleBills.filter {
         it.effectiveGeneralCategory != BillGeneralCategory.CREDIT_LOANS &&
             !it.isPaidForCurrentCycle() &&
-            it.isPastDue()
-    }
+            it.isPastDue() &&
+            looksPaid.none { t -> t.suggestedBillId == it.id }
+    }.sortedBy { it.lastDueDateMillis() ?: 0L }
     fun linkedCreditBalance(bill: Bill): Double {
         if (!bill.isCreditOrLoan()) return 0.0
         bill.linkedCreditAccountId?.let { id -> return accountsById[id]?.currentBalance ?: 0.0 }
@@ -198,19 +220,6 @@ private fun buildDashboardState(
         return matched?.effectiveAmountDue() ?: bill.effectiveAmountDue()
     }
 
-    val comingDueCount = visibleBills.count { bill ->
-        val nextDue = bill.nextDueDateMillis() ?: return@count false
-        if (bill.isCreditOrLoan()) {
-            linkedCreditBalance(bill) > 0.0 &&
-                !bill.isPaidForCurrentCycle() &&
-                !bill.isPastDue() &&
-                nextDue <= now + sevenDaysMs
-        } else {
-            !bill.isPaidForCurrentCycle() &&
-                !bill.isPastDue() &&
-                nextDue <= now + sevenDaysMs
-        }
-    }
     val monthlyProjection = salary?.let {
         SalarySummary.computeMonthlyTakeHome(it, currentMonthAnchor)
     }
@@ -229,7 +238,8 @@ private fun buildDashboardState(
         config = rollBudgetPeriod(inputs.budget ?: defaultBudgetConfig(currentMonthAnchor)),
         billCategoryTotals = billCategoryTotals(inputs.allBills, currentMonthAnchor),
         takeHome = householdTakeHome(inputs.pay.values, currentMonthAnchor),
-        people = inputs.people
+        people = inputs.people,
+        bank = purchases?.spent(currentBudgetPeriodMonth(currentMonthAnchor)).orEmpty()
     )
     val payoff = summarizeDebtPayoff(inputs.credit)
     val totalDebt = inputs.credit.sumOf { it.currentBalance }
@@ -240,15 +250,11 @@ private fun buildDashboardState(
         mine = inputs.mine,
         monthlyBills = monthlyBills,
         monthlyTakeHomeSource = monthlyProjection?.source ?: MonthlyTakeHomeSource.ESTIMATED,
-        monthlyLoggedTakeHome = monthlyProjection?.loggedTakeHome ?: 0.0,
-        monthlyProjectedRemainder = monthlyProjection?.projectedRemainder ?: 0.0,
         monthlyLoggedPaycheckCount = monthlyProjection?.loggedPaycheckCount ?: 0,
-        monthlyRemainingPaycheckCount = monthlyProjection?.remainingPaycheckCount ?: 0.0,
-        monthlyLoggedOvertimeHours = monthlyProjection?.loggedOvertimeHours ?: 0.0,
-        monthlyLoggedBonus = monthlyProjection?.loggedBonusTotal ?: 0.0,
-        monthlyPerPaycheckEstimate = monthlyProjection?.perPaycheckNet ?: 0.0,
-        billsComingDueCount = comingDueCount,
-        overdueBillCount = overdueCount,
+        pastDue = pastDue.map { PastDueRow(it.id, it.name, linkedAmountDue(it), it.lastDueDateMillis()) },
+        looksPaid = looksPaid,
+        unsorted = transactions.count { it.category == null && it.suggestedBillId == null },
+        pace = if (purchases?.hasAny == true) spendingSoFar(transactions, now) else null,
         housingMonthly = inputs.credit.sumOf { it.housingPitiMonthly() },
         mortgageAccountId = mortgage?.id,
         missingPaycheckCount = missingPaycheckCount,
@@ -269,6 +275,17 @@ private fun buildDashboardState(
         debtFreeDateMs = payoff.debtFreeDateMillis,
         debtPayoffFeasible = payoff.allFeasible,
         debtAccountCount = inputs.credit.size,
+    )
+}
+
+private fun spendingSoFar(transactions: List<Txn>, now: Long): SpendingPace {
+    val today = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).toLocalDate()
+    val month = YearMonth.from(today)
+    return SpendingPace(
+        month = month,
+        soFar = spendingPace(transactions, month).take(today.dayOfMonth),
+        before = spendingPace(transactions, month.minusMonths(1)),
+        unsorted = transactions.count { it.category == null && it.date.startsWith("$month-") }
     )
 }
 
