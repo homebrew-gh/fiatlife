@@ -2016,6 +2016,63 @@
         ]
       }
     },
+    "/api/v1/households/{slug}/link-rules": {
+      "get": {
+        "operationId": "get_households_slug_link_rules",
+        "summary": "The caller's rules that link a merchant's payments to a CypherLog business",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_households_slug_link_rules",
+        "summary": "Link a merchant's past and future payments to a CypherLog business",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/link-rules/{id}": {
+      "delete": {
+        "operationId": "delete_households_slug_link_rules_id",
+        "summary": "Remove a link rule, and the links it made",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/households/{slug}/members": {
       "get": {
         "operationId": "get_households_slug_members",
@@ -3061,7 +3118,7 @@
     "/api/v1/households/{slug}/transactions": {
       "get": {
         "operationId": "get_households_slug_transactions",
-        "summary": "Bank transactions, newest first (?from, ?to, ?category or NONE, ?source, ?merchant, ?account_id, ?q, ?owner, ?limit, ?cursor)",
+        "summary": "Bank transactions, newest first (?id, ?from, ?to, ?category or NONE, ?source, ?merchant, ?account_id, ?q, ?owner, ?limit, ?cursor)",
         "x-access": "token:read",
         "parameters": [
           {
@@ -3159,6 +3216,39 @@
         ]
       }
     },
+    "/api/v1/households/{slug}/transactions/{id}/links/{role}": {
+      "put": {
+        "operationId": "put_households_slug_transactions_id_links_role",
+        "summary": "Say which CypherLog business or project (role) a payment belongs to, or that it belongs to none",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/households/{slug}/transactions/{id}/split": {
       "post": {
         "operationId": "post_households_slug_transactions_id_split",
@@ -3189,6 +3279,20 @@
         "operationId": "post_invitations_accept",
         "summary": "Accept an invitation",
         "x-access": "public, sets cookies"
+      }
+    },
+    "/api/v1/linked-payments": {
+      "get": {
+        "operationId": "get_linked_payments",
+        "summary": "The payments linked to a CypherLog business or project (?ref), for CypherLog's key only",
+        "x-access": "token:peer"
+      }
+    },
+    "/api/v1/linked-targets": {
+      "get": {
+        "operationId": "get_linked_targets",
+        "summary": "CypherLog's businesses or projects (?type=company or project, ?q), asked with the caller's own key",
+        "x-access": "session"
       }
     },
     "/api/v1/links": {

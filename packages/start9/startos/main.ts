@@ -1,3 +1,4 @@
+import { cypherlogUrl } from './cypherlog'
 import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { mempoolInterfaceId, mempoolInternalUrl, mempoolPackageId } from './mempool'
@@ -29,6 +30,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
     ? (mempoolUrls.find((u) => u.startsWith('http://') && u.includes('.startos')) ?? mempoolInternalUrl)
     : null
 
+  const cypherlog = await cypherlogUrl(effects)
+  // The server refuses private addresses unless they are listed.
+  const reach = [mempool, cypherlog].flatMap((u) => (u ? [new URL(u).hostname] : []))
+
   const subcontainer = await sdk.SubContainer.of(
     effects,
     { imageId: 'main' },
@@ -44,10 +49,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
         FIATLIFE_PUBLIC_URL: publicUrl,
         FIATLIFE_ALSO_URLS: also.join(','),
         FIATLIFE_TIMEZONE: timezone,
-        // The server refuses private addresses unless they are listed.
-        ...(mempool
-          ? { FIATLIFE_MEMPOOL_URL: mempool, FIATLIFE_OUTBOUND_ALLOW: new URL(mempool).hostname }
-          : {}),
+        ...(mempool ? { FIATLIFE_MEMPOOL_URL: mempool } : {}),
+        ...(cypherlog ? { FIATLIFE_PEER_CYPHERLOG_URL: cypherlog } : {}),
+        ...(reach.length ? { FIATLIFE_OUTBOUND_ALLOW: reach.join(',') } : {}),
       },
     },
     ready: {

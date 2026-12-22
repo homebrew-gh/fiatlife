@@ -253,6 +253,18 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   `TestInvTransactionsFollowTheirAccount`, `what_the_server_can_tell_by_itself`,
   `spending_splits_and_bills` (`server/tests/transactions.rs`).
 
+### F19. A payment linked to CypherLog reveals nothing its viewer couldn't already see
+- Another app's key gets linked payments only, each on an account its person can see now. A payment on
+  someone's private account is absent from the list, the total, the count and the first date. Agents' keys
+  can't read or change links.
+- A business or project private in CypherLog is never linked on a shared account, by hand or by rule, and
+  nobody is told of a link whose name CypherLog won't show them, except whoever set it.
+- A rule never replaces what a person chose, "none" included.
+- With CypherLog missing, stopped or not connected, everything else works as before.
+- Tests: `TestInvLinkedPaymentsHidePrivateAccounts`, `TestInvCypherLogKeyReadsLinkedPaymentsOnly`,
+  `TestInvLinkRulesNeverOverrideAPerson`, `without_cypherlog_everything_else_works`,
+  `a_payment_has_one_business_and_one_project` (`server/tests/links.rs`).
+
 ## Test data
 
 All import tests build their zips in code, never from real data:
@@ -310,5 +322,6 @@ A rule with no passing test keeps its milestone "In review".
 | F16 | `TestInvOneHouseholdBudget`, `personal_spending_is_a_members`, `a_second_persons_budget_stays_in_their_zip` (budget), `apps/web/web/tests/budget.test.ts` | Passing (21 Dec 2026) |
 | F17 | `TestInvBalanceHistory`, `TestInvBalanceHistoryFollowsSharing`, `TestInvBalanceDayFenced` (balances) | Passing (21 Dec 2026) |
 | F18 | `TestInvTransactionsSavedOnce`, `TestInvAgentSortsOnlyWhatNobodyChose`, `TestInvTransactionsFollowTheirAccount`, `what_the_server_can_tell_by_itself`, `spending_splits_and_bills` (transactions) | Passing (21 Dec 2026) |
+| F19 | `TestInvLinkedPaymentsHidePrivateAccounts`, `TestInvCypherLogKeyReadsLinkedPaymentsOnly`, `TestInvLinkRulesNeverOverrideAPerson`, `without_cypherlog_everything_else_works`, `a_payment_has_one_business_and_one_project` (links) | Passing (22 Dec 2026) |
 
 Tests are in `server/tests/<file>.rs`. Rules not listed have no FiatLife test yet.

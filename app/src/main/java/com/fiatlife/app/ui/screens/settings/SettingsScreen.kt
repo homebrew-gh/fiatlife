@@ -526,7 +526,7 @@ private fun ServerSection(server: ServerCard, state: SettingsState, viewModel: S
                     Text(m.role, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text("Inviting someone, importing, and connecting SimpleFIN are in the web app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Inviting someone, importing, and connecting SimpleFIN or CypherLog are in the web app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { links.openUri(account.address) }, modifier = Modifier.weight(1f)) { Text("Open web app") }
                 OutlinedButton(onClick = { typing = account.address }, modifier = Modifier.weight(1f)) { Text("Change address") }

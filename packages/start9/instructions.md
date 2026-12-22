@@ -45,6 +45,10 @@ or a domain away from home, Tor (in Tor Browser). Use the `https://` ones: brows
 signed in over plain `http://`. You sign in once at each. **Choose Link Address** only picks which
 address goes into invitation and password-reset links.
 
+## With CypherLog
+
+With CypherLog on the same server, a payment can be linked to one of its businesses or projects, which then lists it. Each person connects the two once: in both apps, open **Settings**, then **Connected apps**, make a key, and paste it into the other. If either app says it doesn't know where the other is, restart it.
+
 ## Locked out
 
 Stop the service and run **Reset an Account**. It signs that account out everywhere and gives a

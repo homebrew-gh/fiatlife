@@ -442,4 +442,33 @@ CREATE TABLE category_batches (
   last_utc         TEXT NOT NULL
 );
 ",
+}, Migration {
+    id: "fiatlife_0006",
+    // Payments linked to CypherLog's businesses and projects (SCHEMA §2.19). An empty `ref` is a
+    // person's "none", which no rule replaces.
+    sql: "
+CREATE TABLE transaction_links (
+  transaction_id   TEXT NOT NULL REFERENCES bank_transactions(id) ON DELETE CASCADE,
+  role             TEXT NOT NULL CHECK (role IN ('business', 'project')),
+  ref              TEXT NOT NULL,
+  source           TEXT NOT NULL CHECK (source IN ('person', 'rule')),
+  set_by           TEXT NOT NULL,
+  set_utc          TEXT,
+  rule_id          TEXT,
+  PRIMARY KEY (transaction_id, role),
+  CHECK (source = 'person' OR (role = 'business' AND ref <> '' AND rule_id IS NOT NULL))
+);
+CREATE INDEX transaction_links_ref ON transaction_links(ref);
+
+CREATE TABLE link_rules (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  owner_user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  merchant         TEXT NOT NULL,
+  ref              TEXT NOT NULL,
+  shared           INTEGER NOT NULL CHECK (shared IN (0, 1)),
+  created_utc      TEXT NOT NULL,
+  UNIQUE (household_id, owner_user_id, merchant)
+);
+",
 }];

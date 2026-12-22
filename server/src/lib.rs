@@ -18,6 +18,7 @@ pub mod check;
 pub mod files;
 pub mod import;
 pub mod jobs;
+pub mod links;
 pub mod mcp;
 pub mod net;
 pub mod routes;
@@ -43,6 +44,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
     a.routes = Some(Arc::new(move |t| {
         routes::register(t);
         spending::register(t);
+        links::register(t);
         files::register(t);
         import::register(t);
         simplefin::register(t, n.clone());

@@ -213,7 +213,8 @@ the relay code in both apps were deleted on 22 Dec 2026, when Sam asked for it.
   and missing are identical (B1).
 - A CypherLog item links a FiatLife bill (relation `bill`) and shows its card through CypherLog's
   `GET /peer-cards` with a `peer_app` token Sam granted in FiatLife; FiatLife shows the backlink.
-- If Sam accepts PROPOSALS F9, a FiatLife home-project `budget` exists and a CypherLog project shows
-  its "spent of" card, for PLAN's thin slice.
+- First step (Sam, 22 Dec 2026): a payment links to a CypherLog business or project (SCHEMA §2.19), and
+  CypherLog's page shows it. Built; the bar for it is a real payment linked on Sam's server. A home
+  project's budget stays in CypherLog (PROPOSALS F9).
 - The interop conformance test (`homebrew-transition/conformance/`) passes, if it exists by then;
   if not, the TimeStamp-format card checks pass and the gap is noted.

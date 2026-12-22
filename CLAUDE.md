@@ -56,6 +56,7 @@ Start9 (`packages/start9`): `npm ci && make x86-import` → `fiatlife_x86_64.s9p
 - **Databases**: `fiatlife_server.db` (`ServerDatabase`) is a cache of the server. The relay app's `fiatlife_db` file and its keys in the `fiatlife_prefs` DataStore may still be on a phone. Never clear them: a pasted key there may be someone's only copy.
 - **Repositories (2.0.0)**: save = `RecordStore.save(type, value)`, which writes the phone's copy and queues the edit; `Syncer` sends it with `expected_version` and reads the change feed. A clash waits on the Review screen (`StuckScreen`). New fields go in `RecordMap`.
 - **Bank transactions**: not records, so not in the change feed. `BankFeed` fetches this month's and last month's after a sync, keeps them in a file for reading offline, and sends each sorting straight to the server (no offline queue). Logic shared with web `lib/transactions.ts` is in `domain/model/Transactions.kt`.
+- **CypherLog links**: a payment's business and project (SCHEMA §2.19) live here; the names come from CypherLog through the server. Server `links.rs`, web `lib/cypherlog.ts`, Android `BankFeed.link`. Connecting the two apps is done in the web app.
 - **UI**: Jetpack Compose + Material 3, strong skipping enabled. Plain cards are `AppCard`/`SectionCard`; `primaryContainer` cards are for the one figure a screen leads with. Navigation via `navigation-compose` (`ui/navigation`).
 
 ## Gotchas

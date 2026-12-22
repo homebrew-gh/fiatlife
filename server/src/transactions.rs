@@ -207,11 +207,16 @@ pub fn rule_text(s: &str) -> String {
     s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The merchant of a rule a person writes, or `None` when it can't be one.
+pub fn rule_merchant(s: &str) -> Option<String> {
+    Some(rule_text(s)).filter(|t| (2..=100).contains(&t.chars().count()) && !homebrew_server::util::has_controls(t, false))
+}
+
 // ---- Sorting ----
 
-struct Place {
-    owner: String,
-    shared: bool,
+pub struct Place {
+    pub owner: String,
+    pub shared: bool,
     /// Cards, checking and savings. Money moving in a loan or an investment account is not spending.
     spends: bool,
     loan: bool,
@@ -342,7 +347,7 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
         if t.source.as_deref() == Some("person") {
             continue;
         }
-        let rule = rule_for(&by_merchant, place, &t.merchant);
+        let rule = best(&by_merchant, place, &t.merchant, |r| &r.owner, |_| true);
         let (category, source, by, rule) = if let Some(r) = rule {
             (Some(r.category.clone()), Some("rule"), Some(r.made_by.clone()), Some(r.id.clone()))
         } else if t.source.as_deref() == Some("agent") {
@@ -368,15 +373,15 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
             )?;
         }
     }
-    Ok(())
+    crate::links::settle(tx, household, &places)
 }
 
 /// The rule that holds a merchant: the account owner's before another member's (which reach shared
-/// accounts only), and of one person's the one that says most.
-fn rule_for<'r>(rules: &'r HashMap<String, Vec<Rule>>, place: &Place, merchant: &str) -> Option<&'r Rule> {
+/// accounts only), and of one person's the one that says most. Rules that don't fit are passed over.
+pub fn best<'r, R>(rules: &'r HashMap<String, Vec<R>>, place: &Place, merchant: &str, owner: impl Fn(&R) -> &str, fits: impl Fn(&R) -> bool) -> Option<&'r R> {
     let mut ends: Vec<usize> = merchant.match_indices(' ').map(|(i, _)| i).chain([merchant.len()]).collect();
     ends.reverse();
-    let find = |mine: bool| ends.iter().find_map(|e| rules.get(&merchant[..*e])?.iter().find(|r| (r.owner == place.owner) == mine));
+    let find = |mine: bool| ends.iter().find_map(|e| rules.get(&merchant[..*e])?.iter().find(|r| (owner(r) == place.owner) == mine && fits(r)));
     find(true).or_else(|| find(false).filter(|_| place.shared))
 }
 

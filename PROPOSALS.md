@@ -19,7 +19,7 @@ FiatLife builds on it. Wording changes to `homebrew-transition` are made there.
 | F6 | Import IDs for records that split, and re-imports by address | BACKEND §4, §15 | M2 |
 | F7 | Household records are editable by contributors | FiatLife (as CypherLog P4) | M1 |
 | F8 | Importing from an export zip, tested on synthetic data | BACKEND §15 | M2 |
-| F9 | `fiatlife:budget` for home-project budgets | PLAN, FiatLife | M8 |
+| F9 | `fiatlife:budget` for home-project budgets | PLAN, FiatLife | Declined: the budget stays in CypherLog |
 | F10 | The export can't support the salary fold it asks for | `docs/EXPORT_FORMAT.md`, the current exporter | Wording only (Q7: one version) |
 | F11 | Two-person households: mine, theirs and combined | FiatLife (optionally an `owner` list filter in the crate) | M1 (server), M5/M6 (apps) |
 | F12 | A shared bill may name a private account | homebrew-server, BACKEND §16 rule 1 | M1 |
@@ -187,6 +187,9 @@ its current server can produce one; that would be a proposal for homebrew-transi
 ERV have servers that hold the key today too, so they could follow the same path.
 
 ## F9. `fiatlife:budget` for home-project budgets
+
+**Decision (Sam, 22 Dec 2026):** declined. A home project's budget stays in CypherLog; FiatLife supplies
+what was paid, from payments linked to the project (SCHEMA §2.19).
 
 **PLAN** says FiatLife owns "budgets (including home-project budgets)", and its thin slice links a
 CypherLog project to `fiatlife:budget:<id>` with a "spent $12,400 of $15,000" card. **Today's FiatLife

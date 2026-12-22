@@ -7,10 +7,13 @@ import { householdPath } from "./server/session";
 
 export type Source = "person" | "rule" | "agent" | "match";
 export type Part = { category: string; amount: number };
+/** A CypherLog business or project. No name: CypherLog isn't answering, or no longer shows it. */
+export type TxnLink = { ref: string; name: string | null; url: string | null; automatic: boolean };
 export type Txn = {
   id: string;
   accountId: string;
   accountName: string;
+  accountShared: boolean;
   /** `YYYY-MM-DD`. */
   date: string;
   pending: boolean;
@@ -25,6 +28,7 @@ export type Txn = {
   splits: Part[] | null;
   billId: string | null;
   suggestedBill: { id: string; name: string } | null;
+  links: { business: TxnLink | null; project: TxnLink | null };
 };
 
 export const INCOME = "INCOME";
@@ -50,16 +54,21 @@ export function categoryNames(people: { id: string; name: string }[]): Map<strin
   return new Map([...categoryGroups(people).flatMap((g) => g.items.map((i) => [i.key, i.label] as const)), [SPLIT, "Split"], [NONE, "Not sorted yet"]]);
 }
 
+type RawLink = { ref: string; name: string | null; url: string | null; source: "person" | "rule" };
 type Raw = {
-  id: string; account_id: string; account_name: string | null; date: string; pending: boolean; amount: string; description: string; payee: string; merchant: string;
+  links?: { business?: RawLink; project?: RawLink };
+  id: string; account_id: string; account_name: string | null; account_visibility?: string; date: string; pending: boolean; amount: string; description: string; payee: string; merchant: string;
   category: string | null; source: Source | null; splits: { category: string; amount: string }[] | null; bill_id: string | null; suggested_bill: { id: string; name: string } | null;
 };
+
+const parseLink = (l?: RawLink): TxnLink | null => (l ? { ref: l.ref, name: l.name, url: l.url, automatic: l.source === "rule" } : null);
 
 export function parseTxn(t: Raw): Txn {
   return {
     id: t.id,
     accountId: t.account_id,
     accountName: t.account_name ?? "",
+    accountShared: t.account_visibility === "household",
     date: t.date,
     pending: t.pending,
     amount: Number(t.amount),
@@ -71,6 +80,7 @@ export function parseTxn(t: Raw): Txn {
     splits: t.splits?.map((p) => ({ category: p.category, amount: Number(p.amount) })) ?? null,
     billId: t.bill_id,
     suggestedBill: t.suggested_bill,
+    links: { business: parseLink(t.links?.business), project: parseLink(t.links?.project) },
   };
 }
 
@@ -143,6 +153,9 @@ export async function listTransactions(q: Record<string, string>): Promise<Txn[]
   } while (cursor);
   return out;
 }
+
+/** One transaction by its id, or null when there is none this person can see. */
+export const getTransaction = async (id: string) => (await listTransactions({ id }))[0] ?? null;
 
 export const categorize = (ids: string[], category: string | null) =>
   send<{ changed: number }>(householdPath("/transactions/categorize"), { json: { items: ids.map((id) => ({ id, category })) } });

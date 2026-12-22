@@ -87,6 +87,8 @@ async fn TestInvTransactionsSavedOnce() {
     let o = &x.w.owner;
     let card = x.account(o, "credit-accounts", "visa", json!({"account_type": "CREDIT_CARD"})).await;
     let now = x.ago(0);
+    // Taken now: the clock moves on below, past midnight when this runs late in the day.
+    let yesterday = x.date(1);
     x.net.transactions(&[
         ("visa", now, vec![x.t("a", 3, "-10", "SQ *CORNER MARKET 12"), x.t("a2", 3, "-10", "SQ *CORNER MARKET 12"), json!({"id": "p", "pending": true, "posted": 0, "transacted_at": x.ago(1), "amount": "-20.00", "description": "NOODLE HOUSE"}), json!({"id": "drop", "posted": 0, "amount": "-1", "description": "HOLD"}), json!({"id": "zero", "posted": now, "amount": "0", "description": "x"}), json!({"posted": now, "amount": "4"})]),
         ("unlinked", now, vec![x.t("u", 1, "-99", "SECRETSHOP")]),
@@ -139,7 +141,7 @@ async fn TestInvTransactionsSavedOnce() {
         q = format!("?limit=1&cursor={c}");
     }
     assert_eq!(seen, x.list(b(o), "").await.iter().map(id).collect::<Vec<_>>());
-    for (q, n) in [("category=NONE", 2), ("category=DINING", 1), ("source=person", 1), ("q=noodle", 1), ("merchant=corner%20market", 2), (&format!("account_id={card}"), 3), (&format!("to={}", x.date(6)), 2), ("owner=me", 3), (&format!("owner={}", x.w.member.id), 0)] {
+    for (q, n) in [("category=NONE", 2), ("category=DINING", 1), ("source=person", 1), ("q=noodle", 1), ("merchant=corner%20market", 2), (&format!("account_id={card}"), 3), (&format!("to={yesterday}"), 2), ("owner=me", 3), (&format!("owner={}", x.w.member.id), 0)] {
         assert_eq!(x.list(b(o), &format!("?{q}")).await.len(), n, "{q}");
     }
     for q in ["limit=0", "from=x", "cursor=!", "owner=x"] {

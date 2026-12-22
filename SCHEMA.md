@@ -475,9 +475,8 @@ CREATE TABLE goals (
 
 ### 2.9 Monthly budget — `fiatlife:monthly_budget:<id>`, `/monthly-budgets` (one per household, §1.5)
 
-Today's `fiatlife/budget` (`BudgetConfig`). The ref type is `monthly_budget`, not `budget`: PLAN
-reserves `fiatlife:budget:<id>` for the home-project budgets CypherLog links, which FiatLife
-doesn't have yet (PROPOSALS F9).
+Today's `fiatlife/budget` (`BudgetConfig`). The ref type is `monthly_budget`, not `budget`, a name
+once kept for home-project budgets. Those stay in CypherLog (PROPOSALS F9).
 
 ```sql
 CREATE TABLE monthly_budgets (
@@ -624,8 +623,9 @@ The crate's `record_links` (B §6, TS §12.4), unchanged. Relations FiatLife use
 | Relation | From | To | Notes |
 |---|---|---|---|
 | `wallet` | `btc_wallet` | `nomoxcel:wallet:<id>` | Once NoMoXcel has a server (PLAN step 5) |
-| `project` | `monthly_budget`, a future `budget` | `cypherlog:project:<id>` | Thin slice (PLAN), with F9 |
 | `related` | anything | any ref | Default |
+
+Payments linked to CypherLog's businesses and projects aren't rows here: a transaction isn't a record (§2.19).
 
 CypherLog's appliance-to-bill links (`bill`) live in CypherLog and point here; FiatLife sees them
 as backlinks (`POST /backlinks`) and in `GET /links?ref=…` under `linked_from` when the person has
@@ -770,6 +770,41 @@ CREATE TABLE category_batches (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, 
   tenth of the amount, within ten days of the due date) is offered as `suggested_bill`, until a person has sorted it. Only a person ties
   it, which records the payment.
 
+### 2.19 Payments linked to CypherLog
+
+Which business or project a payment was for (Sam, 22 Dec 2026). FiatLife owns the money and every link;
+CypherLog owns the businesses and projects, a project's budget included, and shows its payments without
+storing them (CL §4.1).
+
+```sql
+CREATE TABLE transaction_links (
+  transaction_id   TEXT NOT NULL REFERENCES bank_transactions(id) ON DELETE CASCADE,
+  role             TEXT NOT NULL,            -- business or project
+  ref              TEXT NOT NULL,            -- cypherlog:company:<id>, cypherlog:project:<id>, or empty: a person's "none"
+  source           TEXT NOT NULL,            -- person or rule
+  set_by           TEXT NOT NULL,
+  set_utc          TEXT,
+  rule_id          TEXT,
+  PRIMARY KEY (transaction_id, role)
+);
+-- Every payment to a merchant that is, or begins with, these words belongs to this business.
+CREATE TABLE link_rules (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, merchant TEXT NOT NULL, ref TEXT NOT NULL, shared INTEGER NOT NULL, created_utc TEXT NOT NULL, UNIQUE (household_id, owner_user_id, merchant));
+```
+
+- **One business and one project** each, at most. Transfers and income can't be linked; a payment left out
+  of spending (`HIDDEN`) can, and counts.
+- **Rules** link businesses only, and are worked out again after each sync and change, as §2.18's are. A
+  person's choice wins, "none" included. `shared` says whether CypherLog showed the business to the whole
+  household when the rule was saved; only then does the rule reach shared accounts.
+- **Names come from CypherLog** when a transaction is read, with the reader's own key, and are never stored.
+  A payment on a shared account takes only a business or project shared in CypherLog. If one is made private
+  later, only the person who set the link still sees that there is one, with `name: null` where CypherLog
+  doesn't answer or no longer shows it.
+- **What was paid** is money out less refunds, pending included. It counts only transactions the key's
+  person can see now, and so do the count and the first date.
+- **Keys.** Each person makes one in each app and pastes it into the other (crate `peer_app` tokens, scope
+  `peer`). That scope reaches `GET /linked-payments` here and CypherLog's list of names there, and nothing else.
+
 ## 3. Routes
 
 Everything is under `/api/v1` and listed with its credential in `docs/openapi.json`, with the
@@ -814,13 +849,17 @@ crate's restore:
 | `GET /households/{slug}/net-worth` | `read` | From records the caller can see only: `{cash, physical_cash, invested, bitcoin_sats, bitcoin_usd, btc_price: {usd, as_of_utc, source} \| null, home_value, mortgage_debt, other_debt, assets, debt, total, by_person: {"<user id>": {…same fields}, "joint": {…}}}`; takes `owner=` (§1.6), money as strings, the same sums as `netWorth.ts` and Android's net-worth code today (shared vectors, F5) |
 | `GET /households/{slug}/net-worth/history?days=90` | `read` | The last `days` days (1–1830), today last, starting no earlier than the first saved day (§2.17): `{"days": [{date, …the net-worth figures without by_person}], "accounts": [{ref, id, type, name, values: [one per day: money, sats for a wallet, or null before its first row]}]}`. Takes `owner=` (§1.6). The last day equals `/net-worth`; past days use that day's bitcoin price |
 | `GET /households/{slug}/companies/{id}/history` | `read` | The company's bills and payments the caller can see, newest first, with totals: what `companyHistory.ts` computes today |
-| `GET /households/{slug}/transactions` | `read` | Newest first: `{transactions: [{id, account_id, account_type, account_name, owner_user_id, date, pending, amount, description, payee, memo, merchant, category, source, splits, set_by, set_utc, rule_id, bill_id, payment_id, suggested_bill: {id, name} \| null}], count, next_cursor}`. Filters: `from`, `to`, `category` (`NONE`: still needs one), `source`, `merchant`, `account_id`, `q`, `owner`; `limit` 1–500 (100) |
+| `GET /households/{slug}/transactions` | `read` | Newest first: `{transactions: [{id, account_id, account_type, account_name, owner_user_id, date, pending, amount, description, payee, memo, merchant, category, source, splits, set_by, set_utc, rule_id, bill_id, payment_id, suggested_bill: {id, name} \| null, account_visibility, links}], count, next_cursor}`. `links` is `{business?, project?}`, each `{ref, name \| null, url \| null, source}` (§2.19), and left out for an agent's key. Filters: `id`, `from`, `to`, `category` (`NONE`: still needs one), `source`, `merchant`, `account_id`, `q`, `owner`; `limit` 1–500 (100) |
 | `POST /households/{slug}/transactions/categorize` | `draft`, contributor | `{items: [{id, category \| null}]}`, at most 500: `{changed, skipped: [{id, reason}]}`. An agent's key skips what a person chose or a rule covers (F15) |
 | `POST /households/{slug}/transactions/{id}/split` | `write`, contributor | `{splits: [{category, amount}]}`, adding up to it; none joins it again |
 | `POST /households/{slug}/transactions/{id}/bill` | `write`, contributor | `{bill_id}`: ties it to a payment already recorded for that amount that week, or records one as `/pay` does. `null`: it paid no bill |
 | `GET /households/{slug}/transactions/batches` | `read` | What the caller's own agents sorted, run by run: `{batches: [{id, made_by, label, created_utc, last_utc, count}]}` |
 | `POST /households/{slug}/transactions/batches/{id}/undo` | `write`, contributor | Takes back a run, where nobody has changed it since |
 | `GET`, `POST /households/{slug}/transaction-rules`, `DELETE …/{id}` | `read`; `draft`, contributor | The caller's own rules: `{id, merchant, category, made_by, label, created_utc, count}`. `POST {merchant, category}` makes one or changes its category. An agent's key gets `403` on a person's rule |
+| `PUT /households/{slug}/transactions/{id}/links/{role}` | session, contributor | `{ref \| null}`: links it to a CypherLog business or project, or to none (§2.19). `400` for one that can't be linked, `409` when CypherLog can't be asked |
+| `GET`, `POST /households/{slug}/link-rules`, `DELETE …/{id}` | session; contributor to change | The caller's own: `{id, merchant, ref, name, created_utc, count}`. `POST {merchant, ref, transaction_id?}`; the payment named follows the rule even if a person had chosen for it |
+| `GET /linked-targets?type=company\|project&q=` | session | CypherLog's businesses or projects the caller can see there: `{status, targets: [{ref, name, detail, visibility, url}]}`. `status` is `ok`, `not_connected`, `refused` or `unavailable` |
+| `GET /linked-payments?ref=` | `peer` | For CypherLog: `{payments: [{id, date, payee, amount, pending, url}], total, count, first_date}`, newest 500; an amount above zero was paid |
 | `GET /households/{slug}/spending?months=6` | `read` | `{months: [{month, spent, income, unsorted, categories: {"<key>": amount}}]}`, 1–24 months, this one last. Refunds are taken off; `NONE` is money out with no category yet. Takes `owner=` |
 | `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, next_sync_after_utc, accounts: [simplefin_accounts rows]}`; without one, `{connected: false, accounts: []}`. Never the URL |
 | `POST /households/{slug}/simplefin/connect` | session | `{setup_token}`: claims the access URL from SimpleFIN through the outbound client, stores it (§2.16), then queues a sync. Replaces any connection the caller has. A failure is one fixed text |
