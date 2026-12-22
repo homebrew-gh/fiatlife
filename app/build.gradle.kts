@@ -15,8 +15,8 @@ android {
         applicationId = "com.fiatlife.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "2.1.0"
+        versionCode = 10
+        versionName = "2.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
