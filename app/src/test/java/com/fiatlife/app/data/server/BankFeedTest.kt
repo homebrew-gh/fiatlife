@@ -1,8 +1,11 @@
 package com.fiatlife.app.data.server
 
 import com.fiatlife.app.domain.model.HIDDEN_CATEGORY
+import com.fiatlife.app.domain.model.LinkRole
 import com.fiatlife.app.domain.model.SPLIT_CATEGORY
+import com.fiatlife.app.domain.model.TRANSFER_CATEGORY
 import com.fiatlife.app.domain.model.Txn
+import com.fiatlife.app.domain.model.TxnLink
 import com.fiatlife.app.domain.model.TxnPart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -16,6 +19,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.net.URLDecoder
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -119,6 +123,53 @@ class BankFeedTest {
         app.bank.setBill("t1", app.one("t1").suggestedBillId)
         assertEquals(bill.str("id"), app.one("t1").billId)
         assertFalse(app.one("t1").needsLook)
+    }
+
+    @Test fun `a payment is linked to CypherLog, by hand and for its merchant`() = runBlocking<Unit> {
+        val acme = "cypherlog:company:0190a000-0000-7000-8000-000000000001"
+        val clinic = "cypherlog:company:0190a000-0000-7000-8000-000000000002"
+        val deck = "cypherlog:project:0190a000-0000-7000-8000-000000000003"
+        fun named(ref: String, name: String, visibility: String) = """{"ref":"$ref","type":"${ref.split(":")[1]}","name":"$name","detail":null,"visibility":"$visibility","url":null}"""
+        val names = listOf(named(acme, "Acme Plumbing", "household"), named(clinic, "Clinic", "private"), named(deck, "Deck", "household"))
+        val cypherlog = StandIn { path, key ->
+            val q = path.substringAfter("?", "").split("&").associate { it.substringBefore("=") to URLDecoder.decode(it.substringAfter("="), "UTF-8") }
+            val refs = q["refs"]?.split(",")
+            val found = names.filter { n -> refs?.any { it in n } ?: ("\"type\":\"${q["type"]}\"" in n && n.contains(q["q"].orEmpty(), ignoreCase = true)) }
+            """{"targets":[${found.joinToString(",")}]}""".takeIf { key == "Bearer sams" }
+        }
+        server.close()
+        server = TestServer(env = mapOf("FIATLIFE_PEER_CYPHERLOG_URL" to "http://127.0.0.1:${cypherlog.port}", "FIATLIFE_OUTBOUND_ALLOW" to "127.0.0.1"))
+        owner = server.signIn()
+        owner.send("POST", "/households/home/bank-accounts", json("name" to "Checking", "type" to "CHECKING", "visibility" to "household"))
+        put("t1", today, "-12.50", "Acme"); put("t2", today, "-7.50", "Acme")
+        val app = App().signedIn()
+        assertFalse(app.bank.copy.first()!!.cypherLog)
+        assertEquals("not_connected", app.bank.targets(LinkRole.PROJECT, "").status)
+
+        owner.send("POST", "/me/peer-tokens", json("app" to "cypherlog", "token" to "sams"))
+        app.bank.refresh()
+        assertTrue(app.bank.copy.first()!!.cypherLog)
+        assertEquals(listOf("Acme Plumbing" to true, "Clinic" to false), app.bank.targets(LinkRole.BUSINESS, "").list.map { it.name to it.shared })
+        assertEquals(listOf("Acme Plumbing"), app.bank.targets(LinkRole.BUSINESS, "acme pl").list.map { it.name })
+
+        app.bank.link(app.one("t1"), LinkRole.PROJECT, deck)
+        assertEquals(TxnLink(deck, "Deck", null, false), app.one("t1").project)
+        app.bank.link(app.one("t1"), LinkRole.BUSINESS, acme, always = true)
+        assertEquals(listOf(true, true), listOf("t1", "t2").map { app.one(it).business?.automatic })
+        assertEquals("Deck", app.one("t1").project?.name)
+        assertTrue(app.one("t1").accountShared)
+        app.bank.link(app.one("t2"), LinkRole.BUSINESS, null)
+        assertNull(app.one("t2").business)
+        // Private in CypherLog, on an account the household shares.
+        assertEquals(400, assertThrows(ApiError::class.java) { runBlocking { app.bank.link(app.one("t2"), LinkRole.BUSINESS, clinic) } }.status)
+
+        cypherlog.close()
+        app.bank.refresh()
+        assertEquals(TxnLink(deck, null, null, false), app.one("t1").project)
+        assertEquals("unavailable", app.bank.targets(LinkRole.PROJECT, "").status)
+        assertEquals(409, assertThrows(ApiError::class.java) { runBlocking { app.bank.link(app.one("t2"), LinkRole.BUSINESS, acme) } }.status)
+        assertFalse(app.one("t1").copy(category = TRANSFER_CATEGORY).canLink)
+        assertTrue(app.one("t1").copy(category = HIDDEN_CATEGORY).canLink)
     }
 
     @Test fun `without a connection nothing is changed and the copy stays`() = runBlocking<Unit> {

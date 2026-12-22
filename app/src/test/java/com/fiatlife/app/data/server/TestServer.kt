@@ -15,9 +15,9 @@ const val TEST_PASSWORD = "a made-up test password"
 
 /**
  * A real FiatLife server for a test: a new data folder, with the made-up household of
- * `server/tests/golden/export.zip` when [golden]. Build it first: `cargo build --locked` in `server/`.
+ * `server/tests/golden/export.zip` when [golden]. [env] is what else to set for it. Build it first: `cargo build --locked` in `server/`.
  */
-class TestServer(golden: Boolean = false) : AutoCloseable {
+class TestServer(golden: Boolean = false, private val env: Map<String, String> = emptyMap()) : AutoCloseable {
     private val bin = File(System.getenv("FIATLIFE_BIN") ?: "server/target/debug/fiatlife")
     private val zip = File("server/tests/golden/export.zip")
     private val data: File = Files.createTempDirectory("fiatlife-android-test-").toFile()
@@ -42,7 +42,7 @@ class TestServer(golden: Boolean = false) : AutoCloseable {
 
     private fun start() {
         process = ProcessBuilder(bin.path, "serve", "--data", data.path, "--listen", "127.0.0.1:$port", "--public-url", url, "--timezone", "America/New_York")
-            .redirectErrorStream(true).redirectOutput(File(data, "test.log")).start()
+            .redirectErrorStream(true).redirectOutput(File(data, "test.log")).apply { environment() += env }.start()
         repeat(100) {
             if (runCatching { ServerSocket().use { _ -> java.net.Socket("127.0.0.1", port).close() } }.isSuccess) return
             Thread.sleep(100)
@@ -125,4 +125,23 @@ class Phone(val http: ServerHttp, val shelf: MemoryShelf = MemoryShelf(), val at
     /** The app was killed and opened again. */
     fun restarted() = Phone(http, MemoryShelf(shelf.kept), attachments)
     val waiting get() = store.ledger.value.edits
+}
+
+/** Another app for the server to ask: [answer] gives the JSON for a path and an `Authorization` header, or null to refuse. */
+class StandIn(private val answer: (String, String?) -> String?) : AutoCloseable {
+    private val socket = ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())
+    val port = socket.localPort
+
+    init {
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) runCatching { socket.accept() }.getOrElse { return@thread }.use { s ->
+                val lines = generateSequence(s.getInputStream().bufferedReader()::readLine).takeWhile { it.isNotEmpty() }.toList()
+                val body = answer(lines.first().split(" ")[1], lines.firstOrNull { it.startsWith("authorization:", ignoreCase = true) }?.substringAfter(":")?.trim())
+                val bytes = (body ?: "{}").toByteArray()
+                s.getOutputStream().write("HTTP/1.1 ${if (body == null) "401 No" else "200 OK"}\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
+            }
+        }
+    }
+
+    override fun close() = socket.close()
 }

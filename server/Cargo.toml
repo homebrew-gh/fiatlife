@@ -18,7 +18,7 @@ path = "src/main.rs"
 drills = ["homebrew-server/drills"]
 
 [dependencies]
-homebrew-server = { git = "https://github.com/homebrew-gh/homebrew-server.git", rev = "e44849b173eaa10ae388a266e327f5c185a15e03" }
+homebrew-server = { git = "https://github.com/homebrew-gh/homebrew-server.git", rev = "6a3dbd23da2d592a05fa6d5bb14f471da697f518" }
 axum = { version = "0.7", features = ["json", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -32,7 +32,7 @@ tracing = "0.1"
 nostr = { version = "0.44", default-features = false, features = ["std"] }
 
 [dev-dependencies]
-homebrew-server = { git = "https://github.com/homebrew-gh/homebrew-server.git", rev = "e44849b173eaa10ae388a266e327f5c185a15e03", features = ["testkit"] }
+homebrew-server = { git = "https://github.com/homebrew-gh/homebrew-server.git", rev = "6a3dbd23da2d592a05fa6d5bb14f471da697f518", features = ["testkit"] }
 nostr = { version = "0.44", default-features = false, features = ["std", "nip44", "nip59"] }
 rand = "0.8"
 

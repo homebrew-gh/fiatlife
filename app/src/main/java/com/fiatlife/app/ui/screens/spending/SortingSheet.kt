@@ -34,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fiatlife.app.domain.model.CategoryGroup
 import com.fiatlife.app.domain.model.HIDDEN_CATEGORY
+import com.fiatlife.app.domain.model.LinkRole
+import com.fiatlife.app.domain.model.LinkTargets
 import com.fiatlife.app.domain.model.SPLIT_CATEGORY
 import com.fiatlife.app.domain.model.Txn
 import com.fiatlife.app.domain.model.TxnPart
@@ -69,7 +71,9 @@ fun SortingSheet(txn: Txn, state: TransactionsState, viewModel: TransactionsView
             onLeaveOut = { viewModel.leaveOut(txn) },
             onSplit = { viewModel.split(txn, it) },
             onJoin = { viewModel.joinAgain(txn) },
-            onBill = { viewModel.setBill(txn, it) }
+            onBill = { viewModel.setBill(txn, it) },
+            targets = viewModel::targets,
+            onLink = { role, ref, always -> viewModel.link(txn, role, ref, always) }
         )
     }
 }
@@ -82,7 +86,9 @@ internal fun SortingPanel(
     onLeaveOut: () -> Unit,
     onSplit: (List<TxnPart>) -> Unit,
     onJoin: () -> Unit,
-    onBill: (String?) -> Unit
+    onBill: (String?) -> Unit,
+    targets: suspend (LinkRole, String) -> LinkTargets? = { _, _ -> null },
+    onLink: (LinkRole, String?, Boolean) -> Unit = { _, _, _ -> }
 ) {
     // Starts over for the next transaction, and when this one comes back changed.
     var parts by remember(txn) { mutableStateOf(txn.splits?.map { DraftPart(it.category, "%.2f".format(Locale.US, it.amount)) }) }
@@ -108,6 +114,7 @@ internal fun SortingPanel(
             null -> Sorting(txn, groups, state.busy, onCategory, onLeaveOut, onStartSplit = { category -> parts = listOf(DraftPart(category), DraftPart()) })
             else -> Splitting(txn, p, groups, state.busy, onChange = { parts = it }, onSave = onSplit, onStop = { if (txn.splits != null) onJoin() else parts = null })
         }
+        LinkSection(txn, state, targets, onLink)
         state.problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }
 }
@@ -223,4 +230,4 @@ private fun ColumnScope.Splitting(
 }
 
 @Composable
-private fun Quiet(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Quiet(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -11,6 +11,8 @@ import com.fiatlife.app.data.server.Syncer
 import com.fiatlife.app.data.server.Unreachable
 import com.fiatlife.app.data.server.explain
 import com.fiatlife.app.domain.model.HIDDEN_CATEGORY
+import com.fiatlife.app.domain.model.LinkRole
+import com.fiatlife.app.domain.model.LinkTargets
 import com.fiatlife.app.domain.model.Txn
 import com.fiatlife.app.domain.model.TxnPart
 import com.fiatlife.app.domain.model.nextToLookAt
@@ -47,6 +49,8 @@ data class TransactionsState(
     val open: Txn? = null,
     /** Names of bills, for a transaction that paid one. */
     val bills: Map<String, String> = emptyMap(),
+    /** Whether CypherLog is connected, so its businesses and projects can be linked. */
+    val cypherLog: Boolean = false,
     val busy: Boolean = false,
     val problem: String? = null
 )
@@ -83,6 +87,7 @@ class TransactionsViewModel @Inject constructor(
             earlier = (more.keys.minOrNull() ?: YearMonth.now().minusMonths(1)).minusMonths(1),
             open = shown.firstOrNull { it.id == w.open },
             bills = allBills.associate { it.id to it.name },
+            cypherLog = copy?.cypherLog == true,
             busy = w.busy,
             problem = w.problem
         )
@@ -125,6 +130,13 @@ class TransactionsViewModel @Inject constructor(
         if (bill != null) moveOn(t)
     }
 
+    fun link(t: Txn, role: LinkRole, ref: String?, always: Boolean) = act(::linkProblem) { bank.link(t, role, ref, always); again(t) }
+
+    /** What CypherLog has to pick from, or null when the server can't be asked. */
+    suspend fun targets(role: LinkRole, text: String): LinkTargets? = try {
+        bank.targets(role, text)
+    } catch (_: Unreachable) { null } catch (_: ApiError) { null }
+
     private fun settle(t: Txn, change: suspend () -> Unit) = act {
         val next = nextToLookAt(state.value.list, t.id)?.id
         change()
@@ -140,7 +152,15 @@ class TransactionsViewModel @Inject constructor(
         try { older.update { it + (month to bank.month(month)) } } catch (_: Unreachable) { }
     }
 
-    private fun act(change: suspend () -> Unit) {
+    private fun linkProblem(e: ApiError) = when (e.status) {
+        409 -> "CypherLog isn't answering, so nothing was linked. Try again in a moment."
+        400 -> "That can't be linked to this payment. It may be private in CypherLog while this account is shared, or it was removed there."
+        else -> refused(e)
+    }
+
+    private fun refused(e: ApiError) = "Your server didn't accept that (${e.code.ifEmpty { e.status.toString() }})."
+
+    private fun act(explain: (ApiError) -> String = ::refused, change: suspend () -> Unit) {
         if (work.value.busy) return
         work.update { it.copy(busy = true, problem = null) }
         viewModelScope.launch {
@@ -150,7 +170,7 @@ class TransactionsViewModel @Inject constructor(
             } catch (e: Unreachable) {
                 e.explain()
             } catch (e: ApiError) {
-                "Your server didn't accept that (${e.code.ifEmpty { e.status.toString() }})."
+                explain(e)
             }
             work.update { it.copy(busy = false, problem = problem) }
         }

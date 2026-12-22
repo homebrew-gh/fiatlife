@@ -2,8 +2,12 @@ package com.fiatlife.app.data.server
 
 import android.content.Context
 import android.util.Log
+import com.fiatlife.app.domain.model.LinkRole
+import com.fiatlife.app.domain.model.LinkTarget
+import com.fiatlife.app.domain.model.LinkTargets
 import com.fiatlife.app.domain.model.SpendingMonth
 import com.fiatlife.app.domain.model.Txn
+import com.fiatlife.app.domain.model.TxnLink
 import com.fiatlife.app.domain.model.TxnPart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +39,9 @@ data class BankCopy(
     val transactions: List<Txn> = emptyList(),
     /** This month last. */
     val months: List<SpendingMonth> = emptyList(),
-    val at: Long = 0L
+    val at: Long = 0L,
+    /** Whether this person has connected CypherLog, which is done in the web app. */
+    val cypherLog: Boolean = false
 ) {
     /** Whether any transaction has come in: without one, the budget is kept by hand. */
     val hasAny: Boolean get() = transactions.isNotEmpty() || months.any { it.categories.isNotEmpty() || it.income > 0 || it.unsorted > 0 }
@@ -100,7 +106,8 @@ class BankFeed(private val session: ServerSession, private val shelf: BankShelf,
         val month = YearMonth.now()
         val got = try {
             val sums = get("/spending?months=6").objects("months").map(::month)
-            BankCopy(account.userId, home, list(month.minusMonths(1), month), sums, now())
+            val connected = (http().send("GET", "/me/peer-tokens", null) as? JsonObject)?.objects("peer_tokens").orEmpty().any { it.str("app") == "cypherlog" }
+            BankCopy(account.userId, home, list(month.minusMonths(1), month), sums, now(), connected)
         } catch (e: ApiError) {
             // A server older than 2.1 has no transactions. Any other trouble here is no reason to stop the sync.
             if (e.status == 401) throw e
@@ -152,6 +159,25 @@ class BankFeed(private val session: ServerSession, private val shelf: BankShelf,
     /** The bill it paid, which marks the bill paid; null says it paid none. */
     suspend fun setBill(id: String, bill: String?) = change { send("POST", "/transactions/$id/bill", "bill_id" to (bill?.let(::JsonPrimitive) ?: JsonNull)) }
 
+    // ---- CypherLog ----
+
+    /** CypherLog's businesses or projects with [text] in their name. */
+    suspend fun targets(role: LinkRole, text: String): LinkTargets {
+        val a = http().send("GET", "/linked-targets?type=${role.kind}&q=" + java.net.URLEncoder.encode(text.trim(), "UTF-8"), null) as? JsonObject ?: throw ApiError(0, "not_fiatlife")
+        return LinkTargets(a.str("status").orEmpty(), a.objects("targets").map {
+            LinkTarget(it.str("ref").orEmpty(), it.str("name").orEmpty(), it.str("detail")?.replace('_', ' '), it.str("visibility") == "household")
+        })
+    }
+
+    /**
+     * Link a payment to a business or project; null takes the link off and keeps it off. [always] links
+     * every payment to its merchant, past and future.
+     */
+    suspend fun link(t: Txn, role: LinkRole, ref: String?, always: Boolean = false) = change {
+        if (always) send("POST", "/link-rules", "merchant" to JsonPrimitive(t.merchant), "ref" to JsonPrimitive(ref), "transaction_id" to JsonPrimitive(t.id))
+        else send("PUT", "/transactions/${t.id}/links/${role.key}", "ref" to JsonPrimitive(ref))
+    }
+
     private suspend fun change(work: suspend () -> Unit) {
         work()
         // It is saved by now: a lost connection only means the list is updated later.
@@ -170,6 +196,7 @@ private fun JsonObject.amount(key: String) = str(key)?.toDoubleOrNull() ?: 0.0
 
 private fun transaction(t: JsonObject): Txn {
     val bill = t["suggested_bill"] as? JsonObject
+    fun link(role: LinkRole) = ((t["links"] as? JsonObject)?.get(role.key) as? JsonObject)?.let { TxnLink(it.str("ref").orEmpty(), it.str("name"), it.str("url"), it.str("source") == "rule") }
     return Txn(
         id = t.str("id")!!,
         accountId = t.str("account_id").orEmpty(),
@@ -185,7 +212,10 @@ private fun transaction(t: JsonObject): Txn {
         splits = (t["splits"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { TxnPart(it.str("category").orEmpty(), it.amount("amount")) },
         billId = t.str("bill_id"),
         suggestedBillId = bill?.str("id"),
-        suggestedBillName = bill?.str("name")
+        suggestedBillName = bill?.str("name"),
+        accountShared = t.str("account_visibility") == "household",
+        business = link(LinkRole.BUSINESS),
+        project = link(LinkRole.PROJECT)
     )
 }
 

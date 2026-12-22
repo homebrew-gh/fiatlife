@@ -4,6 +4,7 @@ import { useBillsData } from "../../lib/billsData";
 import { formatUsd } from "../../lib/format";
 import { categorize, HIDDEN, saveRule, setBill, split, SPLIT, type Part, type Txn } from "../../lib/transactions";
 import { CategorySelect } from "./CategorySelect";
+import { LinkSection } from "./LinkSection";
 
 /** Names that stand for many different payees, where one rule would sort them all alike. */
 const MANY = /^(check|zelle|venmo|cash app|paypal|atm|withdrawal|deposit|transfer|online|ach)\b/;
@@ -11,7 +12,7 @@ const MANY = /^(check|zelle|venmo|cash app|paypal|atm|withdrawal|deposit|transfe
 const SAYS: Record<string, string> = { person: "You or someone in your household chose this.", rule: "A merchant rule set this.", agent: "Your agent set this.", match: "FiatLife worked this out." };
 
 /** One transaction: its category, a rule for its merchant, its parts, and the bill it paid. */
-export function TransactionPanel({ txn, alike, onSaved, onClose }: { txn: Txn; /** Others from the same merchant in the list. */ alike: Txn[]; /** `next`: move on to the next one that needs a look. */ onSaved: (next: boolean) => void; onClose: () => void }) {
+export function TransactionPanel({ txn, alike, cypherlog, onSaved, onClose }: { txn: Txn; /** Whether CypherLog is connected, so its businesses and projects can be linked. */ cypherlog: boolean; /** Others from the same merchant in the list. */ alike: Txn[]; /** `next`: move on to the next one that needs a look. */ onSaved: (next: boolean) => void; onClose: () => void }) {
   const { bills, reload: reloadBills } = useBillsData();
   const [category, setCategory] = useState("");
   const [always, setAlways] = useState(false);
@@ -119,6 +120,7 @@ export function TransactionPanel({ txn, alike, onSaved, onClose }: { txn: Txn; /
         </>
       )}
       {error ? <p className="text-sm text-error" role="alert">{error}</p> : null}
+      <LinkSection txn={txn} connected={cypherlog} onChanged={() => onSaved(false)} />
     </Panel>
   );
 }

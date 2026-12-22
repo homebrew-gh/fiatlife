@@ -13,6 +13,19 @@ import java.time.YearMonth
 @Serializable
 data class TxnPart(val category: String, val amount: Double)
 
+/** What a payment can be linked to in CypherLog: [key] as FiatLife's server calls it, [kind] as CypherLog does. */
+enum class LinkRole(val key: String, val kind: String) { BUSINESS("business", "company"), PROJECT("project", "project") }
+
+/** A CypherLog business or project. No name: CypherLog isn't answering, or no longer shows it. */
+@Serializable
+data class TxnLink(val ref: String, val name: String? = null, val url: String? = null, val automatic: Boolean = false)
+
+/** One to pick from. */
+data class LinkTarget(val ref: String, val name: String, val detail: String? = null, val shared: Boolean = false)
+
+/** What CypherLog has, or in [status] why there is nothing: `not_connected`, `refused` or `unavailable`. */
+data class LinkTargets(val status: String, val list: List<LinkTarget> = emptyList())
+
 @Serializable
 data class Txn(
     val id: String,
@@ -33,10 +46,18 @@ data class Txn(
     val splits: List<TxnPart>? = null,
     val billId: String? = null,
     val suggestedBillId: String? = null,
-    val suggestedBillName: String? = null
+    val suggestedBillName: String? = null,
+    val accountShared: Boolean = false,
+    val business: TxnLink? = null,
+    val project: TxnLink? = null
 ) {
     /** Whether someone has to look at it: no category, or a bill it may have paid. */
     val needsLook: Boolean get() = category == null || suggestedBillId != null
+
+    /** Money moving between accounts, or coming in, isn't a payment to anyone. */
+    val canLink: Boolean get() = category != TRANSFER_CATEGORY && category != INCOME_CATEGORY
+
+    fun link(role: LinkRole): TxnLink? = if (role == LinkRole.BUSINESS) business else project
 
     /** What it adds to each category: a purchase counts up, a refund down. */
     fun parts(): List<TxnPart> = when {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Panel } from "../ui";
 import { deleteRule, listBatches, listRules, saveRule, undoBatch, type Batch, type Rule } from "../../lib/transactions";
+import { deleteLinkRule, listLinkRules, type LinkRule } from "../../lib/cypherlog";
 import { CategorySelect } from "./CategorySelect";
 
 const when = (utc: string) => new Date(utc).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -10,6 +11,7 @@ const when = (utc: string) => new Date(utc).toLocaleString("en-US", { month: "sh
 export function SortingPanels({ fresh, onChanged, className }: { fresh: unknown; onChanged: () => void; className?: string }) {
   const [rules, setRules] = useState<Rule[]>([]);
   const [batches, setBatches] = useState<Batch[]>([]);
+  const [links, setLinks] = useState<LinkRule[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [merchant, setMerchant] = useState("");
@@ -19,11 +21,12 @@ export function SortingPanels({ fresh, onChanged, className }: { fresh: unknown;
 
   useEffect(() => {
     let live = true;
-    Promise.all([listRules(), listBatches()]).then(
-      ([r, b]) => {
+    Promise.all([listRules(), listBatches(), listLinkRules()]).then(
+      ([r, b, l]) => {
         if (!live) return;
         setRules(r);
         setBatches(b);
+        setLinks(l);
       },
       (e: Error) => live && setError(e.message),
     );
@@ -95,6 +98,22 @@ export function SortingPanels({ fresh, onChanged, className }: { fresh: unknown;
           </ul>
         )}
       </Panel>
+
+      {links.length ? (
+        <Panel title="Always linked to CypherLog" note="Every payment to a merchant that starts with these words belongs to the business, unless you chose otherwise for one." className={className}>
+          <ul className="divide-y divide-[var(--fl-chart-grid)]">
+            {links.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 py-2">
+                <span className="flex-1 min-w-0">
+                  <span className="font-medium">{r.merchant}</span>
+                  <span className="block text-xs text-muted">{r.name ?? "A business whose name isn't available"}, {r.count} linked</span>
+                </span>
+                <button type="button" className="text-sm text-accent hover:underline" disabled={busy} aria-label={`Stop linking ${r.merchant}`} onClick={() => void act(() => deleteLinkRule(r.id))}>Remove</button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
     </>
   );
 }

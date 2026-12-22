@@ -23,6 +23,7 @@ use homebrew_server::routes::{Access, Ctx, RouteTable, Scope};
 use homebrew_server::util::{b64url, b64url_decode, parse_limit};
 use homebrew_server::{ApiError, ApiResult, State};
 
+use crate::links;
 use crate::routes::{body, invalid, owner_of, pay};
 use crate::rules::{add_months, fmt_money, money, parse_date, shift_days};
 use crate::transactions::{self as txs, HIDDEN, INCOME, SPLIT, TRANSFER};
@@ -51,7 +52,7 @@ pub fn register(t: &mut RouteTable) {
 }
 
 /// The accounts whose transactions the caller can see, by id.
-fn places(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, owner: &Owner) -> rusqlite::Result<HashMap<String, Record>> {
+pub(crate) fn places(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, owner: &Owner) -> rusqlite::Result<HashMap<String, Record>> {
     let mut out = HashMap::new();
     for t in ["bank_account", "credit_account"] {
         let (cond, args) = owner.sql(t);
@@ -60,11 +61,11 @@ fn places(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, owne
     Ok(out)
 }
 
-fn ids(places: &HashMap<String, Record>) -> SqlValue {
+pub(crate) fn ids(places: &HashMap<String, Record>) -> SqlValue {
     SqlValue::Text(json!(places.keys().collect::<Vec<_>>()).to_string())
 }
 
-fn writer(tx: &Transaction<'_>, caller: &Caller, slug: &str) -> ApiResult<Household> {
+pub(crate) fn writer(tx: &Transaction<'_>, caller: &Caller, slug: &str) -> ApiResult<Household> {
     let h = household_tx(tx, caller, slug)?;
     if h.role.writes() { Ok(h) } else { Err(ApiError::Forbidden) }
 }
@@ -78,12 +79,12 @@ fn check_category(tx: &Transaction<'_>, h: &Household, c: &str, field: &str) -> 
     if member && ([INCOME, TRANSFER, HIDDEN].contains(&c) || budget_kind(c).is_some()) { Ok(()) } else { Err(invalid(field)) }
 }
 
-struct One {
-    id: String,
+pub(crate) struct One {
+    pub(crate) id: String,
     account: String,
     date: String,
     amount: String,
-    category: Option<String>,
+    pub(crate) category: Option<String>,
     splits: Option<Value>,
     json: Value,
     words: String,
@@ -109,7 +110,7 @@ fn one(r: &Row<'_>) -> rusqlite::Result<One> {
 }
 
 /// One transaction the caller can see. Hidden and missing are the same `404`.
-fn find(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, id: &str) -> ApiResult<(One, Record)> {
+pub(crate) fn find(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, id: &str) -> ApiResult<(One, Record)> {
     let t = tx.query_row(&format!("SELECT {COLUMNS} FROM bank_transactions t WHERE t.id = ?1 AND t.household_id = ?2"), [&id.to_ascii_lowercase(), &h.id], one).optional()?.ok_or(ApiError::NotFound)?;
     let place = places(tx, st, caller, h, &Owner::All)?.remove(&t.account).ok_or(ApiError::NotFound)?;
     Ok((t, place))
@@ -120,11 +121,12 @@ fn show(mut t: One, place: Option<&Record>, open: &[txs::Open], since: &str) -> 
     let s = (t.bill.is_none() && !t.not_a_bill && t.json["source"] != "person" && t.date.as_str() >= since).then(|| txs::suggest(open, &t.date, money(&t.amount).unwrap_or(0), &t.words)).flatten();
     t.json["suggested_bill"] = json!(s.map(|b| json!({"id": b.id, "name": b.name})));
     t.json["account_name"] = json!(place.and_then(|p| p.str("name")));
+    t.json["account_visibility"] = json!(place.map(|p| &p.visibility));
     t.json["owner_user_id"] = json!(place.map(|p| &p.owner_user_id));
     t.json
 }
 
-fn show_one(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, id: &str) -> ApiResult<Value> {
+pub(crate) fn show_one(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, id: &str) -> ApiResult<Value> {
     let (t, place) = find(tx, st, caller, h, id)?;
     let since = shift_days(&st.today(), -RECENT_DAYS).unwrap_or_default();
     Ok(show(t, Some(&place), &txs::open_bills(tx, st, &h.id)?, &since))
@@ -147,8 +149,8 @@ async fn list_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, 
         None => None,
         Some(c) => Some(b64url_decode(c).and_then(|b| String::from_utf8(b).ok()).and_then(|t| t.split_once('|').map(|(a, b)| (a.to_string(), b.to_string()))).ok_or_else(|| invalid("cursor"))?),
     };
-    let st = s.clone();
-    let v = s
+    let (st, who) = (s.clone(), caller.clone());
+    let mut v = s
         .db
         .read(move |tx| -> ApiResult<Value> {
             let h = household_tx(tx, &caller, &slug)?;
@@ -163,6 +165,9 @@ async fn list_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, 
             }
             if let Some(d) = to {
                 add("t.date <= ?", d);
+            }
+            if let Some(i) = q.get("id") {
+                add("t.id = ?", i.to_ascii_lowercase());
             }
             if let Some(a) = q.get("account_id") {
                 add("t.account_id = ?", a.to_ascii_lowercase());
@@ -199,6 +204,9 @@ async fn list_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, 
             Ok(json!({"transactions": list, "count": count, "next_cursor": next}))
         })
         .await?;
+    if let Some(list) = v["transactions"].as_array_mut() {
+        links::attach(&s, &who, list).await?;
+    }
     Ok(Json(v).into_response())
 }
 
@@ -278,7 +286,7 @@ async fn split_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>,
         .filter(|l| l.len() <= 20 && l.len() != 1)
         .and_then(|l| l.iter().map(|p| Some((p["category"].as_str()?.to_string(), money(p["amount"].as_str()?).filter(|a| *a > 0)?))).collect())
         .ok_or_else(|| invalid("splits"))?;
-    let st = s.clone();
+    let (st, who) = (s.clone(), caller.clone());
     let v = s
         .db
         .write(move |tx| -> ApiResult<Value> {
@@ -303,7 +311,7 @@ async fn split_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>,
             show_one(tx, &st, &caller, &h, &t.id)
         })
         .await?;
-    Ok(Json(v).into_response())
+    links::answer(&s, &who, v).await
 }
 
 /// `{bill_id}`: this money paid that bill. A payment already recorded for the amount that week is
@@ -317,7 +325,7 @@ async fn bill_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, 
         Some(Value::String(b)) => Some(b.to_ascii_lowercase()),
         _ => return Err(invalid("bill_id")),
     };
-    let st = s.clone();
+    let (st, who) = (s.clone(), caller.clone());
     let v = s
         .db
         .write(move |tx| -> ApiResult<Value> {
@@ -343,7 +351,7 @@ async fn bill_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, 
             show_one(tx, &st, &caller, &h, &t.id)
         })
         .await?;
-    Ok(Json(v).into_response())
+    links::answer(&s, &who, v).await
 }
 
 /// The name a person gave the key behind `agent:<id>`.
@@ -429,7 +437,7 @@ async fn add_rule_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ct
     let caller = ctx.caller()?.clone();
     let m = body(&b, &["merchant", "category"])?;
     let text = |k: &str| m.get(k).and_then(Value::as_str).map(str::to_string).ok_or_else(|| invalid(k));
-    let merchant = Some(txs::rule_text(&text("merchant")?)).filter(|t| (2..=100).contains(&t.chars().count()) && !homebrew_server::util::has_controls(t, false)).ok_or_else(|| invalid("merchant"))?;
+    let merchant = txs::rule_merchant(&text("merchant")?).ok_or_else(|| invalid("merchant"))?;
     let category = text("category")?;
     let st = s.clone();
     let v = s

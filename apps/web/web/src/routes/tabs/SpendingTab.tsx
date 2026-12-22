@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 import { BarChart } from "../../components/charts/BarChart";
 import { SortingPanels } from "../../components/spending/SortingPanel";
@@ -7,11 +7,12 @@ import { TransactionPanel } from "../../components/spending/TransactionPanel";
 import { DataTable, ErrorBanner, PageHeader, Panel, SegmentedControl } from "../../components/ui";
 import { useBudgetData } from "../../lib/budgetData";
 import { SAVINGS_CATEGORY_KEY, VARIABLE_CATEGORIES } from "../../lib/budget";
+import { isConnected } from "../../lib/cypherlog";
 import { formatUsd } from "../../lib/format";
 import { useHouseholdBudget } from "../../lib/householdBudget";
 import { useSimpleFinData } from "../../lib/simplefinData";
 import { useSpendingData } from "../../lib/spendingData";
-import { categoryNames, HIDDEN, INCOME, needsLook, periodDays, toCsv, totals, TRANSFER, useTransactions, type Period, type SpendingMonth, type Txn } from "../../lib/transactions";
+import { categoryNames, getTransaction, HIDDEN, INCOME, needsLook, periodDays, toCsv, totals, TRANSFER, useTransactions, type Period, type SpendingMonth, type Txn } from "../../lib/transactions";
 import { useNow } from "../../lib/useNow";
 import { usePeople, useView } from "../../lib/view";
 import { BudgetTab } from "./BudgetTab";
@@ -67,7 +68,12 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
   const [account, setAccount] = useState("");
   const [text, setText] = useState("");
   const [rows, setRows] = useState(PAGE);
-  const [open, setOpen] = useState<string | null>(null);
+  // CypherLog's pages open a payment by its address, whatever period it is in.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("txn");
+  const [open, setOpen] = useState<string | null>(wanted);
+  const [apart, setApart] = useState<Txn | "none" | null>(null);
+  const [cypherlog, setCypherlog] = useState(false);
   const detail = useRef<HTMLDivElement>(null);
   useEffect(() => setRows(PAGE), [look, category, account, text, period, person]);
 
@@ -85,10 +91,41 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
         (!words || `${t.name} ${t.description} ${t.merchant} ${Math.abs(t.amount).toFixed(2)}`.toLowerCase().includes(words)),
     );
   }, [all, look, category, account, text]);
-  const chosen = all.find((t) => t.id === open) ?? null;
+  const chosen = all.find((t) => t.id === open) ?? (apart && apart !== "none" && apart.id === open ? apart : null);
+
+  useEffect(() => {
+    let live = true;
+    isConnected().then((c) => live && setCypherlog(c), () => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    setOpen(wanted);
+    getTransaction(wanted).then(
+      (t) => {
+        if (!live) return;
+        setApart(t ?? "none");
+        if (t) requestAnimationFrame(() => detail.current?.scrollIntoView({ block: "nearest" }));
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [wanted, version]);
+  const show = (id: string | null) => {
+    setOpen(id);
+    if (wanted && id !== wanted) {
+      setApart(null);
+      setParams((p) => { p.delete("txn"); return p; }, { replace: true });
+    }
+  };
 
   const pick = (t: Txn) => {
-    setOpen(t.id);
+    show(t.id);
     // Beside the list there's room for both; otherwise go to it.
     if (window.innerWidth < 1024) requestAnimationFrame(() => detail.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
@@ -96,7 +133,7 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
     if (next) {
       const at = shown.findIndex((t) => t.id === open);
       const after = [...shown.slice(at + 1), ...shown.slice(0, Math.max(0, at))].find((t) => needsLook(t) && t.merchant !== chosen?.merchant);
-      setOpen(after?.id ?? null);
+      show(after?.id ?? null);
     }
     changed();
   };
@@ -130,6 +167,7 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
         }
       />
       {error ? <ErrorBanner message={error} /> : null}
+      {wanted && apart === "none" ? <p className="notice-panel p-3 text-sm">That payment isn&apos;t here. It may have been removed, or be in an account that isn&apos;t shared with you.</p> : null}
 
       <div className="grid gap-5 lg:grid-cols-3 lg:grid-rows-[auto_1fr] items-start">
         <Panel title="Transactions" className="lg:col-span-2 lg:row-span-2" right={<input type="search" className="input w-52 py-1.5" aria-label="Search transactions" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />}>
@@ -162,7 +200,7 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
 
         <div ref={detail} className={clsx("min-w-0 scroll-mt-20", chosen && "max-lg:order-first", !chosen && waiting === 0 && "hidden")}>
           {chosen ? (
-            <TransactionPanel txn={chosen} alike={all.filter((t) => t.merchant === chosen.merchant)} onSaved={saved} onClose={() => setOpen(null)} />
+            <TransactionPanel txn={chosen} cypherlog={cypherlog} alike={all.filter((t) => t.merchant === chosen.merchant)} onSaved={saved} onClose={() => show(null)} />
           ) : waiting > 0 ? (
             <Panel title={`${waiting} to look at`}>
               <p className="text-sm text-muted">They have no category yet, or look like a bill's payment.</p>

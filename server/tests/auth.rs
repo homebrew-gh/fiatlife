@@ -82,8 +82,9 @@ async fn TestInvRouteTableCoversEveryRoute() {
         let want = homebrew_server::routes::Scope::parse(scope).unwrap();
         assert_eq!(class(key), Some(Access::Token(want)), "[B7] {key}");
     }
+    assert_eq!(class("GET /api/v1/linked-payments"), Some(Access::Token(homebrew_server::routes::Scope::Peer)), "[B7] another app's key only");
     // Bulk sharing is a person's act: no token reaches it.
-    for r in ["POST /api/v1/households/{slug}/share", "GET /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/simplefin/connect", "POST /api/v1/households/{slug}/simplefin/sync", "DELETE /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/import/export-zip", "GET /api/v1/households/{slug}/import/runs", "GET /api/v1/households/{slug}/import/runs/{id}"] {
+    for r in ["PUT /api/v1/households/{slug}/transactions/{id}/links/{role}", "GET /api/v1/households/{slug}/link-rules", "POST /api/v1/households/{slug}/link-rules", "DELETE /api/v1/households/{slug}/link-rules/{id}", "GET /api/v1/linked-targets", "POST /api/v1/households/{slug}/share", "GET /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/simplefin/connect", "POST /api/v1/households/{slug}/simplefin/sync", "DELETE /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/import/export-zip", "GET /api/v1/households/{slug}/import/runs", "GET /api/v1/households/{slug}/import/runs/{id}"] {
         assert_eq!(class(r), Some(Access::Session), "[B7] {r}");
     }
     // A request outside the table answers 404 or 405, never an unclassified handler.

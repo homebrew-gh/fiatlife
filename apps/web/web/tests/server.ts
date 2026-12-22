@@ -36,7 +36,7 @@ export function goldenKey(): string {
   return NPUB ?? (JSON.parse(out.stdout) as { pubkey: string }).pubkey;
 }
 
-export async function startServer({ golden = true, key = true } = {}): Promise<TestServer> {
+export async function startServer({ golden = true, key = true, env = {} as Record<string, string> } = {}): Promise<TestServer> {
   if (!existsSync(BIN)) throw new Error(`no server at ${BIN}: run cargo build --locked in server/`);
   const data = mkdtempSync(join(tmpdir(), "fiatlife-web-test-"));
   const run = (args: string[], input = "") => {
@@ -47,7 +47,7 @@ export async function startServer({ golden = true, key = true } = {}): Promise<T
   if (golden) run(["import", "--household", "home", "--user", "sam", "--zip", GOLDEN]);
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  const child: ChildProcess = spawn(BIN, ["serve", "--data", data, "--listen", `127.0.0.1:${port}`, "--public-url", url, "--timezone", "America/New_York"], { stdio: "ignore" });
+  const child: ChildProcess = spawn(BIN, ["serve", "--data", data, "--listen", `127.0.0.1:${port}`, "--public-url", url, "--timezone", "America/New_York"], { stdio: "ignore", env: { ...process.env, ...env } });
   const stop = () => {
     child.kill();
     rmSync(data, { recursive: true, force: true });

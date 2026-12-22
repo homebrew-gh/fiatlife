@@ -13,7 +13,7 @@ const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof
 
 const txn = (over: Partial<tx.Txn>): tx.Txn => ({
   id: "t", accountId: "a", accountName: "Checking", date: "2026-03-05", pending: false, amount: -10, name: "Shop", description: "SHOP 1", merchant: "shop",
-  category: null, source: null, splits: null, billId: null, suggestedBill: null, ...over,
+  category: null, source: null, splits: null, billId: null, suggestedBill: null, accountShared: true, links: { business: null, project: null }, ...over,
 });
 
 describe("the figures", () => {
