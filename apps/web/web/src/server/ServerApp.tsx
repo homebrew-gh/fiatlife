@@ -1,5 +1,6 @@
 /** The app on FiatLife's own server: sign-in, then the same screens as before. */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import clsx from "clsx";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { appRoutes } from "../App";
 import { AuthCard } from "../components/AuthCard";
@@ -45,7 +46,8 @@ function Gate() {
       <Routes>
         {appRoutes(
           <AppFrame
-            banner={<ViewSwitch />}
+            banner={<ViewSwitch className="mb-5" />}
+            people={<ViewSwitch always />}
             action={
               <button type="button" className="btn-ghost text-sm py-1.5" onClick={() => void signOut()}>
                 Sign out
@@ -78,7 +80,7 @@ function NeedsHttps() {
 }
 
 /** The screens the switch applies to; the others always show everything. */
-const SWITCHED = ["/app", "/app/bills", "/app/net-worth", "/app/paycheck"];
+const SWITCHED = ["/app", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/paycheck", "/app/goals"];
 
 function Views({ children }: { children: ReactNode }) {
   const { me, members } = useHousehold();
@@ -106,20 +108,25 @@ function Views({ children }: { children: ReactNode }) {
   return <ViewContext.Provider value={value}>{children}</ViewContext.Provider>;
 }
 
-/** Everyone's figures together, or one person's. Only where there is more than one person. */
-function ViewSwitch() {
+/**
+ * Everyone's figures together, or one person's. Only where there is more than one person. `always`
+ * keeps its place on screens it doesn't apply to, switched off.
+ */
+function ViewSwitch({ always, className }: { always?: boolean; className?: string }) {
   const { me, members } = useHousehold();
   const { person, show } = useView();
   const path = useLocation().pathname.replace(/\/$/, "");
-  if (members.length < 2 || !SWITCHED.includes(path)) return null;
+  const applies = SWITCHED.includes(path);
+  if (members.length < 2 || !(applies || always)) return null;
   const others = members.filter((m) => m.user_id !== me.id);
   return (
+    <fieldset disabled={!applies} className={clsx(className, !applies && "opacity-50")} title={applies ? undefined : "This page shows everyone together"}>
     <SegmentedControl
-      className="mb-5"
       ariaLabel="Whose finances to show"
       options={[{ id: "", label: "Combined" }, { id: me.id, label: "Mine" }, ...others.map((m) => ({ id: m.user_id, label: m.display_name }))]}
       value={person ?? ""}
       onChange={(id) => show(id || null)}
     />
+    </fieldset>
   );
 }

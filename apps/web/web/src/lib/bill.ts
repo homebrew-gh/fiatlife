@@ -22,6 +22,7 @@ export {
   daysUntilDue,
   dueAmountInMonth,
   dueAmountInYear,
+  dueDatesInMonth,
   dueOccurrencesInMonth,
   effectiveAmountDue,
   formatDueCountdown,
@@ -32,6 +33,7 @@ export {
   lastDueDateMillis,
   nextDueDateMillis,
   skippedNextDueDateMillis,
+  upcomingDueDates,
 } from "./billSchedule";
 
 export type BillFrequency =

@@ -1492,7 +1492,7 @@ export function computeMonthlyTakeHome(
   };
 }
 
-function entryOvertimeHours(e: PaycheckLogEntry): number {
+export function entryOvertimeHours(e: PaycheckLogEntry): number {
   if (e.overtimeHours != null) return e.overtimeHours;
   const otLine = (e.earnings ?? []).find((l) =>
     /overtime|^ot\b/i.test(l.label),
@@ -1500,26 +1500,26 @@ function entryOvertimeHours(e: PaycheckLogEntry): number {
   return otLine?.hours ?? 0;
 }
 
-function entryEarnings(e: PaycheckLogEntry): PaycheckLineItem[] {
+export function entryEarnings(e: PaycheckLogEntry): PaycheckLineItem[] {
   if (e.earnings && e.earnings.length > 0) return e.earnings;
   return [{ id: e.id, label: "Earnings", amount: e.grossPay }];
 }
 
-function entryTaxes(e: PaycheckLogEntry): PaycheckLineItem[] {
+export function entryTaxes(e: PaycheckLogEntry): PaycheckLineItem[] {
   if (e.taxes && e.taxes.length > 0) return e.taxes;
   return e.totalTaxes != null
     ? [{ id: e.id, label: "Taxes", amount: e.totalTaxes }]
     : [];
 }
 
-function entryPreTax(e: PaycheckLogEntry): PaycheckLineItem[] {
+export function entryPreTax(e: PaycheckLogEntry): PaycheckLineItem[] {
   if (e.preTaxDeductions && e.preTaxDeductions.length > 0) return e.preTaxDeductions;
   return e.totalPreTaxDeductions
     ? [{ id: e.id, label: "Pre-tax deductions", amount: e.totalPreTaxDeductions }]
     : [];
 }
 
-function entryPostTax(e: PaycheckLogEntry): PaycheckLineItem[] {
+export function entryPostTax(e: PaycheckLogEntry): PaycheckLineItem[] {
   if (e.postTaxDeductions && e.postTaxDeductions.length > 0) return e.postTaxDeductions;
   return e.totalPostTaxDeductions
     ? [{ id: e.id, label: "Post-tax deductions", amount: e.totalPostTaxDeductions }]
@@ -2241,6 +2241,9 @@ export function normalizeSalaryConfig(
   return {
     ...base,
     ...raw,
+    // Pay added without a place (by an agent, say) must still open.
+    state: raw.state ?? base.state,
+    county: raw.county ?? base.county,
     payType: (raw.payType as PayType) ?? base.payType,
     annualSalary: raw.annualSalary ?? base.annualSalary,
     preTaxDeductions: raw.preTaxDeductions ?? base.preTaxDeductions,

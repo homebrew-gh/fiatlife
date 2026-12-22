@@ -1,104 +1,85 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import clsx from "clsx";
-import { DirectDepositSheet } from "../../components/paycheck/DirectDepositSheet";
-import { LogPaycheckSheet } from "../../components/paycheck/LogPaycheckSheet";
-import { TaxSetupSheet } from "../../components/paycheck/TaxSetupSheet";
+import { useEffect, useMemo, useState } from "react";
+import { SplitBar } from "../../components/charts/SplitBar";
+import { dayName } from "../../components/networth/NetWorthChart";
 import { HouseholdPay } from "../../components/paycheck/HouseholdPay";
+import { LogPaycheckSheet } from "../../components/paycheck/LogPaycheckSheet";
+import { YearOfPay } from "../../components/paycheck/PayCharts";
+import { PaySetup } from "../../components/paycheck/PaySetup";
+import { DataTable, EmptyState, ErrorBanner, PageHeader, Panel, Slider, StatList } from "../../components/ui";
 import { formatUsd } from "../../lib/format";
-import { useView } from "../../lib/view";
-import { useSalaryData } from "../../lib/salaryData";
+import { paydaysInYear, retirementPercent, tryPay, type PayTrial } from "../../lib/payModel";
 import {
   PAY_FREQUENCY_LABELS,
   PAY_TYPE_LABELS,
+  PERIODS_PER_YEAR,
   applyInferredPayRatesToConfig,
   canDetectMissingPaychecks,
-  inferPayRatesFromLogs,
+  effectiveRateAt,
+  entryEarnings,
+  entryOvertimeHours,
+  entryPostTax,
+  entryPreTax,
+  entryTaxes,
   isTaxSetupIncomplete,
-  formatIsoDate,
-  formatPercent,
+  lineItemsFromCalculation,
   logsForYear,
   missingPaydaysForYear,
-  parseIsoDate,
-  PRE_TAX_DEDUCTION_CATEGORIES,
-  deductionCategory,
   projectFederalTaxReturn,
   summarizeYtd,
-  type DeductionCategory,
-  type DirectDeposit,
-  type PayFrequency,
-  type PayRateChange,
-  type PayType,
-  type FederalTaxReturnProjection,
   type PaycheckLogEntry,
-  type TaxOverrides,
+  type SalaryConfig,
   type YtdBreakdownLine,
+  type YtdSummary,
 } from "../../lib/salary";
+import { useSalaryData } from "../../lib/salaryData";
 import { FILING_STATUS_LABELS, taxTableYear } from "../../lib/tax";
-import {
-  CollapsibleSection,
-  EmptyState,
-  ErrorBanner,
-  PageHeader,
-  SegmentedControl,
-} from "../../components/ui";
-
-type PaycheckView = "summary" | "whatif";
-type SummaryStatsView = "ytd" | "annual";
-
-const VIEWS: { id: PaycheckView; label: string }[] = [
-  { id: "summary", label: "Summary" },
-  { id: "whatif", label: "Model" },
-];
+import { useNow } from "../../lib/useNow";
+import { useView } from "../../lib/view";
 
 export function PaycheckTab() {
-  const { mine, othersPay } = useView();
-  return mine || othersPay.length === 0 ? <MyPaycheck /> : <HouseholdPay />;
+  const { person, mine, othersPay } = useView();
+  // Side by side says nothing when nobody else shares their pay.
+  const alone = person == null && othersPay.every((o) => o.pay == null);
+  return mine || alone ? <MyPaycheck /> : <HouseholdPay />;
 }
+
+const hasRate = (c: SalaryConfig) => c.hourlyRate > 0 || (c.annualSalary ?? 0) > 0;
 
 function MyPaycheck() {
   const salary = useSalaryData();
-  const [view, setView] = useState<PaycheckView>("summary");
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [showLog, setShowLog] = useState(false);
-  const [editingLog, setEditingLog] = useState<PaycheckLogEntry | null>(null);
-  const [logPayDateHint, setLogPayDateHint] = useState<number | null>(null);
+  const { config, calculation, annualProjection, setConfig } = salary;
+  const now = useNow();
+  const thisYear = new Date(now).getFullYear();
+  const [year, setYear] = useState(thisYear);
+  const [setup, setSetup] = useState(false);
+  const [overtimeForward, setOvertimeForward] = useState(true);
+  // The paycheck being logged: an existing one, or a payday to start from.
+  const [logging, setLogging] = useState<{ entry?: PaycheckLogEntry; day?: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [showTaxSetup, setShowTaxSetup] = useState(false);
-  const [projectOvertimeForward, setProjectOvertimeForward] = useState(true);
-  const [generatingLogs, setGeneratingLogs] = useState(false);
-  const taxSetupIncomplete = isTaxSetupIncomplete(salary.config);
 
+  const logs = useMemo(() => logsForYear(config, year), [config, year]);
+  const missing = useMemo(() => missingPaydaysForYear(config, year, now), [config, year, now]);
   const ytd = useMemo(
-    () =>
-      summarizeYtd(
-        salary.config,
-        salary.calculation,
-        salary.annualProjection,
-        year,
-        Date.now(),
-        { projectOvertimeForward },
-      ),
-    [
-      salary.config,
-      salary.calculation,
-      salary.annualProjection,
-      year,
-      projectOvertimeForward,
-    ],
+    () => summarizeYtd(config, calculation, annualProjection, year, now, { projectOvertimeForward: overtimeForward }),
+    [config, calculation, annualProjection, year, now, overtimeForward],
   );
 
-  const yearLogs = useMemo(
-    () => logsForYear(salary.config, year),
-    [salary.config, year],
-  );
-
-  const missingPaydays = useMemo(
-    () => missingPaydaysForYear(salary.config, year),
-    [salary.config, year],
-  );
+  // Raises are read from the year's paychecks.
+  const signature = logs.map((l) => `${l.id}:${l.payDate}:${l.grossPay}`).join("|");
+  useEffect(() => {
+    setConfig((current) => {
+      const next = applyInferredPayRatesToConfig(current, year);
+      const same =
+        JSON.stringify(next.payRateHistory ?? []) === JSON.stringify(current.payRateHistory ?? []) &&
+        next.hourlyRate === current.hourlyRate &&
+        next.annualSalary === current.annualSalary &&
+        next.standardHoursPerPeriod === current.standardHoursPerPeriod &&
+        next.payType === current.payType;
+      return same ? current : next;
+    });
+  }, [year, signature, setConfig]);
 
   const onRefresh = async () => {
-    if (refreshing) return;
     setRefreshing(true);
     try {
       await salary.reload();
@@ -106,1994 +87,393 @@ function MyPaycheck() {
       setRefreshing(false);
     }
   };
-
-  const openLog = (entry?: PaycheckLogEntry, payDateHint?: number) => {
-    setEditingLog(entry ?? null);
-    setLogPayDateHint(entry ? null : (payDateHint ?? null));
-    setShowLog(true);
-  };
-
-  const onGenerateMissingLogs = async () => {
-    if (generatingLogs || missingPaydays.length === 0) return;
-    setGeneratingLogs(true);
+  const onSaveLog = async (entry: PaycheckLogEntry) => {
+    const typed = { ...entry, autoGenerated: undefined };
     try {
-      await salary.generateMissingPaycheckLogs(year);
+      if (logging?.entry) await salary.updatePaycheckLog(typed);
+      else await salary.addPaycheckLog(typed);
+      setLogging(null);
     } catch {
-      /* error shown via salary.error / sync overlay */
-    } finally {
-      setGeneratingLogs(false);
+      // The banner shows why.
     }
   };
 
-  const onLogSave = async (entry: PaycheckLogEntry) => {
-    const manualEntry = { ...entry, autoGenerated: undefined };
-    try {
-      if (editingLog?.id) await salary.updatePaycheckLog(manualEntry);
-      else await salary.addPaycheckLog(manualEntry);
-      setEditingLog(null);
-      setLogPayDateHint(null);
-    } catch {
-      /* error shown via salary.error / sync overlay */
-    }
-  };
-
+  const empty = !hasRate(config) && (config.paycheckLog ?? []).length === 0;
+  const hasLogs = logs.length > 0;
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Paycheck"
-        back={{ to: "/app", label: "Home" }}
-        description="Track actual paychecks on Summary. Use Model for raises, bonuses, and other scenarios."
+        title={setup ? "Pay setup" : "Paycheck"}
+        description={setup ? "What your paychecks are worked out from. Changes save as you make them." : empty ? "What you're paid, and what's taken out." : `${PAY_TYPE_LABELS[config.payType]}, paid ${PAY_FREQUENCY_LABELS[config.payFrequency].toLowerCase()}.`}
         refreshing={refreshing}
-        onRefresh={() => void onRefresh()}
+        onRefresh={setup ? undefined : () => void onRefresh()}
+        actions={
+          setup ? (
+            <button type="button" className="btn-primary text-sm" onClick={() => setSetup(false)}>Done</button>
+          ) : (
+            <>
+              <button type="button" className="btn-ghost text-sm" onClick={() => setSetup(true)}>Pay setup</button>
+              <button type="button" className="btn-primary text-sm" onClick={() => setLogging({})}>Log paycheck</button>
+            </>
+          )
+        }
       />
-
-      <div className="flex items-stretch gap-2">
-        <div className="flex-1 min-w-0">
-          <SegmentedControl
-            options={VIEWS}
-            value={view}
-            onChange={setView}
-            ariaLabel="Paycheck view"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowTaxSetup(true)}
-          className="relative shrink-0 flex items-center px-3 py-2 rounded-lg border-2 border-primary bg-surfaceVariant/60 text-xs sm:text-sm font-semibold text-primary hover:bg-primaryContainer/40 transition-colors"
-          title={
-            taxSetupIncomplete
-              ? "Set your tax info for accurate calculations"
-              : `Tax — ${FILING_STATUS_LABELS[salary.config.filingStatus]}`
-          }
-          aria-label={
-            taxSetupIncomplete
-              ? "Tax setup incomplete"
-              : `Tax — ${FILING_STATUS_LABELS[salary.config.filingStatus]}`
-          }
-        >
-          Tax
-          {taxSetupIncomplete ? (
-            <span
-              className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-error"
-              aria-hidden
-            />
-          ) : null}
-        </button>
-      </div>
-
-      {salary.loading ? (
-        <p className="text-muted text-sm">Loading paycheck data…</p>
-      ) : null}
-
+      {salary.loading ? <p className="text-muted text-sm">Loading paycheck data…</p> : null}
       {salary.error ? <ErrorBanner message={salary.error} /> : null}
 
-      {!salary.loading ? (
+      {!salary.loading && setup ? <PaySetup year={year} /> : null}
+      {!salary.loading && !setup && empty ? (
+        <EmptyState title="Set up your paycheck" description="Add your pay rate, or log a paycheck to read it from there." action={<button type="button" className="btn-primary" onClick={() => setSetup(true)}>Add your pay</button>} />
+      ) : null}
+      {!salary.loading && !setup && !empty ? (
         <>
-          {view === "summary" ? (
-            <SummaryView
-              year={year}
-              onYearChange={setYear}
-              ytd={ytd}
-              logs={yearLogs}
-              missingPaydays={missingPaydays}
-              config={salary.config}
-              calc={salary.calculation}
-              setConfig={salary.setConfig}
-              canDetectMissing={canDetectMissingPaychecks(salary.config, year)}
-              onLogPaycheck={() => openLog()}
-              onLogMissingPaycheck={(payDate) => openLog(undefined, payDate)}
-              onEditLog={(e) => openLog(e)}
-              onDeleteLog={(id) => void salary.removePaycheckLog(id)}
-              onGenerateMissingLogs={() => void onGenerateMissingLogs()}
-              generatingLogs={generatingLogs}
-              projectOvertimeForward={projectOvertimeForward}
-              onProjectOvertimeForwardChange={setProjectOvertimeForward}
-            />
+          {isTaxSetupIncomplete(config) ? (
+            <p className="card-quiet p-4 text-sm">
+              Taxes are rough until you choose your state.{" "}
+              <button type="button" className="text-accent hover:underline" onClick={() => setSetup(true)}>Open pay setup</button>
+            </p>
           ) : null}
-          {view === "whatif" ? (
-            <WhatIfView
-              config={salary.config}
-              calc={salary.modelCalculation}
-              setConfig={salary.setConfig}
-              annualOvertimeHours={salary.annualOvertimeHours}
-              projection={salary.modelAnnualProjection}
-              baseline={salary.modelAnnualBaseline}
-              onOvertimeChange={salary.setAnnualOvertimeHours}
-              currentEffectiveRate={salary.currentEffectiveRate}
-              whatIfPayRate={salary.whatIfPayRate}
-              onPayRateChange={salary.setWhatIfPayRate}
-              onResetPayRate={salary.resetWhatIfPayRate}
-              whatIfDeposits={salary.whatIfDirectDeposits ?? salary.config.directDeposits}
-              whatIfDepositAllocations={salary.whatIfDepositAllocations}
-              whatIfDepositsCustomized={salary.whatIfDepositsCustomized}
-              onWhatIfDepositsChange={salary.setWhatIfDirectDeposits}
-              onResetWhatIfDeposits={salary.resetWhatIfDirectDeposits}
-              onLogPaycheck={() => openLog()}
+          <div className="grid gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5">
+              <LatestPaycheck config={config} calculation={calculation} onOpen={(entry) => setLogging({ entry })} className="grow" />
+              <TaxReturn config={config} ytd={ytd} year={year} />
+            </div>
+            {hasRate(config) ? <WhatIf config={config} now={now} className="lg:col-span-5 xl:col-span-4" /> : null}
+
+            <div className="lg:col-span-12 flex items-center gap-2 pt-1">
+              <button type="button" className="btn-ghost text-sm py-1 px-3" aria-label="Year before" onClick={() => setYear(year - 1)}>‹</button>
+              <h2 className="text-lg font-semibold tabular-nums">{year}</h2>
+              <button type="button" className="btn-ghost text-sm py-1 px-3" aria-label="Year after" disabled={year >= thisYear} onClick={() => setYear(year + 1)}>›</button>
+            </div>
+
+            <Panel title={`Every paycheck in ${year}`} className="lg:col-span-7 xl:col-span-8">
+              <YearOfPay logs={logs} year={year} config={config} />
+            </Panel>
+            <Panel title={year === thisYear ? "So far" : "The year"} note={hasLogs ? `${logs.length} of ${ytd.scheduledPaychecksInYear} paychecks logged` : "An estimate, with no paychecks logged"} className="lg:col-span-5 xl:col-span-4">
+              <p className="flex flex-wrap items-baseline gap-x-3">
+                <span className="text-3xl font-semibold tabular-nums">{formatUsd(ytd.netPay)}</span>
+                <span className="text-muted">take-home</span>
+              </p>
+              <StatList
+                rows={[
+                  { label: "Gross", value: formatUsd(ytd.grossPay) },
+                  { label: "Taxes", value: formatUsd(ytd.totalTaxes) },
+                  { label: "Deductions", value: formatUsd(ytd.totalDeductions) },
+                  ...(ytd.overtimeHours > 0 ? [{ label: "Overtime", value: `${ytd.overtimeHours.toFixed(1)} hours` }] : []),
+                  ...(year === thisYear && ytd.remainingPaychecks > 0 ? [{ label: "Take-home by year end", value: formatUsd(ytd.annualNetTarget) }] : []),
+                ]}
+              />
+              {year === thisYear && ytd.annualExtrapolation.averageOvertimeHoursPerPaycheck > 0 && ytd.remainingPaychecks > 0 ? (
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="accent-accent h-4 w-4 mt-0.5" checked={overtimeForward} onChange={(e) => setOvertimeForward(e.target.checked)} />
+                  <span>Expect overtime to go on, {ytd.annualExtrapolation.averageOvertimeHoursPerPaycheck.toFixed(1)} hours a paycheck</span>
+                </label>
+              ) : null}
+            </Panel>
+
+            <PaycheckLog
+              key={year}
+              logs={logs}
+              missing={missing}
+              canGenerate={canDetectMissingPaychecks(config, year) && calculation.grossPay > 0}
+              saving={salary.saving}
+              onOpen={(entry) => setLogging({ entry })}
+              onLog={(day) => setLogging({ day })}
+              onDelete={(e) => {
+                if (window.confirm(`Delete the ${dayName(e.payDate, true)} paycheck?`)) void salary.removePaycheckLog(e.id).catch(() => {});
+              }}
+              onGenerate={() => void salary.generateMissingPaycheckLogs(year).catch(() => {})}
+              className="lg:col-span-12 xl:col-span-8"
             />
-          ) : null}
+            <ComingUp config={config} now={now} className="lg:col-span-12 xl:col-span-4" />
+            <YearInDetail ytd={ytd} year={year} open={year === thisYear && ytd.remainingPaychecks > 0} className="lg:col-span-12" />
+          </div>
         </>
       ) : null}
-
-      <TaxSetupSheet
-        open={showTaxSetup}
-        onClose={() => setShowTaxSetup(false)}
-        config={salary.config}
-        setConfig={salary.setConfig}
-      />
 
       <LogPaycheckSheet
-        key={editingLog?.id ?? logPayDateHint ?? "new-log"}
-        open={showLog}
-        onClose={() => {
-          setShowLog(false);
-          setEditingLog(null);
-          setLogPayDateHint(null);
-        }}
-        config={salary.config}
-        calculation={salary.calculation}
-        editing={editingLog}
-        payDateHint={logPayDateHint}
-        onSave={onLogSave}
+        key={logging?.entry?.id ?? logging?.day ?? "new"}
+        open={logging != null}
+        onClose={() => setLogging(null)}
+        config={config}
+        calculation={calculation}
+        editing={logging?.entry ?? null}
+        payDateHint={logging?.day ?? null}
+        onSave={onSaveLog}
       />
     </div>
   );
 }
 
-function SummaryView({
-  year,
-  onYearChange,
-  ytd,
-  logs,
-  missingPaydays,
-  canDetectMissing,
-  config,
-  calc,
-  setConfig,
-  onLogPaycheck,
-  onLogMissingPaycheck,
-  onEditLog,
-  onDeleteLog,
-  onGenerateMissingLogs,
-  generatingLogs,
-  projectOvertimeForward,
-  onProjectOvertimeForwardChange,
-}: {
-  year: number;
-  onYearChange: (y: number) => void;
-  ytd: ReturnType<typeof summarizeYtd>;
-  logs: PaycheckLogEntry[];
-  missingPaydays: number[];
-  canDetectMissing: boolean;
-  config: ReturnType<typeof useSalaryData>["config"];
-  calc: ReturnType<typeof useSalaryData>["calculation"];
-  setConfig: ReturnType<typeof useSalaryData>["setConfig"];
-  onLogPaycheck: () => void;
-  onLogMissingPaycheck: (payDate: number) => void;
-  onEditLog: (e: PaycheckLogEntry) => void;
-  onDeleteLog: (id: string) => void;
-  onGenerateMissingLogs: () => void;
-  generatingLogs: boolean;
-  projectOvertimeForward: boolean;
-  onProjectOvertimeForwardChange: (value: boolean) => void;
-}) {
-  const currentYear = new Date().getFullYear();
-  const annual = ytd.annualExtrapolation;
-  const [statsView, setStatsView] = useState<SummaryStatsView>("ytd");
-  const inferredPayRates = useMemo(
-    () => inferPayRatesFromLogs(config, year),
-    [config, year],
-  );
-  const federalReturn = useMemo(
-    () => projectFederalTaxReturn(config, annual, year),
-    [config, annual, year],
-  );
+type Line = { label: string; amount: number; hours?: number };
 
-  const logsSig = logs
-    .map((l) => `${l.id}:${l.payDate}:${l.grossPay}`)
-    .join("|");
-  useEffect(() => {
-    setConfig((current) => {
-      const next = applyInferredPayRatesToConfig(current, year);
-      const historySame =
-        JSON.stringify(next.payRateHistory ?? []) ===
-        JSON.stringify(current.payRateHistory ?? []);
-      const baseSame =
-        next.hourlyRate === current.hourlyRate &&
-        next.annualSalary === current.annualSalary &&
-        next.standardHoursPerPeriod === current.standardHoursPerPeriod &&
-        next.payType === current.payType;
-      if (historySame && baseSame) return current;
-      return next;
-    });
-  }, [year, logsSig, setConfig]);
-
+function Lines({ title, lines }: { title: string; lines: Line[] }) {
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="btn-ghost text-sm px-3"
-            onClick={() => onYearChange(year - 1)}
-            aria-label="Previous year"
-          >
-            ←
-          </button>
-          <span className="font-serif text-lg font-semibold text-heading">
-            {year}
-          </span>
-          <button
-            type="button"
-            className="btn-ghost text-sm px-3"
-            onClick={() => onYearChange(year + 1)}
-            disabled={year >= currentYear}
-            aria-label="Next year"
-          >
-            →
-          </button>
-        </div>
-        <button type="button" className="btn-primary text-sm" onClick={onLogPaycheck}>
-          Log paycheck
-        </button>
-      </div>
-
-      {config.hourlyRate <= 0 &&
-      (config.annualSalary ?? 0) <= 0 &&
-      (config.paycheckLog ?? []).length === 0 ? (
-        <EmptyState
-          title="Set up your paycheck"
-          description="Add your pay rate in Model, or log a paycheck to start tracking take-home and taxes."
-          action={
-            <button type="button" className="btn-primary" onClick={onLogPaycheck}>
-              Log paycheck
-            </button>
-          }
-        />
-      ) : null}
-
-      <section className="card p-5 bg-dollar-gradient">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-xs tracking-wider text-muted font-medium">
-            Year-To-Date Net
-          </p>
-          <span
-            className={clsx(
-              "text-xs px-2 py-0.5 rounded-pill font-medium",
-              ytd.source === "logged" ? "badge-success" : "badge-autopay",
-            )}
-          >
-            {ytd.source === "logged" ? "Logged" : "Estimated"}
-          </span>
-        </div>
-        <p className="money text-3xl mt-1">{formatUsd(ytd.netPay)}</p>
-        <div className="mt-3 h-2 rounded-full bg-surfaceVariant overflow-hidden">
-          <div
-            className="h-full bg-primary rounded-full transition-all"
-            style={{
-              width: `${Math.min(100, ytd.progressPercent)}%`,
-            }}
-          />
-        </div>
-        <p className="text-xs text-muted mt-2">
-          {ytd.progressPercent.toFixed(0)}% of projected annual net (
-          {formatUsd(ytd.annualNetTarget)})
-        </p>
-        <SegmentedControl
-          className="mt-4"
-          options={[
-            { id: "ytd", label: "Year To Date" },
-            { id: "annual", label: "Projected Annual" },
-          ]}
-          value={statsView}
-          onChange={setStatsView}
-          ariaLabel="Summary statistics view"
-        />
-      </section>
-
-      {statsView === "ytd" ? (
-        <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat label="Gross YTD" value={formatUsd(ytd.grossPay)} />
-            <Stat label="Taxes YTD" value={formatUsd(ytd.totalTaxes)} />
-            <Stat
-              label="Deductions YTD"
-              value={formatUsd(ytd.totalDeductions)}
-            />
-            <Stat label="OT hours YTD" value={ytd.overtimeHours.toFixed(1)} />
-          </div>
-
-          <CollapsibleSection
-            title="Detailed breakdown"
-            summary="Earnings, taxes, and deductions"
-          >
-          <BreakdownCard
-            title="Earnings"
-            lines={ytd.earnings}
-            total={ytd.grossPay}
-          />
-          <BreakdownCard
-            title="Taxes"
-            lines={ytd.taxes}
-            total={ytd.totalTaxes}
-            negative
-            footer={`Effective tax rate ${
-              ytd.grossPay > 0
-                ? ((ytd.totalTaxes / ytd.grossPay) * 100).toFixed(1)
-                : "0.0"
-            }%`}
-          />
-          {ytd.preTaxDeductions.length > 0 ? (
-            <BreakdownCard
-              title="Pre-Tax Deductions"
-              lines={ytd.preTaxDeductions}
-              total={ytd.totalPreTaxDeductions}
-              negative
-            />
-          ) : null}
-          {ytd.postTaxDeductions.length > 0 ? (
-            <BreakdownCard
-              title="Post-Tax Deductions"
-              lines={ytd.postTaxDeductions}
-              total={ytd.totalPostTaxDeductions}
-              negative
-            />
-          ) : null}
-          {ytd.employerContributions.length > 0 ? (
-            <BreakdownCard
-              title="Employer Contributions"
-              lines={ytd.employerContributions}
-              total={ytd.employerContributions.reduce((s, l) => s + l.amount, 0)}
-            />
-          ) : null}
-          </CollapsibleSection>
-        </>
-      ) : (
-        <>
-          <div className="flex items-center justify-end">
-            <span
-              className={clsx(
-                "text-xs px-2 py-0.5 rounded-pill font-medium",
-                annual.source === "logged" ? "badge-success" : "badge-autopay",
-              )}
-            >
-              {annual.source === "logged"
-                ? "From your paychecks"
-                : "Estimated"}
-            </span>
-          </div>
-
-          <p className="text-sm text-muted -mt-2">
-            {annual.source === "logged"
-              ? `YTD actuals from ${annual.basedOnPaychecks} logged paycheck${
-                  annual.basedOnPaychecks === 1 ? "" : "s"
-                }, plus ${annual.remainingPaychecksProjected} more paycheck${
-                  annual.remainingPaychecksProjected === 1 ? "" : "s"
-                } at your latest pay rate with the tax and deduction rates from your recent stubs.${
-                  annual.unloggedPastPaychecks > 0
-                    ? ` Includes ${annual.unloggedPastPaychecks} past payday${
-                        annual.unloggedPastPaychecks === 1 ? "" : "s"
-                      } not logged yet.`
-                    : ""
-                }`
-              : "Log paychecks to project from actual stubs, or use Model settings until then."}
-          </p>
-
-          {annual.source === "logged" ? (
-            <label className="flex items-center justify-between gap-3 card-quiet p-3 text-sm cursor-pointer">
-              <span className="text-muted">
-                Project average OT forward
-                {annual.averageOvertimeHoursPerPaycheck > 0 ? (
-                  <>
-                    {" "}
-                    (
-                    <span className="text-body font-medium">
-                      {annual.averageOvertimeHoursPerPaycheck.toFixed(1)}
-                    </span>{" "}
-                    hrs/paycheck so far)
-                  </>
-                ) : null}
-              </span>
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-primary"
-                checked={projectOvertimeForward}
-                onChange={(e) =>
-                  onProjectOvertimeForwardChange(e.target.checked)
-                }
-              />
-            </label>
-          ) : null}
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <Stat
-              label="Projected net"
-              value={formatUsd(annual.annualNetPay)}
-            />
-            <Stat
-              label="Projected gross"
-              value={formatUsd(annual.annualGrossPay)}
-            />
-            <Stat
-              label="Projected taxes"
-              value={formatUsd(annual.annualTotalTaxes)}
-            />
-            <Stat
-              label="Per paycheck"
-              value={formatUsd(annual.perPaycheckNet)}
-            />
-          </div>
-
-          <section className="card-quiet p-4 text-sm text-muted">
-            <p>
-              <span className="text-body font-medium">
-                {annual.scheduledPaychecksInYear}
-              </span>{" "}
-              pay periods this year ·{" "}
-              <span className="text-body font-medium">
-                {annual.overtimeHours.toFixed(1)}
-              </span>{" "}
-              projected OT hours
-              {annual.source === "logged" && !annual.projectOvertimeForward
-                ? " (logged only)"
-                : ""}{" "}
-              ·{" "}
-              <span className="text-body font-medium">
-                {formatUsd(annual.annualTotalDeductions)}
-              </span>{" "}
-              projected deductions
-            </p>
-          </section>
-
-          <CollapsibleSection
-            title="Annual details"
-            summary="Federal return estimate and full breakdown"
-          >
-          <FederalTaxReturnSection
-            projection={federalReturn}
-            filingStatus={config.filingStatus}
-            year={year}
-          />
-
-          {annual.earnings.length > 0 ? (
-            <BreakdownCard
-              title="Earnings"
-              lines={annual.earnings}
-              total={annual.annualGrossPay}
-            />
-          ) : null}
-          {annual.taxes.length > 0 ? (
-            <BreakdownCard
-              title="Taxes"
-              lines={annual.taxes}
-              total={annual.annualTotalTaxes}
-              negative
-              footer={`Effective rate ${(annual.effectiveTaxRate * 100).toFixed(1)}%`}
-            />
-          ) : null}
-          {annual.preTaxDeductions.length > 0 ? (
-            <BreakdownCard
-              title="Pre-Tax Deductions"
-              lines={annual.preTaxDeductions}
-              total={annual.annualPreTaxDeductions}
-              negative
-            />
-          ) : null}
-          {annual.postTaxDeductions.length > 0 ? (
-            <BreakdownCard
-              title="Post-Tax Deductions"
-              lines={annual.postTaxDeductions}
-              total={annual.annualPostTaxDeductions}
-              negative
-            />
-          ) : null}
-          {annual.employerContributions.length > 0 ? (
-            <BreakdownCard
-              title="Employer Contributions"
-              lines={annual.employerContributions}
-              total={annual.employerContributions.reduce(
-                (s, l) => s + l.amount,
-                0,
-              )}
-            />
-          ) : null}
-          </CollapsibleSection>
-        </>
-      )}
-
-      {statsView === "ytd" ? (
-        <>
-      <CollapsibleSection
-        title="Paycheck Schedule"
-        summary="Pay frequency and first payday"
-        defaultOpen={!canDetectMissing}
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="label" htmlFor="summary-pay-freq">
-              Pay frequency
-            </label>
-            <select
-              id="summary-pay-freq"
-              className="input"
-              value={config.payFrequency}
-              onChange={(e) =>
-                setConfig((c) => ({
-                  ...c,
-                  payFrequency: e.target.value as PayFrequency,
-                }))
-              }
-            >
-              {(Object.keys(PAY_FREQUENCY_LABELS) as PayFrequency[]).map(
-                (f) => (
-                  <option key={f} value={f}>
-                    {PAY_FREQUENCY_LABELS[f]}
-                  </option>
-                ),
-              )}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="summary-first-payday">
-              First payday of year
-            </label>
-            <input
-              id="summary-first-payday"
-              className="input"
-              type="date"
-              value={
-                config.firstPaydayOfYearMillis
-                  ? formatIsoDate(config.firstPaydayOfYearMillis)
-                  : ""
-              }
-              onChange={(e) =>
-                setConfig((c) => ({
-                  ...c,
-                  firstPaydayOfYearMillis: parseIsoDate(e.target.value),
-                }))
-              }
-            />
-          </div>
-        </div>
-        <p className="text-xs text-muted">
-          {config.payFrequency === "WEEKLY" ||
-          config.payFrequency === "BIWEEKLY"
-            ? "Pay frequency and first payday are required for weekly and biweekly schedules. Logged paychecks on matching dates are recognized automatically."
-            : "Pay frequency drives YTD counting and Model calculations. First payday improves monthly estimates."}
-        </p>
-      </CollapsibleSection>
-
-      <section className="card p-5">
-        <div className="flex items-start justify-between gap-3">
-          <h2 className="section-title">Paycheck Log</h2>
-          <button
-            type="button"
-            className="btn-ghost text-xs sm:text-sm shrink-0"
-            onClick={onGenerateMissingLogs}
-            disabled={
-              generatingLogs ||
-              missingPaydays.length === 0 ||
-              !canDetectMissing ||
-              calc.grossPay <= 0
-            }
-            title={
-              !canDetectMissing
-                ? "Set pay frequency and first payday to detect missing checks"
-                : calc.grossPay <= 0
-                  ? "Set your pay rate before generating estimates"
-                  : missingPaydays.length === 0
-                    ? "No missing paychecks for this year"
-                    : `Add ${missingPaydays.length} estimated paycheck${missingPaydays.length === 1 ? "" : "s"} from calculator`
-            }
-          >
-            {generatingLogs
-              ? "Generating…"
-              : `Generate missing${missingPaydays.length > 0 ? ` (${missingPaydays.length})` : ""}`}
-          </button>
-        </div>
-        <p className="text-sm text-muted mt-1">
-          <span className="text-body font-medium">{ytd.scheduledPaychecksYtd}</span>{" "}
-          paycheck{ytd.scheduledPaychecksYtd === 1 ? "" : "s"} received ·{" "}
-          <span className="text-body font-medium">{ytd.scheduledPaychecksInYear}</span>{" "}
-          expected this year
-          {ytd.remainingPaychecks > 0 ? (
-            <>
-              {" "}
-              ·{" "}
-              <span className="text-body font-medium">{ytd.remainingPaychecks}</span>{" "}
-              remaining
-            </>
-          ) : null}
-        </p>
-        {logs.length === 0 && missingPaydays.length === 0 ? (
-          <p className="text-sm text-muted mt-1">
-            {canDetectMissing
-              ? "No paychecks logged for this year yet. Log your first paycheck to track actual earnings."
-              : "No paychecks logged for this year yet. Set your first payday of the year above to track missing checks."}
-          </p>
-        ) : (
-          <>
-            {missingPaydays.length > 0 ? (
-              <div className="mt-3 mb-4">
-                <p className="text-sm font-medium text-warn">
-                  {missingPaydays.length} missing paycheck
-                  {missingPaydays.length === 1 ? "" : "s"}
-                </p>
-                <ul className="space-y-2 mt-2">
-                  {missingPaydays.map((payday) => (
-                    <li
-                      key={payday}
-                      className="flex items-center justify-between gap-3 py-2 divider-line last:border-0"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-body font-medium">
-                          {formatIsoDate(payday)}
-                        </p>
-                        <p className="text-xs text-muted">Not logged</p>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn-ghost text-xs py-1 px-2 shrink-0"
-                        onClick={() => onLogMissingPaycheck(payday)}
-                      >
-                        Log
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {logs.length > 0 ? (
-              <>
-                {missingPaydays.length > 0 ? (
-                  <p className="text-sm font-medium text-muted mt-3 mb-2">Logged</p>
-                ) : null}
-                <ul className={clsx("space-y-2", missingPaydays.length === 0 && "mt-3")}>
-                  {logs.map((entry) => (
-                    <li
-                      key={entry.id}
-                      className="flex items-center justify-between gap-3 py-2 divider-line last:border-0"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-body font-medium">
-                          {formatIsoDate(entry.payDate)}
-                        </p>
-                        <p className="text-xs text-muted truncate">
-                          Gross {formatUsd(entry.grossPay)}
-                          {entry.overtimeHours
-                            ? ` · ${entry.overtimeHours} OT hrs`
-                            : ""}
-                          {entry.autoGenerated ? " · Estimated" : ""}
-                          {entry.notes ? ` · ${entry.notes}` : ""}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0 flex items-center gap-2">
-                        <p className="money text-base">{formatUsd(entry.netPay)}</p>
-                        <button
-                          type="button"
-                          className="btn-ghost text-xs py-1 px-2"
-                          onClick={() => onEditLog(entry)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost text-xs py-1 px-2 text-error"
-                          onClick={() => onDeleteLog(entry.id)}
-                        >
-                          Del
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </>
-        )}
-      </section>
-
-      <CollapsibleSection
-        title="Pay setup"
-        summary="Raises and direct deposits"
-        bare
-      >
-        <PayRateHistorySection
-          payType={config.payType}
-          history={config.payRateHistory ?? []}
-          onChange={(list) => setConfig((c) => ({ ...c, payRateHistory: list }))}
-          inferred={inferredPayRates}
-          year={year}
-        />
-
-        <DirectDepositsSection
-          deposits={config.directDeposits}
-          allocations={calc.depositAllocations}
-          netPay={calc.netPay}
-          onChange={(list) => setConfig((c) => ({ ...c, directDeposits: list }))}
-        />
-      </CollapsibleSection>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
-function WhatIfView({
-  config,
-  calc,
-  setConfig,
-  annualOvertimeHours,
-  projection,
-  baseline,
-  onOvertimeChange,
-  currentEffectiveRate,
-  whatIfPayRate,
-  onPayRateChange,
-  onResetPayRate,
-  whatIfDeposits,
-  whatIfDepositAllocations,
-  whatIfDepositsCustomized,
-  onWhatIfDepositsChange,
-  onResetWhatIfDeposits,
-  onLogPaycheck,
-}: {
-  config: ReturnType<typeof useSalaryData>["config"];
-  calc: ReturnType<typeof useSalaryData>["calculation"];
-  setConfig: ReturnType<typeof useSalaryData>["setConfig"];
-  annualOvertimeHours: number;
-  projection: ReturnType<typeof useSalaryData>["annualProjection"];
-  baseline: ReturnType<typeof useSalaryData>["annualBaseline"];
-  onOvertimeChange: (hours: number) => void;
-  currentEffectiveRate: ReturnType<typeof useSalaryData>["currentEffectiveRate"];
-  whatIfPayRate: ReturnType<typeof useSalaryData>["whatIfPayRate"];
-  onPayRateChange: ReturnType<typeof useSalaryData>["setWhatIfPayRate"];
-  onResetPayRate: ReturnType<typeof useSalaryData>["resetWhatIfPayRate"];
-  whatIfDeposits: DirectDeposit[];
-  whatIfDepositAllocations: ReturnType<
-    typeof useSalaryData
-  >["whatIfDepositAllocations"];
-  whatIfDepositsCustomized: boolean;
-  onWhatIfDepositsChange: (deposits: DirectDeposit[]) => void;
-  onResetWhatIfDeposits: () => void;
-  onLogPaycheck: () => void;
-}) {
-  const otDelta = projection.annualOvertimePay - baseline.annualOvertimePay;
-  const payRateFromLogs = (config.paycheckLog ?? []).length > 0;
-
-  return (
-    <div className="space-y-4">
-      <section className="card-quiet p-4 text-sm text-muted">
-        <p>
-          Changes here are hypothetical — they do not affect your Summary
-          projections until you log real paychecks or update saved settings.
-        </p>
-      </section>
-
-      <section className="card p-5 bg-dollar-gradient text-center">
-        <p className="text-xs tracking-wider text-muted font-medium">
-          Modeled Net (This Period)
-        </p>
-        <p className="money text-3xl mt-1">{formatUsd(calc.netPay)}</p>
-        <div className="mt-4 flex justify-center gap-6 text-sm">
-          <div>
-            <p className="text-muted text-xs">Gross</p>
-            <p className="money">{formatUsd(calc.grossPay)}</p>
-          </div>
-          <div>
-            <p className="text-muted text-xs">Taxes</p>
-            <p className="money">{formatUsd(calc.totalTaxes)}</p>
-          </div>
-          <div>
-            <p className="text-muted text-xs">Modeled annual net</p>
-            <p className="money">{formatUsd(projection.annualNetPay)}</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          className="btn-primary text-sm mt-4"
-          onClick={onLogPaycheck}
-        >
-          Log this paycheck
-        </button>
-      </section>
-
-      <section className="card p-5 space-y-4">
-        <h2 className="section-title">Pay Rate & Hours</h2>
-        <div className="flex gap-2">
-          {(Object.keys(PAY_TYPE_LABELS) as PayType[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setConfig((c) => ({ ...c, payType: t }))}
-              className={clsx(
-                "flex-1",
-                config.payType === t ? "filter-chip-active" : "filter-chip",
-              )}
-            >
-              {PAY_TYPE_LABELS[t]}
-            </button>
-          ))}
-        </div>
-        <div className="space-y-1">
-          {config.payType === "SALARY" ? (
-            <NumberField
-              label="Annual salary"
-              value={
-                payRateFromLogs
-                  ? (whatIfPayRate?.annualSalary ?? currentEffectiveRate.annualSalary)
-                  : (config.annualSalary ?? 0)
-              }
-              onChange={(v) =>
-                payRateFromLogs
-                  ? onPayRateChange({ annualSalary: v })
-                  : setConfig((c) => ({ ...c, annualSalary: v }))
-              }
-              money
-            />
-          ) : (
-            <NumberField
-              label="Hourly rate"
-              value={
-                payRateFromLogs
-                  ? (whatIfPayRate?.hourlyRate ?? currentEffectiveRate.hourlyRate)
-                  : config.hourlyRate
-              }
-              onChange={(v) =>
-                payRateFromLogs
-                  ? onPayRateChange({ hourlyRate: v })
-                  : setConfig((c) => ({ ...c, hourlyRate: v }))
-              }
-              money
-            />
-          )}
-          {payRateFromLogs ? (
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-muted">
-                {whatIfPayRate
-                  ? "Custom rate — only affects this model."
-                  : "Autofilled from your most recent logged paycheck. Edit to model a different rate."}
-              </p>
-              {whatIfPayRate ? (
-                <button
-                  type="button"
-                  className="btn-ghost text-xs py-1 shrink-0"
-                  onClick={onResetPayRate}
-                >
-                  Use logged rate
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          {config.payType === "SALARY" ? null : (
-            <NumberField
-              label="Standard hours"
-              value={config.standardHoursPerPeriod}
-              onChange={(v) =>
-                setConfig((c) => ({ ...c, standardHoursPerPeriod: v }))
-              }
-            />
-          )}
-          <NumberField
-            label="OT hours"
-            value={config.overtimeHours}
-            onChange={(v) => setConfig((c) => ({ ...c, overtimeHours: v }))}
-          />
-        </div>
-        <NumberField
-          label="OT multiplier"
-          value={config.overtimeMultiplier}
-          onChange={(v) =>
-            setConfig((c) => ({ ...c, overtimeMultiplier: v }))
-          }
-        />
-        {calc.overtimePay > 0 ? (
-          <div className="flex justify-between text-sm">
-            <span className="text-muted">Regular pay</span>
-            <span className="money">{formatUsd(calc.regularPay)}</span>
-          </div>
-        ) : null}
-        {calc.overtimePay > 0 ? (
-          <div className="flex justify-between text-sm">
-            <span className="text-muted">Overtime pay</span>
-            <span className="money text-success">
-              {formatUsd(calc.overtimePay)}
-            </span>
-          </div>
-        ) : null}
-      </section>
-
-      <CollapsibleSection
-        title="Advanced modeling"
-        summary="Withholding, deductions, deposits, and annual OT"
-        bare
-      >
-      <section className="card p-5 space-y-3">
-        <h2 className="section-title">Withholding overrides</h2>
-        <p className="text-xs text-muted">
-          Filing status and state are set from the tax button above. Override any
-          rate % here to match your actual stub (leave blank for estimated
-          defaults).
-        </p>
-        <EditableTaxLine
-          label="Federal income tax"
-          amount={calc.federalTax}
-          defaultRate={calc.federalEffectiveRate}
-          customRate={config.taxOverrides.customFederalTaxRate}
-          exempt={config.taxOverrides.isExemptFromFederal}
-          onExemptChange={(v) => updateTaxOverrides(setConfig, { isExemptFromFederal: v })}
-          onRateChange={(v) =>
-            updateTaxOverrides(setConfig, { customFederalTaxRate: v })
-          }
-        />
-        <EditableTaxLine
-          label="State income tax"
-          amount={calc.stateTax}
-          defaultRate={calc.stateTaxRate}
-          customRate={config.taxOverrides.customStateTaxRate}
-          exempt={config.taxOverrides.isExemptFromState}
-          onExemptChange={(v) => updateTaxOverrides(setConfig, { isExemptFromState: v })}
-          onRateChange={(v) =>
-            updateTaxOverrides(setConfig, { customStateTaxRate: v })
-          }
-        />
-        <EditableTaxLine
-          label={config.county.trim() ? `${config.county} tax` : "County/local tax"}
-          amount={calc.countyTax}
-          defaultRate={calc.countyTaxRate}
-          customRate={config.taxOverrides.customCountyTaxRate}
-          exempt={config.taxOverrides.isExemptFromLocal}
-          onExemptChange={(v) => updateTaxOverrides(setConfig, { isExemptFromLocal: v })}
-          onRateChange={(v) =>
-            updateTaxOverrides(setConfig, { customCountyTaxRate: v })
-          }
-        />
-        <EditableTaxLine
-          label="Social Security"
-          amount={calc.socialSecurity}
-          defaultRate={calc.socialSecurityRate}
-          customRate={config.taxOverrides.customSocialSecurityRate}
-          onRateChange={(v) =>
-            updateTaxOverrides(setConfig, { customSocialSecurityRate: v })
-          }
-        />
-        <EditableTaxLine
-          label="Medicare"
-          amount={calc.medicare}
-          defaultRate={calc.medicareRate}
-          customRate={config.taxOverrides.customMedicareRate}
-          onRateChange={(v) =>
-            updateTaxOverrides(setConfig, { customMedicareRate: v })
-          }
-        />
-        <TaxLine label="Total taxes" amount={calc.totalTaxes} bold />
-        <p className="text-xs text-muted">
-          Effective rate: {formatPercent(calc.effectiveTaxRate)}
-        </p>
-      </section>
-
-      <DeductionsSection
-        title="Pre-Tax Deductions"
-        deductions={config.preTaxDeductions}
-        onChange={(list) =>
-          setConfig((c) => ({ ...c, preTaxDeductions: list }))
-        }
-        isPreTax
-      />
-      <DeductionsSection
-        title="Post-Tax Deductions"
-        deductions={config.postTaxDeductions}
-        onChange={(list) =>
-          setConfig((c) => ({ ...c, postTaxDeductions: list }))
-        }
-        isPreTax={false}
-      />
-
-      <DirectDepositsSection
-        deposits={whatIfDeposits}
-        allocations={whatIfDepositAllocations}
-        netPay={calc.netPay}
-        onChange={onWhatIfDepositsChange}
-        hint={
-          whatIfDepositsCustomized
-            ? "Custom projection splits — reset to match Summary anytime."
-            : "Mirrors your Summary splits until you change amounts or percentages here."
-        }
-        onReset={whatIfDepositsCustomized ? onResetWhatIfDeposits : undefined}
-      />
-
-      <section className="card p-5 space-y-3">
-        <h2 className="section-title">Annual Model</h2>
-        <p className="text-sm text-muted">
-          See how changes above would play out over a full year — useful for
-          modeling raises, bonus pay, or annual overtime.
-        </p>
-        <NumberField
-          label="OT hours for the year"
-          value={annualOvertimeHours}
-          onChange={onOvertimeChange}
-        />
-        {otDelta > 0 ? (
-          <p className="text-sm text-success">
-            +{formatUsd(otDelta)} gross from annual OT
-          </p>
-        ) : null}
-        <div className="grid grid-cols-2 gap-3 pt-1">
-          <Stat label="Modeled annual gross" value={formatUsd(projection.annualGrossPay)} />
-          <Stat label="Modeled annual net" value={formatUsd(projection.annualNetPay)} />
-          <Stat label="Modeled annual taxes" value={formatUsd(projection.annualTotalTaxes)} />
-          <Stat
-            label="Per paycheck net"
-            value={formatUsd(projection.perPaycheckNet)}
-          />
-        </div>
-      </section>
-
-      <BreakdownCard
-        title="Modeled Annual Taxes"
-        lines={[
-          { label: "Federal income tax", amount: projection.annualFederalTax },
-          { label: "State income tax", amount: projection.annualStateTax },
-          ...(projection.annualCountyTax > 0
-            ? [{ label: "County/local tax", amount: projection.annualCountyTax }]
-            : []),
-          { label: "Social Security", amount: projection.annualSocialSecurity },
-          { label: "Medicare", amount: projection.annualMedicare },
-        ]}
-        total={projection.annualTotalTaxes}
-        negative
-        footer={`Marginal federal ${formatPercent(
-          projection.marginalFederalRate,
-        )} · effective ${formatPercent(projection.effectiveTaxRate)}`}
-      />
-
-      {projection.preTaxDeductionBreakdown.length > 0 ? (
-        <BreakdownCard
-          title="Modeled Annual Pre-Tax Deductions"
-          lines={projection.preTaxDeductionBreakdown.map((l) => ({
-            label: l.name || "Pre-tax",
-            amount: l.amount,
-          }))}
-          total={projection.annualPreTaxDeductions}
-          negative
-        />
-      ) : null}
-      {projection.postTaxDeductionBreakdown.length > 0 ? (
-        <BreakdownCard
-          title="Modeled Annual Post-Tax Deductions"
-          lines={projection.postTaxDeductionBreakdown.map((l) => ({
-            label: l.name || "Post-tax",
-            amount: l.amount,
-          }))}
-          total={projection.annualPostTaxDeductions}
-          negative
-        />
-      ) : null}
-      </CollapsibleSection>
-    </div>
-  );
-}
-
-function PayRateHistorySection({
-  payType,
-  history,
-  onChange,
-  inferred,
-  year,
-}: {
-  payType: PayType;
-  history: PayRateChange[];
-  onChange: (list: PayRateChange[]) => void;
-  inferred?: ReturnType<typeof inferPayRatesFromLogs>;
-  year?: number;
-}) {
-  const sorted = [...history]
-    .filter((h) =>
-      year == null
-        ? true
-        : new Date(h.effectiveDate).getFullYear() === year ||
-          !h.id.startsWith("inferred-"),
-    )
-    .sort((a, b) => b.effectiveDate - a.effectiveDate);
-  const inferredById = new Map(
-    (inferred?.raises ?? []).map((r) => [r.id, r]),
-  );
-  const add = () => {
-    onChange([
-      ...history,
-      {
-        id: crypto.randomUUID(),
-        effectiveDate: Date.now(),
-        payType,
-        hourlyRate: payType === "HOURLY" ? 0 : undefined,
-        annualSalary: payType === "SALARY" ? 0 : undefined,
-        note: "",
-      },
-    ]);
-  };
-  const update = (id: string, patch: Partial<PayRateChange>) =>
-    onChange(history.map((h) => (h.id === id ? { ...h, ...patch } : h)));
-
-  return (
-    <section className="card p-5 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="section-title">Pay Rate History (Raises)</h2>
-        <button type="button" className="btn-ghost text-sm py-1" onClick={add}>
-          Add
-        </button>
-      </div>
-      <p className="text-sm text-muted">
-        Auto-filled from logged paychecks when regular pay increases. Starting
-        pay comes from your first paycheck of the year; later bumps become
-        raises with percent and per-paycheck change.
+    <div className="min-w-0">
+      <p className="flex justify-between gap-2 border-b border-outline py-1.5 font-semibold">
+        <span>{title}</span>
+        <span className="font-mono tabular-nums">{formatUsd(lines.reduce((s, l) => s + l.amount, 0))}</span>
       </p>
-      {inferred?.startingRate ? (
-        <div className="card-quiet p-3 text-sm space-y-1">
-          <p className="text-body font-medium">Starting pay ({year})</p>
-          <p className="text-muted">
-            From first paycheck on {formatIsoDate(inferred.startingRate.effectiveDate)}
-            :{" "}
-            <span className="money text-body">
-              {formatUsd(inferred.startingRate.regularGrossPerPaycheck)}
-            </span>{" "}
-            per paycheck
-            {inferred.startingRate.payType === "SALARY" ? (
-              <>
-                {" "}
-                ·{" "}
-                <span className="money text-body">
-                  {formatUsd(inferred.startingRate.annualSalary ?? 0)}
-                </span>{" "}
-                annual
-              </>
-            ) : (
-              <>
-                {" "}
-                ·{" "}
-                <span className="money text-body">
-                  {formatUsd(inferred.startingRate.hourlyRate)}
-                </span>
-                /hr
-              </>
-            )}
-          </p>
-        </div>
-      ) : null}
-      {sorted.length === 0 ? null : (
-        <ul className="space-y-3">
-          {sorted.map((h) => {
-            const inferredRaise = inferredById.get(h.id);
-            return (
-            <li key={h.id} className="space-y-2 pb-3 divider-line last:border-0">
-              {inferredRaise ? (
-                <p className="text-xs text-success font-medium">
-                  +{inferredRaise.percentIncrease.toFixed(1)}% raise · +
-                  {formatUsd(inferredRaise.perPaycheckIncrease)} per paycheck
-                </p>
-              ) : null}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="label">Effective date</label>
-                  <input
-                    className="input"
-                    type="date"
-                    value={
-                      h.effectiveDate ? formatIsoDate(h.effectiveDate) : ""
-                    }
-                    onChange={(e) =>
-                      update(h.id, {
-                        effectiveDate:
-                          parseIsoDate(e.target.value) ?? h.effectiveDate,
-                      })
-                    }
-                  />
-                </div>
-                <NumberField
-                  label={h.payType === "SALARY" ? "Annual salary" : "Hourly rate"}
-                  value={
-                    h.payType === "SALARY"
-                      ? (h.annualSalary ?? 0)
-                      : (h.hourlyRate ?? 0)
-                  }
-                  onChange={(v) =>
-                    update(
-                      h.id,
-                      h.payType === "SALARY"
-                        ? { annualSalary: v }
-                        : { hourlyRate: v },
-                    )
-                  }
-                  money
-                />
-              </div>
-              <input
-                className="input text-sm"
-                value={h.note ?? ""}
-                onChange={(e) => update(h.id, { note: e.target.value })}
-                placeholder="Note (e.g. annual merit raise)"
-              />
-              <button
-                type="button"
-                className="btn-ghost text-xs text-error py-1"
-                onClick={() => onChange(history.filter((x) => x.id !== h.id))}
-              >
-                Remove
-              </button>
-            </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function updateTaxOverrides(
-  setConfig: ReturnType<typeof useSalaryData>["setConfig"],
-  patch: Partial<TaxOverrides>,
-) {
-  setConfig((c) => ({
-    ...c,
-    taxOverrides: { ...c.taxOverrides, ...patch },
-  }));
-}
-
-function EditableTaxLine({
-  label,
-  amount,
-  defaultRate,
-  customRate,
-  exempt,
-  onExemptChange,
-  onRateChange,
-}: {
-  label: string;
-  amount: number;
-  defaultRate: number;
-  customRate?: number | null;
-  exempt?: boolean;
-  onExemptChange?: (exempt: boolean) => void;
-  onRateChange: (rate: number | null) => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2 text-sm py-1">
-      <div className="min-w-0">
-        <span className="text-muted">{label}</span>
-        {onExemptChange ? (
-          <label className="flex items-center gap-1.5 text-xs text-muted mt-0.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(exempt)}
-              onChange={(e) => onExemptChange(e.target.checked)}
-            />
-            Exempt
-          </label>
-        ) : null}
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="money">{formatUsd(amount)}</span>
-        <PercentRateInput
-          className="input w-20 text-xs py-1"
-          defaultRate={defaultRate}
-          value={customRate}
-          disabled={exempt}
-          onChange={onRateChange}
-          aria-label={`${label} override rate`}
-        />
-      </div>
-    </div>
-  );
-}
-
-function depositSplitLabel(d: DirectDeposit): string {
-  if (d.isRemainder) return "Remainder";
-  if (d.isPercentage) return `${d.amount}% of net`;
-  return formatUsd(d.amount);
-}
-
-function DirectDepositsSection({
-  deposits,
-  allocations,
-  netPay,
-  onChange,
-  hint,
-  onReset,
-}: {
-  deposits: DirectDeposit[];
-  allocations: ReturnType<typeof useSalaryData>["calculation"]["depositAllocations"];
-  netPay: number;
-  onChange: (list: DirectDeposit[]) => void;
-  hint?: string;
-  onReset?: () => void;
-}) {
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [editingDeposit, setEditingDeposit] = useState<DirectDeposit | null>(
-    null,
-  );
-
-  const allocationById = new Map(
-    allocations.map((a) => [a.deposit.id, a.calculatedAmount]),
-  );
-  const allocatedSum = allocations.reduce((s, a) => s + a.calculatedAmount, 0);
-  const unallocated = netPay - allocatedSum;
-
-  const openAdd = () => {
-    setEditingDeposit(null);
-    setSheetOpen(true);
-  };
-
-  const openEdit = (deposit: DirectDeposit) => {
-    setEditingDeposit(deposit);
-    setSheetOpen(true);
-  };
-
-  const closeSheet = () => {
-    setSheetOpen(false);
-    setEditingDeposit(null);
-  };
-
-  const saveDeposit = (draft: DirectDeposit) => {
-    const exists = deposits.some((d) => d.id === draft.id);
-    let next = exists
-      ? deposits.map((d) => (d.id === draft.id ? draft : d))
-      : [...deposits, { ...draft, sortOrder: deposits.length }];
-
-    if (draft.isRemainder) {
-      next = next.map((d) => ({
-        ...d,
-        isRemainder: d.id === draft.id,
-      }));
-    }
-
-    onChange(next);
-    closeSheet();
-  };
-
-  const removeDeposit = (id: string) => {
-    onChange(deposits.filter((d) => d.id !== id));
-  };
-
-  const sorted = [...deposits].sort((a, b) => a.sortOrder - b.sortOrder);
-
-  return (
-    <section className="card p-5 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="section-title">Direct Deposits</h2>
-        <div className="flex items-center gap-2 shrink-0">
-          {onReset ? (
-            <button
-              type="button"
-              className="btn-ghost text-xs py-1"
-              onClick={onReset}
-            >
-              Reset to Summary
-            </button>
-          ) : null}
-          <button type="button" className="btn-ghost text-sm py-1" onClick={openAdd}>
-            Add
-          </button>
-        </div>
-      </div>
-      {hint ? <p className="text-xs text-muted">{hint}</p> : null}
-      {sorted.length === 0 ? (
-        <p className="text-sm text-muted">
-          Split take-home pay across accounts (percent, fixed amount, or
-          remainder).
-        </p>
-      ) : (
-        <ul className="space-y-2">
-          {sorted.map((d) => {
-            const amount = allocationById.get(d.id);
-            return (
-              <li
-                key={d.id}
-                className="flex items-center justify-between gap-3 py-2 divider-line last:border-0"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-body font-medium truncate">
-                    {d.accountName || "Untitled account"}
-                  </p>
-                  <p className="text-xs text-muted truncate">
-                    {[d.bankName, depositSplitLabel(d)]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {amount != null ? (
-                    <span className="money text-base">{formatUsd(amount)}</span>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn-ghost text-xs py-1 px-2"
-                    onClick={() => openEdit(d)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost text-xs py-1 px-2 text-error"
-                    onClick={() => removeDeposit(d.id)}
-                  >
-                    Del
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-          {unallocated > 0.01 ? (
-            <li className="flex items-center justify-between gap-3 py-2 border-t border-outline">
-              <p className="text-sm font-medium text-warn">Unallocated</p>
-              <span className="money text-warn">{formatUsd(unallocated)}</span>
-            </li>
-          ) : null}
-        </ul>
-      )}
-
-      <DirectDepositSheet
-        open={sheetOpen}
-        deposit={editingDeposit}
-        depositCount={deposits.length}
-        onClose={closeSheet}
-        onSave={saveDeposit}
-      />
-    </section>
-  );
-}
-
-function FederalTaxReturnSection({
-  projection,
-  filingStatus,
-  year,
-}: {
-  projection: FederalTaxReturnProjection;
-  filingStatus: keyof typeof FILING_STATUS_LABELS;
-  year: number;
-}) {
-  const tableYear = taxTableYear(year);
-  if (projection.annualGross <= 0) {
-    return (
-      <section className="card p-5">
-        <h2 className="section-title">Projected Federal Return</h2>
-        <p className="text-sm text-muted mt-1">
-          Set your pay rate and tax info to estimate federal withholding vs tax
-          owed.
-        </p>
-      </section>
-    );
-  }
-
-  const refund = projection.refundOrBalance;
-  const outcome =
-    refund > 1
-      ? { label: "Estimated refund", amount: refund, positive: true }
-      : refund < -1
-        ? { label: "Estimated balance due", amount: Math.abs(refund), positive: false }
-        : { label: "On track", amount: 0, positive: true };
-
-  return (
-    <section className="card p-5">
-      <h2 className="section-title">Projected Federal Return</h2>
-      <p className="text-sm text-muted mt-1">
-        W-2 estimate for {FILING_STATUS_LABELS[filingStatus]} using {tableYear}{" "}
-        federal brackets and the standard deduction
-        {tableYear !== year ? ` (${year} figures aren't published yet)` : ""}.
-        Excludes credits (child tax credit, etc.), other income, and itemized
-        deductions.
-      </p>
-      {projection.paychecksMissingFederalLine > 0 ? (
-        <p className="text-sm text-error mt-2">
-          {projection.paychecksMissingFederalLine} logged paycheck
-          {projection.paychecksMissingFederalLine === 1 ? " has" : "s have"} taxes
-          but no line recognized as federal income tax, so withholding is
-          undercounted. Label it like "Federal income tax" or "FITW".
-        </p>
-      ) : null}
-
-      <div className="mt-4 card-quiet p-4 text-center">
-        <p className="text-xs text-muted tracking-wide uppercase">
-          {outcome.label}
-        </p>
-        {outcome.amount > 0 ? (
-          <p
-            className={clsx(
-              "money text-3xl mt-1",
-              outcome.positive ? "text-primary" : "text-error",
-            )}
-          >
-            {formatUsd(outcome.amount)}
-          </p>
-        ) : (
-          <p className="money text-3xl mt-1 text-primary">—</p>
-        )}
-      </div>
-
-      <div className="mt-4 space-y-2">
-        <ReturnLine label="Projected wages" amount={projection.annualGross} />
-        {projection.annualPreTaxDeductions > 0 ? (
-          <ReturnLine
-            label="Pre-tax deductions"
-            amount={projection.annualPreTaxDeductions}
-            negative
-          />
-        ) : null}
-        <ReturnLine
-          label="Adjusted gross income"
-          amount={projection.adjustedGrossIncome}
-          bold
-        />
-        <ReturnLine
-          label={`Standard deduction (${FILING_STATUS_LABELS[filingStatus]})`}
-          amount={projection.standardDeduction}
-          negative
-        />
-        {projection.overtimeDeduction > 0 ? (
-          <ReturnLine
-            label="Overtime premium deduction"
-            amount={projection.overtimeDeduction}
-            negative
-          />
-        ) : null}
-        <ReturnLine
-          label="Federal taxable income"
-          amount={projection.federalTaxableIncome}
-          bold
-        />
-        <div className="border-t border-outline pt-2 mt-2 space-y-2">
-          <ReturnLine
-            label="Estimated federal tax owed"
-            amount={projection.estimatedFederalTaxOwed}
-          />
-          <ReturnLine
-            label="Federal tax withheld"
-            amount={projection.federalWithheld}
-          />
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function ReturnLine({
-  label,
-  amount,
-  negative = false,
-  bold = false,
-}: {
-  label: string;
-  amount: number;
-  negative?: boolean;
-  bold?: boolean;
-}) {
-  return (
-    <div className="flex justify-between gap-2 text-sm">
-      <span className={bold ? "text-body font-medium" : "text-muted"}>
-        {label}
-      </span>
-      <span
-        className={clsx(
-          "money shrink-0",
-          bold && "font-semibold",
-          negative && amount > 0 && "text-error",
-        )}
-      >
-        {negative && amount > 0 ? "−" : ""}
-        {formatUsd(amount)}
-      </span>
-    </div>
-  );
-}
-
-function BreakdownCard({
-  title,
-  lines,
-  total,
-  negative = false,
-  footer,
-}: {
-  title: string;
-  lines: YtdBreakdownLine[];
-  total: number;
-  negative?: boolean;
-  footer?: string;
-}) {
-  if (lines.length === 0) return null;
-  return (
-    <section className="card p-5">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="section-title">{title}</h2>
-        <span className={clsx("money font-semibold", negative && "text-error")}>
-          {negative ? "−" : ""}
-          {formatUsd(total)}
-        </span>
-      </div>
-      <ul className="mt-3 space-y-1.5">
-        {lines.map((line) => (
-          <li
-            key={line.label}
-            className="flex items-center justify-between gap-2 text-sm"
-          >
-            <span className="text-muted truncate">
-              {line.label}
-              {line.hours ? (
-                <span className="text-xs"> · {line.hours.toFixed(1)} hrs</span>
-              ) : null}
-            </span>
-            <span className={clsx("money shrink-0", negative && "text-error")}>
-              {negative ? "−" : ""}
-              {formatUsd(line.amount)}
-            </span>
+      <ul className="divide-y divide-[var(--fl-chart-grid)] text-sm">
+        {lines.map((l, i) => (
+          <li key={i} className="flex justify-between gap-2 py-1.5">
+            <span className="min-w-0 truncate" title={l.label}>{l.label}{l.hours ? <span className="text-muted">, {l.hours} h</span> : null}</span>
+            <span className="font-mono tabular-nums">{formatUsd(l.amount)}</span>
           </li>
         ))}
       </ul>
-      {footer ? (
-        <p className="text-xs text-muted mt-3 border-t border-outline pt-2">
-          {footer}
+    </div>
+  );
+}
+
+/** The last paycheck logged, or the one to expect when none is. */
+function LatestPaycheck({ config, calculation, onOpen, className }: { config: SalaryConfig; calculation: ReturnType<typeof useSalaryData>["calculation"]; onOpen: (e: PaycheckLogEntry) => void; className?: string }) {
+  const last = (config.paycheckLog ?? []).reduce<PaycheckLogEntry | null>((a, e) => (!a || e.payDate > a.payDate ? e : a), null);
+  const expected = last ? null : lineItemsFromCalculation(calculation, config.overtimeHours);
+  const earnings: Line[] = last ? entryEarnings(last) : expected!.earnings;
+  const taxes: Line[] = last ? entryTaxes(last) : expected!.taxes;
+  const deductions: Line[] = last ? [...entryPreTax(last), ...entryPostTax(last)] : [...expected!.preTaxDeductions, ...expected!.postTaxDeductions];
+  const net = last ? last.netPay : calculation.netPay;
+  const gross = last ? last.grossPay : calculation.grossPay;
+  const sum = (lines: Line[]) => lines.reduce((s, l) => s + l.amount, 0);
+  return (
+    <Panel title={last ? `${dayName(last.payDate, new Date(last.payDate).getFullYear() !== new Date().getFullYear())} paycheck` : "A paycheck, estimated"} right={last ? <button type="button" className="text-sm text-accent hover:underline" onClick={() => onOpen(last)}>Open paycheck</button> : null} className={className}>
+      <p className="flex flex-wrap items-baseline gap-x-3">
+        <span className="text-3xl font-semibold tabular-nums">{formatUsd(net)}</span>
+        <span className="text-muted">take-home from {formatUsd(gross)}</span>
+      </p>
+      <SplitBar
+        parts={[
+          { label: "Take-home", value: net, color: "var(--fl-chart-1)" },
+          { label: "Taxes", value: sum(taxes), color: "var(--fl-chart-5)" },
+          { label: "Deductions", value: sum(deductions), color: "var(--fl-chart-2)" },
+        ]}
+      />
+      <div className="grid gap-x-7 gap-y-4 sm:grid-cols-3 pt-1">
+        <Lines title="Gross" lines={earnings} />
+        <Lines title="Taxes" lines={taxes} />
+        <Lines title="Deductions" lines={deductions} />
+      </div>
+      {calculation.depositAllocations.length > 1 ? (
+        <p className="text-sm text-muted">
+          Goes to {calculation.depositAllocations.map((a) => `${a.deposit.accountName} ${formatUsd(a.calculatedAmount)}`).join(", ")}{last ? " at your usual pay" : ""}.
         </p>
       ) : null}
-    </section>
+    </Panel>
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function WhatIf({ config, now, className }: { config: SalaryConfig; now: number; className?: string }) {
+  const [trial, setTrial] = useState<PayTrial>({});
+  const rate = useMemo(() => effectiveRateAt(config, now), [config, now]);
+  const today = useMemo(() => tryPay(config, {}, now), [config, now]);
+  const tried = useMemo(() => tryPay(config, trial, now), [config, trial, now]);
+  const salaried = rate.payType === "SALARY";
+  const pay = salaried ? rate.annualSalary : rate.hourlyRate;
+  // The slider's ends stay put while it moves, on whole steps around today's pay.
+  const step = salaried ? 500 : 0.25;
+  const low = Math.floor((pay * 0.8) / step) * step;
+  const high = Math.ceil((pay * 1.5) / step) * step;
+  const retirement = retirementPercent(config, today.grossPay);
+  const diff = tried.netPay - today.netPay;
+  const signed = (n: number) => `${n > 0.004 ? "+" : ""}${formatUsd(Math.abs(n) < 0.005 ? 0 : n)}`;
+  const changed = Object.keys(trial).length > 0;
   return (
-    <div className="card-quiet p-4">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="money text-xl mt-1">{value}</p>
-    </div>
-  );
-}
-
-function TaxLine({
-  label,
-  amount,
-  bold = false,
-}: {
-  label: string;
-  amount: number;
-  bold?: boolean;
-}) {
-  return (
-    <div className="flex justify-between text-sm">
-      <span className={bold ? "text-body font-medium" : "text-muted"}>
-        {label}
-      </span>
-      <span className={clsx("money", bold && "font-semibold")}>
-        {formatUsd(amount)}
-      </span>
-    </div>
-  );
-}
-
-function decimalDisplayValue(n: number): string {
-  return n === 0 ? "" : String(n);
-}
-
-function percentDisplayValue(rate: number | null | undefined): string {
-  if (rate == null) return "";
-  const pct = rate * 100;
-  return pct === 0 ? "" : String(pct);
-}
-
-function PercentRateInput({
-  value,
-  onChange,
-  defaultRate,
-  disabled,
-  className,
-  "aria-label": ariaLabel,
-}: {
-  value: number | null | undefined;
-  onChange: (rate: number | null) => void;
-  defaultRate: number;
-  disabled?: boolean;
-  className?: string;
-  "aria-label"?: string;
-}) {
-  const [text, setText] = useState(() => percentDisplayValue(value));
-
-  useEffect(() => {
-    setText((prev) => {
-      const parsed = Number.parseFloat(prev);
-      if (
-        prev !== "" &&
-        prev !== "." &&
-        Number.isFinite(parsed) &&
-        value != null &&
-        Math.abs(parsed / 100 - value) < 1e-9
-      ) {
-        return prev;
-      }
-      if (prev === "" && (value == null || value === 0)) return prev;
-      return percentDisplayValue(value);
-    });
-  }, [value]);
-
-  return (
-    <input
-      className={className}
-      inputMode="decimal"
-      placeholder={`${(defaultRate * 100).toFixed(1)}%`}
-      value={text}
-      disabled={disabled}
-      aria-label={ariaLabel}
-      onChange={(e) => {
-        const raw = e.target.value;
-        if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) return;
-        setText(raw);
-        if (raw === "" || raw === ".") {
-          onChange(null);
-          return;
-        }
-        const n = Number.parseFloat(raw);
-        if (Number.isFinite(n)) onChange(n / 100);
-      }}
-      onBlur={() => {
-        if (text === "" || text === ".") {
-          setText("");
-          onChange(null);
-          return;
-        }
-        const n = Number.parseFloat(text);
-        if (Number.isFinite(n)) {
-          onChange(n / 100);
-          setText(String(n));
-        } else {
-          setText("");
-          onChange(null);
-        }
-      }}
-    />
-  );
-}
-
-function DecimalInput({
-  value,
-  onChange,
-  className,
-  placeholder,
-}: {
-  value: number;
-  onChange: (n: number) => void;
-  className?: string;
-  placeholder?: string;
-}) {
-  const [text, setText] = useState(() => decimalDisplayValue(value));
-
-  useEffect(() => {
-    setText((prev) => {
-      const parsed = Number.parseFloat(prev);
-      if (prev !== "" && prev !== "." && Number.isFinite(parsed) && parsed === value) {
-        return prev;
-      }
-      return decimalDisplayValue(value);
-    });
-  }, [value]);
-
-  return (
-    <input
-      className={className}
-      inputMode="decimal"
-      placeholder={placeholder}
-      value={text}
-      onChange={(e) => {
-        const raw = e.target.value;
-        if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) return;
-        setText(raw);
-        if (raw === "" || raw === ".") {
-          onChange(0);
-          return;
-        }
-        const n = Number.parseFloat(raw);
-        if (Number.isFinite(n)) onChange(n);
-      }}
-      onBlur={() => {
-        const n = Number.parseFloat(text);
-        setText(Number.isFinite(n) ? String(n) : "");
-        if (Number.isFinite(n)) onChange(n);
-        else onChange(0);
-      }}
-    />
-  );
-}
-
-function NumberField({
-  label,
-  value,
-  onChange,
-  money = false,
-}: {
-  label: string;
-  value: number;
-  onChange: (v: number) => void;
-  money?: boolean;
-}) {
-  return (
-    <div>
-      <label className="label">{label}</label>
-      <DecimalInput
-        className={clsx("input", money && "money")}
-        value={value}
-        onChange={onChange}
+    <Panel title="What if" note="Nothing here is saved." right={changed ? <button type="button" className="text-sm text-accent hover:underline" onClick={() => setTrial({})}>Reset</button> : null} className={className}>
+      <Slider id="try-rate" label={salaried ? "Salary" : "Hourly rate"} text={formatUsd(trial.rate ?? pay)} value={trial.rate ?? pay} min={low} max={high} step={step} onChange={(n) => setTrial((t) => ({ ...t, rate: n }))} />
+      <Slider id="try-overtime" label="Overtime a paycheck" text={`${trial.overtime ?? config.overtimeHours} hours`} value={trial.overtime ?? config.overtimeHours} max={Math.max(40, config.overtimeHours)} step={1} onChange={(n) => setTrial((t) => ({ ...t, overtime: n }))} />
+      <Slider id="try-retirement" label="401(k)" text={`${Number((trial.retirement ?? retirement).toFixed(1))}%`} value={trial.retirement ?? retirement} max={Math.max(25, Math.ceil(retirement))} step={0.5} onChange={(n) => setTrial((t) => ({ ...t, retirement: n }))} />
+      <StatList
+        rows={[
+          { label: "Take-home", value: formatUsd(tried.netPay) },
+          { label: "Against today", value: signed(diff) },
+          { label: "Over a year", value: signed(diff * PERIODS_PER_YEAR[config.payFrequency]) },
+          { label: "Taxes", value: formatUsd(tried.totalTaxes) },
+        ]}
       />
-    </div>
+    </Panel>
   );
 }
 
-function DeductionRow({
-  deduction,
-  isPreTax,
-  autoFocusName,
-  onNameFocused,
-  onChange,
-  onRemove,
-}: {
-  deduction: ReturnType<
-    typeof useSalaryData
-  >["config"]["preTaxDeductions"][number];
-  isPreTax: boolean;
-  autoFocusName: boolean;
-  onNameFocused: () => void;
-  onChange: (next: ReturnType<
-    typeof useSalaryData
-  >["config"]["preTaxDeductions"][number]) => void;
-  onRemove: () => void;
+const FIRST_ROWS = 8;
+
+function PaycheckLog({ logs, missing, canGenerate, saving, onOpen, onLog, onDelete, onGenerate, className }: {
+  logs: PaycheckLogEntry[];
+  missing: number[];
+  canGenerate: boolean;
+  saving: boolean;
+  onOpen: (e: PaycheckLogEntry) => void;
+  onLog: (day: number) => void;
+  onDelete: (e: PaycheckLogEntry) => void;
+  onGenerate: () => void;
+  className?: string;
 }) {
-  const nameRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!autoFocusName) return;
-    nameRef.current?.focus();
-    onNameFocused();
-  }, [autoFocusName, onNameFocused]);
-
+  const [all, setAll] = useState(false);
+  const rows = [...missing.map((date) => ({ date, entry: null })), ...logs.map((entry) => ({ date: entry.payDate, entry }))].sort((a, b) => b.date - a.date);
+  const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   return (
-    <li className="space-y-2 pb-3 divider-line last:border-0">
-      <input
-        ref={nameRef}
-        className="input"
-        value={deduction.name}
-        onChange={(e) => onChange({ ...deduction, name: e.target.value })}
-        placeholder={isPreTax ? "e.g. 401(k)" : "e.g. Union dues"}
-      />
-      {isPreTax ? (
-        <label className="block space-y-1">
-          <span className="text-xs text-muted">
-            Type (health, HSA, FSA and transit also skip Social Security and
-            Medicare; a traditional 401(k) doesn't)
-          </span>
-          <select
-            className="input"
-            value={
-              PRE_TAX_DEDUCTION_CATEGORIES.some(
-                (c) => c.id === deductionCategory(deduction),
-              )
-                ? deductionCategory(deduction)
-                : "OTHER"
-            }
-            onChange={(e) =>
-              onChange({
-                ...deduction,
-                category: e.target.value as DeductionCategory,
-              })
-            }
-          >
-            {PRE_TAX_DEDUCTION_CATEGORIES.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      <div className="grid grid-cols-2 gap-2">
-        <DecimalInput
-          className="input money"
-          value={deduction.amount}
-          placeholder="0.00"
-          onChange={(amount) => onChange({ ...deduction, amount })}
-        />
-        <label className="flex items-center gap-2 text-sm text-muted px-1">
-          <input
-            type="checkbox"
-            checked={deduction.isPercentage}
-            onChange={(e) =>
-              onChange({ ...deduction, isPercentage: e.target.checked })
-            }
-          />
-          % of gross
-        </label>
-      </div>
-      <button
-        type="button"
-        className="btn-ghost text-xs text-error py-1"
-        onClick={onRemove}
-      >
-        Remove
-      </button>
-    </li>
-  );
-}
-
-function DeductionsSection({
-  title,
-  deductions,
-  onChange,
-  isPreTax,
-}: {
-  title: string;
-  deductions: ReturnType<typeof useSalaryData>["config"]["preTaxDeductions"];
-  onChange: (
-    list: ReturnType<typeof useSalaryData>["config"]["preTaxDeductions"],
-  ) => void;
-  isPreTax: boolean;
-}) {
-  const [focusNameId, setFocusNameId] = useState<string | null>(null);
-
-  const add = () => {
-    const id = crypto.randomUUID();
-    setFocusNameId(id);
-    onChange([
-      ...deductions,
-      {
-        id,
-        name: "",
-        amount: 0,
-        isPercentage: false,
-        isEnabled: true,
-        type: isPreTax ? "PRE_TAX" : "POST_TAX",
-      },
-    ]);
-  };
-
-  return (
-    <section className="card p-5 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="section-title">{title}</h2>
-        <button type="button" className="btn-ghost text-sm py-1" onClick={add}>
-          Add
-        </button>
-      </div>
-      {deductions.length === 0 ? (
-        <p className="text-sm text-muted">None configured.</p>
-      ) : (
-        <ul className="space-y-3">
-          {deductions.map((d) => (
-            <DeductionRow
-              key={d.id}
-              deduction={d}
-              isPreTax={isPreTax}
-              autoFocusName={d.id === focusNameId}
-              onNameFocused={() => setFocusNameId(null)}
-              onChange={(next) =>
-                onChange(deductions.map((x) => (x.id === d.id ? next : x)))
-              }
-              onRemove={() => onChange(deductions.filter((x) => x.id !== d.id))}
-            />
-          ))}
-        </ul>
+    <Panel
+      title="Paycheck log"
+      note={missing.length > 0 ? `${missing.length} payday${missing.length === 1 ? "" : "s"} not logged` : undefined}
+      right={missing.length > 0 && canGenerate ? <button type="button" className="btn-ghost text-sm" disabled={saving} onClick={onGenerate}>Fill in {missing.length} with estimates</button> : null}
+      className={className}
+    >
+      {rows.length === 0 ? <p className="text-sm text-muted">Nothing logged this year.</p> : (
+        <DataTable label="Paycheck log" columns={[{ label: "Payday" }, { label: "Overtime", num: true, wide: true }, { label: "Gross", num: true }, { label: "Taxes", num: true, wide: true }, { label: "Deductions", num: true, wide: true }, { label: "Take-home", num: true }, { label: "", num: true }]}>
+          {shown.map(({ date, entry }) =>
+            entry ? (
+              <tr key={entry.id}>
+                <td>
+                  <button type="button" className="font-medium hover:underline" onClick={() => onOpen(entry)}>{dayName(date)}</button>
+                  {entry.autoGenerated || entry.notes ? <span className="block text-xs text-muted">{[entry.autoGenerated ? "Estimated" : "", entry.notes ?? ""].filter(Boolean).join(", ")}</span> : null}
+                </td>
+                <td className="num max-sm:hidden">{entryOvertimeHours(entry) || ""}</td>
+                <td className="num">{formatUsd(entry.grossPay)}</td>
+                <td className="num max-sm:hidden">{formatUsd(entry.totalTaxes ?? 0)}</td>
+                <td className="num max-sm:hidden">{formatUsd((entry.totalPreTaxDeductions ?? 0) + (entry.totalPostTaxDeductions ?? 0))}</td>
+                <td className="num font-semibold">{formatUsd(entry.netPay)}</td>
+                <td className="text-right"><button type="button" className="text-sm text-muted hover:text-error" aria-label={`Delete the ${dayName(date)} paycheck`} disabled={saving} onClick={() => onDelete(entry)}>Delete</button></td>
+              </tr>
+            ) : (
+              <tr key={date}>
+                <td className="font-medium">{dayName(date)}</td>
+                <td className="text-muted max-sm:hidden" />
+                <td className="text-muted text-right" >Not logged</td>
+                <td className="max-sm:hidden" /><td className="max-sm:hidden" /><td />
+                <td className="text-right"><button type="button" className="text-sm text-accent hover:underline" aria-label={`Log the ${dayName(date)} paycheck`} onClick={() => onLog(date)}>Log</button></td>
+              </tr>
+            ),
+          )}
+        </DataTable>
       )}
-    </section>
+      {rows.length > FIRST_ROWS ? <button type="button" className="text-sm text-accent hover:underline self-start" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${rows.length}`}</button> : null}
+    </Panel>
+  );
+}
+
+/** "Dec, Jan, Jul 2027": the year once, after its last month, when it isn't this one. */
+function monthList(months: Date[], thisYear: number): string {
+  return months
+    .map((d, i) => {
+      const year = d.getFullYear();
+      return d.toLocaleDateString("en-US", { month: "short", ...(year !== thisYear && months[i + 1]?.getFullYear() !== year ? { year: "numeric" } : {}) });
+    })
+    .join(", ");
+}
+
+const COUNT_WORDS = ["none", "one", "two", "three", "four", "five", "six"];
+
+function ComingUp({ config, now, className }: { config: SalaryConfig; now: number; className?: string }) {
+  const year = new Date(now).getFullYear();
+  const [current, next] = useMemo(() => [paydaysInYear(config, year, now), paydaysInYear(config, year + 1, now)], [config, year, now]);
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const payday = [...current.days, ...next.days].find((d) => d >= today);
+  if (payday == null) {
+    return (
+      <Panel title="Coming up" className={className}>
+        <p className="text-sm text-muted">Add the first payday of the year in Pay setup to see what's coming.</p>
+      </Panel>
+    );
+  }
+  const extra = config.payFrequency === "WEEKLY" ? 5 : 3;
+  const months = [
+    ...current.extraMonths.filter((m) => m >= new Date(now).getMonth()).map((m) => new Date(year, m, 1)),
+    ...next.extraMonths.map((m) => new Date(year + 1, m, 1)),
+  ].slice(0, 3);
+  return (
+    <Panel title="Coming up" className={className}>
+      <StatList
+        rows={[
+          { label: "Next payday", value: new Date(payday).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) },
+          { label: `Paychecks in ${year + 1}`, value: String(next.days.length) },
+          ...(months.length > 0 && (config.payFrequency === "WEEKLY" || config.payFrequency === "BIWEEKLY")
+            ? [{ label: `Months with ${COUNT_WORDS[extra]}`, value: monthList(months, year) }]
+            : []),
+        ]}
+      />
+    </Panel>
+  );
+}
+
+function TaxReturn({ config, ytd, year }: { config: SalaryConfig; ytd: YtdSummary; year: number }) {
+  const r = useMemo(() => projectFederalTaxReturn(config, ytd.annualExtrapolation, year), [config, ytd, year]);
+  if (r.annualGross <= 0) return null;
+  const table = taxTableYear(year);
+  const back = r.refundOrBalance;
+  return (
+    <Panel title={`${year} federal return, estimated`} note={FILING_STATUS_LABELS[config.filingStatus]}>
+      {/* With nothing recognized as withheld, the difference would only mislead. */}
+      {r.federalWithheld > 0 ? (
+        <p className="flex flex-wrap items-baseline gap-x-3">
+          <span className="text-3xl font-semibold tabular-nums">{formatUsd(Math.abs(back))}</span>
+          <span className="text-muted">{back >= 0 ? "refund" : "to pay"}</span>
+        </p>
+      ) : null}
+      <div className="grid gap-x-8 sm:grid-cols-2">
+        <StatList
+          rows={[
+            { label: "Wages after deductions", value: formatUsd(r.adjustedGrossIncome) },
+            { label: "Standard deduction", value: formatUsd(r.standardDeduction) },
+            ...(r.overtimeDeduction > 0 ? [{ label: "Overtime deduction", value: formatUsd(r.overtimeDeduction) }] : []),
+          ]}
+        />
+        <StatList
+          rows={[
+            { label: "Taxable income", value: formatUsd(r.federalTaxableIncome) },
+            { label: "Tax owed", value: formatUsd(r.estimatedFederalTaxOwed) },
+            { label: "Withheld", value: r.federalWithheld > 0 ? formatUsd(r.federalWithheld) : "Not known" },
+          ]}
+        />
+      </div>
+      {r.paychecksMissingFederalLine > 0 ? (
+        <p className="text-sm text-error">
+          {r.paychecksMissingFederalLine} logged paycheck{r.paychecksMissingFederalLine === 1 ? " has" : "s have"} taxes with no line for federal income tax, so what was withheld is short here. Name the line "Federal income tax".
+        </p>
+      ) : null}
+      <p className="text-xs text-muted">
+        From your wages alone: no credits, other income or itemized deductions.{table !== year ? ` It uses ${table} brackets, as ${year}'s aren't in the app yet.` : ""}
+      </p>
+    </Panel>
+  );
+}
+
+/** Each kind of earning, tax and deduction, so far and as the year is heading. */
+function YearInDetail({ ytd, year, open, className }: { ytd: YtdSummary; year: number; /** Whether paychecks are still to come. */ open: boolean; className?: string }) {
+  const end = ytd.annualExtrapolation;
+  const groups: { title: string; now: YtdBreakdownLine[]; end: YtdBreakdownLine[] }[] = [
+    { title: "Earnings", now: ytd.earnings, end: end.earnings },
+    { title: "Taxes", now: ytd.taxes, end: end.taxes },
+    { title: "Pre-tax deductions", now: ytd.preTaxDeductions, end: end.preTaxDeductions },
+    { title: "Post-tax deductions", now: ytd.postTaxDeductions, end: end.postTaxDeductions },
+    { title: "Paid by your employer", now: ytd.employerContributions, end: end.employerContributions },
+  ].filter((g) => g.now.length > 0);
+  if (groups.length === 0) return null;
+  const sum = (lines: YtdBreakdownLine[]) => lines.reduce((s, l) => s + l.amount, 0);
+  const share = (n: number) => (ytd.grossPay > 0 ? `${((n / ytd.grossPay) * 100).toFixed(1)}%` : "");
+  return (
+    <Panel title={`${year} in detail`} note={open ? "The year-end figures add the paychecks still to come at your latest pay." : undefined} className={className}>
+      <DataTable label={`${year} in detail`} columns={[{ label: "" }, { label: "So far", num: true }, { label: "Of gross", num: true, wide: true }, ...(open ? [{ label: "By year end", num: true }] : [])]}>
+        {groups.map((g) => [
+          <tr key={g.title} className="font-semibold">
+            <td>{g.title}</td>
+            <td className="num">{formatUsd(sum(g.now))}</td>
+            <td className="num max-sm:hidden">{g.title === "Earnings" ? "" : share(sum(g.now))}</td>
+            {open ? <td className="num">{formatUsd(sum(g.end))}</td> : null}
+          </tr>,
+          // A stub with no lines of its own only repeats the total.
+          ...(g.now.length === 1 && /^(earnings|taxes|(pre|post)-tax deductions)$/i.test(g.now[0]!.label) ? [] : g.now).map((l) => {
+            const later = g.end.find((x) => x.label === l.label);
+            return (
+              <tr key={`${g.title}-${l.label}`} className="text-sm">
+                <td style={{ paddingLeft: "1.5rem" }}>{l.label}{l.hours ? <span className="text-muted">, {l.hours.toLocaleString("en-US", { maximumFractionDigits: 1 })} h</span> : null}</td>
+                <td className="num">{formatUsd(l.amount)}</td>
+                <td className="num max-sm:hidden">{share(l.amount)}</td>
+                {open ? <td className="num">{later ? formatUsd(later.amount) : ""}</td> : null}
+              </tr>
+            );
+          }),
+        ])}
+      </DataTable>
+    </Panel>
   );
 }

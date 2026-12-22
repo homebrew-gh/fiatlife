@@ -23,7 +23,7 @@ export function PageHeader({
   back,
 }: PageHeaderProps) {
   return (
-    <div className="flex items-start justify-between gap-3">
+    <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex items-start gap-3 min-w-0">
         {back ? (
           <Link to={back.to} className="btn-ghost text-sm py-1.5 shrink-0">
@@ -37,7 +37,7 @@ export function PageHeader({
           ) : null}
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2">
         {onRefresh ? (
           <button
             type="button"

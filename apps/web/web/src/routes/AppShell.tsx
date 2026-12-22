@@ -15,6 +15,7 @@ import { PhysicalCashDataProvider } from "../lib/physicalCashData";
 import { SalaryDataProvider } from "../lib/salaryData";
 import { SimpleFinDataProvider } from "../lib/simplefinData";
 import { SyncStatusProvider } from "../lib/syncStatus";
+import { SideMenu } from "../components/SideMenu";
 import { SyncStatusOverlay } from "../components/SyncStatusOverlay";
 import { useAuth } from "../lib/auth";
 import { hasRelayConfigured } from "../lib/relayUrl";
@@ -24,7 +25,7 @@ const TABS: { to: string; label: string; also?: string[] }[] = [
   { to: "/app", label: "Home", also: ["/app/paycheck", "/app/goals"] },
   { to: "/app/spending", label: "Spending" },
   { to: "/app/bills", label: "Bills" },
-  { to: "/app/accounts", label: "Accounts", also: ["/app/debt", "/app/net-worth"] },
+  { to: "/app/accounts", label: "Accounts", also: ["/app/debt"] },
 ];
 
 function isUnder(path: string, base: string): boolean {
@@ -75,9 +76,13 @@ export function AppShell() {
   );
 }
 
-/** The records' providers around the header, the open screen and the tabs. */
-export function AppFrame({ action, banner }: { action: ReactNode; banner?: ReactNode }) {
-  const location = useLocation();
+/** Screens laid out for the whole window; the rest read better in a column. */
+const WIDE = ["/app", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/goals", "/app/paycheck"];
+
+/** The records' providers around the open screen, with a side menu, or tabs where there's no room. */
+export function AppFrame({ action, banner, people }: { action: ReactNode; banner?: ReactNode; /** The side menu's own copy of `banner`. */ people?: ReactNode }) {
+  const path = useLocation().pathname.replace(/\/$/, "");
+  const width = WIDE.includes(path) ? "max-w-5xl lg:max-w-[1440px]" : "max-w-5xl";
   return (
     <SyncStatusProvider>
     <BillsDataProvider>
@@ -91,55 +96,53 @@ export function AppFrame({ action, banner }: { action: ReactNode; banner?: React
     <DebtDataProvider>
     <SimpleFinDataProvider>
     <BudgetDataProvider>
-    <div className="h-full flex flex-col">
-      <header className="app-chrome border-b sticky top-0 z-10">
-        <div className="mx-auto max-w-5xl px-4 h-14 flex items-center justify-between gap-3">
-          <Logo className="text-base" />
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <NavLink
-              to="/app/settings"
-              className={({ isActive }) =>
-                clsx(
-                  "btn-ghost text-sm py-1.5",
-                  isActive && "text-accent",
-                )
-              }
-              aria-label="Settings"
-            >
-              Settings
-            </NavLink>
-            {/* Spacer + divider keeps Lock away from Settings to avoid mis-taps. */}
-            <span className="h-5 w-px bg-outline/60 mx-1" aria-hidden="true" />
-            {action}
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-5xl px-4 py-6">
-          {banner}
-          <Outlet />
-        </div>
-      </main>
-
-      <nav className="app-chrome border-t sticky bottom-0 z-10">
-        <div className="mx-auto max-w-5xl px-2 py-2 flex justify-between gap-1 overflow-x-auto">
-          {TABS.map((tab) => {
-            const active = tabIsActive(tab, location.pathname);
-            return (
-              <Link
-                key={tab.to}
-                to={tab.to}
-                aria-current={active ? "page" : undefined}
-                className={clsx("nav-tab min-w-[4.5rem]", active && "nav-tab-active")}
+    <div className="h-full flex">
+      <SideMenu action={action} people={people} />
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="app-chrome border-b sticky top-0 z-10 lg:hidden">
+          <div className="mx-auto max-w-5xl px-4 h-14 flex items-center justify-between gap-3">
+            <Logo className="text-base" />
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <NavLink
+                to="/app/settings"
+                className={({ isActive }) => clsx("btn-ghost text-sm py-1.5", isActive && "text-accent")}
+                aria-label="Settings"
               >
-                <span>{tab.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
+                Settings
+              </NavLink>
+              {/* Spacer + divider keeps Lock away from Settings to avoid mis-taps. */}
+              <span className="h-5 w-px bg-outline/60 mx-1" aria-hidden="true" />
+              {action}
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto">
+          <div className={clsx("mx-auto px-4 py-6 lg:px-8", width)}>
+            {banner ? <div className="lg:hidden">{banner}</div> : null}
+            <Outlet />
+          </div>
+        </main>
+
+        <nav className="app-chrome border-t sticky bottom-0 z-10 lg:hidden" aria-label="Main">
+          <div className="mx-auto max-w-5xl px-2 py-2 flex justify-between gap-1 overflow-x-auto">
+            {TABS.map((tab) => {
+              const active = tabIsActive(tab, path);
+              return (
+                <Link
+                  key={tab.to}
+                  to={tab.to}
+                  aria-current={active ? "page" : undefined}
+                  className={clsx("nav-tab min-w-[4.5rem]", active && "nav-tab-active")}
+                >
+                  <span>{tab.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
       <SyncStatusOverlay />
     </div>
     </BudgetDataProvider>

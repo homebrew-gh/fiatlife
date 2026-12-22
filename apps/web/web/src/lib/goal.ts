@@ -123,6 +123,21 @@ export function goalMonthsRemaining(goal: FinancialGoal): number | null {
   return Math.ceil(remaining / goal.monthlyContribution);
 }
 
+/** Months until the wanted date, counting this one; null without a date. */
+export function goalMonthsToDate(goal: FinancialGoal, now = Date.now()): number | null {
+  if (goal.targetDate == null) return null;
+  const from = new Date(now);
+  const to = new Date(goal.targetDate);
+  return Math.max(0, (to.getFullYear() - from.getFullYear()) * 12 + to.getMonth() - from.getMonth());
+}
+
+/** What to save each month to make the wanted date, in whole dollars; null when there's no date or it has passed. */
+export function goalMonthlyNeeded(goal: FinancialGoal, now = Date.now()): number | null {
+  const months = goalMonthsToDate(goal, now);
+  if (months == null || (goal.targetDate ?? 0) < now) return null;
+  return Math.ceil(goalRemainingAmount(goal) / Math.max(1, months));
+}
+
 export function summarizeGoals(goals: FinancialGoal[]): {
   totalTarget: number;
   totalSaved: number;

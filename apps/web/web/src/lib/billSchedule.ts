@@ -430,18 +430,19 @@ export function isPastDue(bill: Bill, now = Date.now()): boolean {
   return now > endOfDayMillis(lastDue);
 }
 
-export function dueOccurrencesInMonth(
-  bill: Bill,
-  monthAnchorMillis: number,
-): number {
-  if (bill.isCancelled) return 0;
+export function dueOccurrencesInMonth(bill: Bill, monthAnchorMillis: number): number {
+  return dueDatesInMonth(bill, monthAnchorMillis).length;
+}
+
+/** The days the bill falls due in a month, paid or not. */
+export function dueDatesInMonth(bill: Bill, monthAnchorMillis: number): number[] {
+  if (bill.isCancelled) return [];
   const monthStart = startOfMonthMillis(monthAnchorMillis);
   const monthEnd = endOfMonthMillis(monthAnchorMillis);
 
   if (bill.isRecurring === false) {
     const oneTimeDue = oneTimeDueDateMillis(bill);
-    if (oneTimeDue == null) return 0;
-    return oneTimeDue >= monthStart && oneTimeDue <= monthEnd ? 1 : 0;
+    return oneTimeDue != null && oneTimeDue >= monthStart && oneTimeDue <= monthEnd ? [oneTimeDue] : [];
   }
 
   const [unit, interval] = recurrenceConfig(bill);
@@ -451,7 +452,7 @@ export function dueOccurrencesInMonth(
     (bill.initialPurchaseDateMillis != null
       ? firstDueDateFromAnchor(bill, bill.initialPurchaseDateMillis)
       : lastDueDateMillis(bill) ?? nextDueDateMillis(bill));
-  if (seed == null) return 0;
+  if (seed == null) return [];
 
   let occurrence = seed;
   while (occurrence > monthEnd) {
@@ -470,14 +471,14 @@ export function dueOccurrencesInMonth(
     bill.renewalDateMillis == null && !isCreditOrLoan(bill) && countsFromAdded(bill) && freq !== "MONTHLY" && freq !== "ANNUALLY"
       ? firstDueSinceAdded(bill, Date.now())
       : -Infinity;
-  let count = 0;
+  const dates: number[] = [];
   let cursor = occurrence;
   while (cursor >= monthStart && cursor <= monthEnd) {
-    if (cursor >= first) count++;
+    if (cursor >= first) dates.push(cursor);
     cursor = addRecurrence(cursor, unit, interval);
     cursor = applyDueDayForMonthBased(cursor, day, unit);
   }
-  return count;
+  return dates;
 }
 
 export function dueAmountInMonth(bill: Bill, monthAnchorMillis: number): number {
@@ -506,6 +507,39 @@ export function skippedNextDueDateMillis(bill: Bill): number | null {
   let skipped = addRecurrence(nextDue, unit, interval);
   skipped = applyDueDayForMonthBased(skipped, day, unit);
   return skipped;
+}
+
+/**
+ * Each date the bill is still to be paid, from today through [until]. A bill already paid for the
+ * coming date starts at the one after; one that is overdue starts at its next date.
+ */
+export function upcomingDueDates(bill: Bill, until: number, now = Date.now()): number[] {
+  if (bill.isCancelled) return [];
+  const today = startOfDayMillis(now);
+  if (bill.isRecurring === false) {
+    const due = oneTimeDueDateMillis(bill);
+    return due != null && !bill.isPaid && due >= today && due <= until ? [due] : [];
+  }
+  const [unit, interval] = recurrenceConfig(bill);
+  const day = Math.min(Math.max(bill.dueDay ?? 1, 1), 31);
+  const step = (d: number) => applyDueDayForMonthBased(addRecurrence(d, unit, interval), day, unit);
+
+  let due: number | null;
+  if (isCreditOrLoan(bill)) {
+    due = dueDateForMonth(bill, now);
+    while (due < today) due = shiftCreditLoanCycle(bill, due, 1);
+    if (hasQualifyingPaymentForCycle(bill, due)) due = shiftCreditLoanCycle(bill, due, 1);
+  } else {
+    due = nextDueDateMillis(bill, now);
+    if (due == null) return [];
+    while (due < today) due = step(due);
+    // Paid a little early: the coming date is the one that was paid.
+    const early = unit === "MONTH" || unit === "YEAR" ? 10 : 3;
+    if (bill.lastPaidDate != null && bill.lastPaidDate < due + DAY_MS && due - bill.lastPaidDate <= early * DAY_MS) due = step(due);
+  }
+  const out: number[] = [];
+  for (; due <= until && out.length < 400; due = step(due)) out.push(due);
+  return out;
 }
 
 export function daysUntilDue(bill: Bill, now = Date.now()): number | null {

@@ -64,6 +64,7 @@ Start9 (`packages/start9`): `npm ci && make x86-import` → `fiatlife_x86_64.s9p
 
 - **Android ↔ web parity**: domain logic (paycheck/tax tables, net worth, bill schedules, debt payoff) is implemented twice — Kotlin `domain/model` and TS `apps/web/web/src/lib`. A change to one usually needs the same change in the other, and both must read/write the same JSON shape on the relay. Update `NIP.md` when a payload schema changes; keep new fields optional/defaulted so older clients still decode.
 - **Relay sync reliability** has bitten before (relay default limits, dropped events, early EOSE, timeouts) — read `docs/RELAY_SYNC_RELIABILITY.md` before changing `NostrClient` or sync code. Reads are paged and sequential on purpose.
+- **Layouts differ on purpose**: the web app is laid out for a wide window (side menu from 1024px, panels on a grid, charts in `components/charts`), and folds down to one column with tabs. Android keeps its own simpler screens.
 - Money/finance math: tax tables are per-year; be careful with date math (paydays are DST-safe — keep it that way).
 - Built artifacts (`*.apk`, `*.s9pk`) sit in the tree but are gitignored; don't commit them.
 - Commit messages: short imperative summary, often prefixed by area (`Android:`, `Start9:`, `CI:`, `docs:`).

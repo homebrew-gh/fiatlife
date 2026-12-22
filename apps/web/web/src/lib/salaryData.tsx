@@ -13,10 +13,8 @@ import { useOptionalSyncStatus } from "./syncStatus";
 import {
   SALARY_D_TAG,
   calculateAnnual,
-  calculateDepositAllocations,
   calculatePaycheck,
   defaultSalaryConfig,
-  effectiveRateAt,
   applyInferredPayRatesForAllLogYears,
   generatePaycheckLogsForMissingDates,
   mergeSalaryConfigPreserveLogs,
@@ -24,47 +22,20 @@ import {
   resolveSalaryConfigFromAppDataRecords,
   salaryFingerprint,
   type AnnualProjection,
-  type DirectDeposit,
-  type DepositAllocation,
-  type EffectiveRate,
   type PaycheckCalculation,
   type PaycheckLogEntry,
   type SalaryConfig,
 } from "./salary";
 
-/** Local, non-persisted pay-rate override used by the Model calculator. */
-export type WhatIfPayRate = {
-  hourlyRate?: number;
-  annualSalary?: number;
-};
-
 type SalaryDataContextValue = {
   config: SalaryConfig;
   calculation: PaycheckCalculation;
-  annualOvertimeHours: number;
   annualProjection: AnnualProjection;
-  annualBaseline: AnnualProjection;
-  /** Most current pay rate inferred from saved config + logged paychecks. */
-  currentEffectiveRate: EffectiveRate;
-  /** Local pay-rate override for the Model calculator (null = use logged rate). */
-  whatIfPayRate: WhatIfPayRate | null;
-  setWhatIfPayRate: (patch: WhatIfPayRate) => void;
-  resetWhatIfPayRate: () => void;
-  /** Model calculations honoring the what-if pay-rate override. */
-  modelCalculation: PaycheckCalculation;
-  modelAnnualProjection: AnnualProjection;
-  modelAnnualBaseline: AnnualProjection;
   loading: boolean;
   error: string | null;
   saving: boolean;
   reload: () => Promise<void>;
   setConfig: (updater: (c: SalaryConfig) => SalaryConfig) => void;
-  setAnnualOvertimeHours: (hours: number) => void;
-  whatIfDirectDeposits: DirectDeposit[] | null;
-  whatIfDepositsCustomized: boolean;
-  whatIfDepositAllocations: DepositAllocation[];
-  setWhatIfDirectDeposits: (deposits: DirectDeposit[]) => void;
-  resetWhatIfDirectDeposits: () => void;
   addPaycheckLog: (entry: PaycheckLogEntry) => Promise<void>;
   updatePaycheckLog: (entry: PaycheckLogEntry) => Promise<void>;
   removePaycheckLog: (id: string) => Promise<void>;
@@ -75,30 +46,8 @@ const SalaryDataContext = createContext<SalaryDataContextValue | null>(null);
 
 const AUTO_SAVE_MS = 600;
 
-function recalc(
-  config: SalaryConfig,
-  annualOvertimeHours: number,
-): Pick<
-  SalaryDataContextValue,
-  "calculation" | "annualProjection" | "annualBaseline"
-> {
-  const calculation = calculatePaycheck(config);
-  return {
-    calculation,
-    annualProjection: calculateAnnual(config, annualOvertimeHours),
-    annualBaseline: calculateAnnual(config, 0),
-  };
-}
-
 export function SalaryDataProvider({ children }: { children: ReactNode }) {
   const [config, setConfigState] = useState<SalaryConfig>(defaultSalaryConfig());
-  const [annualOvertimeHours, setAnnualOvertimeHoursState] = useState(0);
-  const [whatIfDirectDeposits, setWhatIfDirectDepositsState] = useState<
-    DirectDeposit[] | null
-  >(null);
-  const [whatIfPayRate, setWhatIfPayRateState] = useState<WhatIfPayRate | null>(
-    null,
-  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -153,26 +102,6 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
 
   const setConfig = useCallback((updater: (c: SalaryConfig) => SalaryConfig) => {
     setConfigState((prev) => normalizeSalaryConfig(updater(prev)));
-  }, []);
-
-  const setAnnualOvertimeHours = useCallback((hours: number) => {
-    setAnnualOvertimeHoursState(Math.max(0, hours));
-  }, []);
-
-  const setWhatIfDirectDeposits = useCallback((deposits: DirectDeposit[]) => {
-    setWhatIfDirectDepositsState(deposits);
-  }, []);
-
-  const resetWhatIfDirectDeposits = useCallback(() => {
-    setWhatIfDirectDepositsState(null);
-  }, []);
-
-  const setWhatIfPayRate = useCallback((patch: WhatIfPayRate) => {
-    setWhatIfPayRateState((prev) => ({ ...prev, ...patch }));
-  }, []);
-
-  const resetWhatIfPayRate = useCallback(() => {
-    setWhatIfPayRateState(null);
   }, []);
 
   const persist = useCallback(async (next: SalaryConfig) => {
@@ -281,69 +210,21 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
   );
 
   const derived = useMemo(
-    () => recalc(config, annualOvertimeHours),
-    [config, annualOvertimeHours],
-  );
-
-  const currentEffectiveRate = useMemo(
-    () => effectiveRateAt(config, Date.now()),
+    () => ({
+      calculation: calculatePaycheck(config),
+      annualProjection: calculateAnnual(config, 0),
+    }),
     [config],
-  );
-
-  // Apply the local pay-rate override (if any) on top of the saved config.
-  // Clearing payRateHistory makes the overridden base rate take effect for the
-  // Model calculations without disturbing logged paychecks or inferred raises.
-  const modelConfig = useMemo<SalaryConfig>(() => {
-    if (!whatIfPayRate) return config;
-    return {
-      ...config,
-      hourlyRate: whatIfPayRate.hourlyRate ?? config.hourlyRate,
-      annualSalary: whatIfPayRate.annualSalary ?? config.annualSalary,
-      payRateHistory: [],
-    };
-  }, [config, whatIfPayRate]);
-
-  const modelDerived = useMemo(
-    () =>
-      whatIfPayRate
-        ? recalc(modelConfig, annualOvertimeHours)
-        : derived,
-    [whatIfPayRate, modelConfig, annualOvertimeHours, derived],
-  );
-
-  const effectiveWhatIfDeposits =
-    whatIfDirectDeposits ?? config.directDeposits;
-  const whatIfDepositAllocations = useMemo(
-    () =>
-      calculateDepositAllocations(
-        effectiveWhatIfDeposits,
-        modelDerived.calculation.netPay,
-      ),
-    [effectiveWhatIfDeposits, modelDerived.calculation.netPay],
   );
 
   const value = useMemo(
     () => ({
       config,
-      annualOvertimeHours,
-      currentEffectiveRate,
-      whatIfPayRate,
-      setWhatIfPayRate,
-      resetWhatIfPayRate,
-      modelCalculation: modelDerived.calculation,
-      modelAnnualProjection: modelDerived.annualProjection,
-      modelAnnualBaseline: modelDerived.annualBaseline,
-      whatIfDirectDeposits,
-      whatIfDepositsCustomized: whatIfDirectDeposits !== null,
-      whatIfDepositAllocations,
       loading,
       error,
       saving,
       reload,
       setConfig,
-      setAnnualOvertimeHours,
-      setWhatIfDirectDeposits,
-      resetWhatIfDirectDeposits,
       addPaycheckLog,
       updatePaycheckLog,
       removePaycheckLog,
@@ -352,22 +233,11 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
     }),
     [
       config,
-      annualOvertimeHours,
-      currentEffectiveRate,
-      whatIfPayRate,
-      setWhatIfPayRate,
-      resetWhatIfPayRate,
-      modelDerived,
-      whatIfDirectDeposits,
-      whatIfDepositAllocations,
       loading,
       error,
       saving,
       reload,
       setConfig,
-      setAnnualOvertimeHours,
-      setWhatIfDirectDeposits,
-      resetWhatIfDirectDeposits,
       addPaycheckLog,
       updatePaycheckLog,
       removePaycheckLog,
