@@ -98,6 +98,7 @@ fn describe(m: &str, path: &str) -> String {
         ("PUT", "/admin/credentials/{id}", "Replace a server credential (admin)"),
         ("DELETE", "/admin/credentials/{id}", "Remove a server credential (admin)"),
         ("GET", "/households/{slug}/net-worth", "Net worth, combined and by person (?owner=me, a user id, or all)"),
+        ("GET", "/households/{slug}/net-worth/history", "Net worth and each account's balance day by day (?days=1 to 1830, ?owner)"),
         ("POST", "/households/{slug}/share", "Share or unshare many of the caller's own records at once"),
         ("POST", "/households/{slug}/import/export-zip", "Import an Export everything zip (household owner; ?dry_run=true writes nothing; ?timezone); answers the report"),
         ("GET", "/households/{slug}/import/runs", "The caller's past imports, newest first"),

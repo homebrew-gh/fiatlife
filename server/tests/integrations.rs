@@ -481,6 +481,8 @@ async fn bitcoin_prices_in_order() {
     pass(ts).await;
     let nw = ts.get("/api/v1/households/home/net-worth", b(&w.owner)).await.json;
     assert_eq!((&nw["btc_price"]["source"], &nw["bitcoin_usd"]), (&json!("your mempool"), &json!("50000.00")), "{nw}");
+    // Each day keeps its last price, for net worth over time: midnight passed before the second hour.
+    assert_eq!(ts.sql(|c| c.query_row("SELECT group_concat(usd) FROM btc_price_days", [], |r| r.get::<_, String>(0)).unwrap()), "86493.515,100000.00");
     // Nonsense is passed over, and when nobody answers the last price stays, with its time.
     let was = price().await;
     for bad in [r#"{"USD":0}"#, r#"{"USD":-5}"#, r#"{"USD":"x"}"#, "{", "[]"] {

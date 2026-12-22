@@ -66,7 +66,14 @@ pub fn price_handler(net: Arc<dyn Net>, prices: Prices) -> JobHandler {
                     continue;
                 };
                 let price = json!({"usd": usd, "as_of_utc": ctx.state.now(), "source": source}).to_string();
-                return commit(&ctx, move |tx| homebrew_server::db::meta_set(tx, "btc_price_json", &price).map_err(|e| JobError::Transient(e.to_string()))).await.map(|_| ());
+                let st = ctx.state.clone();
+                return commit(&ctx, move |tx| {
+                    homebrew_server::db::meta_set(tx, "btc_price_json", &price)
+                        .and_then(|_| crate::balances::note_price(tx, &st, &usd))
+                        .map_err(|e| JobError::Transient(e.to_string()))
+                })
+                .await
+                .map(|_| ());
             }
             Err(JobError::Transient("no bitcoin price from anyone".into()))
         }
