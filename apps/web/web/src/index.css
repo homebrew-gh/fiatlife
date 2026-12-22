@@ -382,6 +382,11 @@ html.dark {
     padding: 0.75rem 1rem;
   }
 
+  /* A dialog's backdrop covers the window, whatever spacing its parent gives its children. */
+  .fixed.inset-0 {
+    margin: 0 !important;
+  }
+
   .divider-line {
     border-bottom: 1px solid var(--fl-chart-grid);
   }
