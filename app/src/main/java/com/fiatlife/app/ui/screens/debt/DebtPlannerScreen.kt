@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.domain.model.CreditAccount
 import com.fiatlife.app.domain.model.PayoffStrategy
 import com.fiatlife.app.domain.model.buildDebtPlan
@@ -85,10 +86,7 @@ fun DebtPlannerScreen(
                 return@Column
             }
             if (payable.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large
-                ) {
+                AppCard {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally

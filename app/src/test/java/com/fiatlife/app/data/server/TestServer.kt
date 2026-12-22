@@ -64,6 +64,15 @@ class TestServer(golden: Boolean = false) : AutoCloseable {
         signIn(username)
     }
 
+    /** Put rows into the server's database as its bank sync does: there is no route that adds transactions. */
+    fun insert(sql: String) {
+        val script = "import sqlite3, sys\ndb = sqlite3.connect(sys.argv[1], timeout=20)\ndb.executescript(sys.stdin.read())\ndb.commit()"
+        val p = ProcessBuilder("python3", "-c", script, File(data, "fiatlife.db").path).redirectErrorStream(true).start()
+        p.outputStream.use { it.write(sql.toByteArray()) }
+        val out = p.inputStream.reader().readText()
+        check(p.waitFor() == 0) { out }
+    }
+
     override fun close() {
         process?.destroy()
         process?.waitFor(5, TimeUnit.SECONDS)

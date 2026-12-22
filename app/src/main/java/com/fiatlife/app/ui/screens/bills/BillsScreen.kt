@@ -3,6 +3,7 @@ package com.fiatlife.app.ui.screens.bills
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.*
+import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.ui.components.rememberFilePicker
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -718,12 +719,8 @@ private fun BillCard(
     val showPastDue = card.showPastDue
     val dueDateText = card.dueDateText
     val countdownLabel = card.countdownLabel
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    AppCard(
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier

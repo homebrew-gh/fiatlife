@@ -3,6 +3,7 @@ package com.fiatlife.app.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,12 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.fiatlife.app.ui.theme.MoneyGreen
 import com.fiatlife.app.ui.theme.ProfitGreen
 import com.fiatlife.app.ui.theme.WarningAmber
 import java.text.NumberFormat
@@ -38,7 +39,7 @@ fun MoneyText(
     amount: Double,
     modifier: Modifier = Modifier,
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.headlineMedium,
-    color: Color = MoneyGreen,
+    color: Color = MaterialTheme.colorScheme.primary,
     showSign: Boolean = false
 ) {
     val formatted = currencyFormatter.get().format(amount)
@@ -54,22 +55,30 @@ fun MoneyText(
     )
 }
 
+/** The app's plain card: a light, outlined panel. Colored cards are for the one figure a screen leads with. */
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    shape: Shape = MaterialTheme.shapes.large,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    if (onClick == null) OutlinedCard(modifier = modifier.fillMaxWidth(), shape = shape, colors = colors, border = border, content = content)
+    else OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth(), shape = shape, colors = colors, border = border, content = content)
+}
+
 @Composable
 fun SectionCard(
     title: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     action: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
+    AppCard(modifier = modifier, onClick = onClick) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

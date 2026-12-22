@@ -44,6 +44,17 @@ val Neutral90 = Color(0xFFE2E3DD)
 val Neutral95 = Color(0xFFF0F1EB)
 val Neutral99 = Color(0xFFFCFDF7)
 
+// Raised surfaces: cards, menus, sheets, dialogs. Lightest to darkest in light mode, the reverse in dark.
+val Raised100 = Color(0xFFFFFFFF)
+val Raised96 = Color(0xFFF0F5EA)
+val Raised93 = Color(0xFFEAF0E3)
+val Raised91 = Color(0xFFE4EADC)
+val Raised8 = Color(0xFF131512)
+val Raised14 = Color(0xFF232622)
+val Raised17 = Color(0xFF282B26)
+val Raised20 = Color(0xFF2E312C)
+val Raised24 = Color(0xFF373A34)
+
 // Error
 val Error10 = Color(0xFF410002)
 val Error20 = Color(0xFF690005)

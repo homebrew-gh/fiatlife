@@ -204,11 +204,7 @@ private fun GoalCard(
         ProfitGreen
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
+    AppCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

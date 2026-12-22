@@ -3,6 +3,8 @@ package com.fiatlife.app.di
 import android.content.Context
 import androidx.room.Room
 import com.fiatlife.app.data.server.AttachmentFolder
+import com.fiatlife.app.data.server.BankFeed
+import com.fiatlife.app.data.server.BankFile
 import com.fiatlife.app.data.server.EncryptedAccountShelf
 import com.fiatlife.app.data.server.HouseholdView
 import com.fiatlife.app.data.server.RecordStore
@@ -35,13 +37,19 @@ object ServerModule {
     }
 
     @Provides @Singleton
-    fun session(@ApplicationContext context: Context, store: RecordStore, attachments: AttachmentFolder) =
-        ServerSession(EncryptedAccountShelf(context), store, forgetFiles = attachments::clear)
+    fun session(@ApplicationContext context: Context, store: RecordStore, attachments: AttachmentFolder, bank: BankFile) =
+        ServerSession(EncryptedAccountShelf(context), store, forgetFiles = { attachments.clear(); bank.clear() })
+
+    @Provides @Singleton
+    fun bankFile(@ApplicationContext context: Context) = BankFile(context)
+
+    @Provides @Singleton
+    fun bank(session: ServerSession, file: BankFile) = BankFeed(session, file)
 
     @Provides @Singleton
     fun view(session: ServerSession, store: RecordStore) = HouseholdView(session, store)
 
     @Provides @Singleton
-    fun syncer(@ApplicationContext context: Context, session: ServerSession, store: RecordStore) =
-        Syncer(session, store, CoroutineScope(SupervisorJob() + Dispatchers.Default)) { SendLaterWorker.schedule(context) }
+    fun syncer(@ApplicationContext context: Context, session: ServerSession, store: RecordStore, bank: BankFeed) =
+        Syncer(session, store, CoroutineScope(SupervisorJob() + Dispatchers.Default), bank) { SendLaterWorker.schedule(context) }
 }

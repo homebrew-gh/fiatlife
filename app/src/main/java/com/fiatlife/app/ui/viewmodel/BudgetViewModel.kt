@@ -6,12 +6,14 @@ import com.fiatlife.app.data.repository.BillRepository
 import com.fiatlife.app.data.repository.BudgetRepository
 import com.fiatlife.app.data.repository.SalaryRepository
 import com.fiatlife.app.data.repository.stateWhileSubscribed
+import com.fiatlife.app.data.server.BankFeed
 import com.fiatlife.app.data.server.HouseholdView
 import com.fiatlife.app.domain.model.BudgetCategoryKind
 import com.fiatlife.app.domain.model.BudgetConfig
 import com.fiatlife.app.domain.model.BudgetSummary
 import com.fiatlife.app.domain.model.billCategoryTotals
 import com.fiatlife.app.domain.model.computeBudgetSummary
+import com.fiatlife.app.domain.model.currentBudgetPeriodMonth
 import com.fiatlife.app.domain.model.defaultBudgetConfig
 import com.fiatlife.app.domain.model.householdTakeHome
 import com.fiatlife.app.domain.model.rollBudgetPeriod
@@ -38,6 +40,8 @@ data class BudgetUiState(
     val summary: BudgetSummary = BudgetSummary(),
     val hasData: Boolean = false,
     val isSaving: Boolean = false,
+    /** Purchases come from the bank, so amounts typed in are for what it doesn't show. */
+    val fromBank: Boolean = false,
     /** More than one person shares this budget. */
     val together: Boolean = false,
     /** People whose pay isn't shared, so isn't counted. */
@@ -49,7 +53,8 @@ class BudgetViewModel @Inject constructor(
     private val budgetRepository: BudgetRepository,
     billRepository: BillRepository,
     salaryRepository: SalaryRepository,
-    view: HouseholdView
+    view: HouseholdView,
+    bank: BankFeed
 ) : ViewModel() {
 
     private val monthAnchor = MutableStateFlow(System.currentTimeMillis())
@@ -72,18 +77,19 @@ class BudgetViewModel @Inject constructor(
 
     /** The household has one budget: every bill and everyone's shared pay count, whoever's figures other screens show. */
     val state: StateFlow<BudgetUiState> = combine(
-        combine(draft, isSaving, ::Pair),
+        combine(draft, isSaving, bank.copy, ::Triple),
         billRepository.getAllBills(),
         salaryRepository.getEveryonesPay(),
         view.people,
         monthAnchor
-    ) { (d, saving), bills, pay, people, anchor ->
-        val summary = computeBudgetSummary(d.config, billCategoryTotals(bills, anchor), householdTakeHome(pay.values, anchor), people.map { it.id to it.name })
+    ) { (d, saving, purchases), bills, pay, people, anchor ->
+        val summary = computeBudgetSummary(d.config, billCategoryTotals(bills, anchor), householdTakeHome(pay.values, anchor), people.map { it.id to it.name }, purchases?.spent(currentBudgetPeriodMonth(anchor)).orEmpty())
         BudgetUiState(
             config = d.config,
             summary = summary,
             hasData = people.size > 1 || summary.takeHome > 0.0 || summary.billRows.any { it.actual > 0.0 } || summary.totalTarget > 0.0 || summary.totalVariableActual > 0.0,
             isSaving = saving,
+            fromBank = purchases?.hasAny == true,
             together = people.size > 1,
             missingPay = people.filter { it.id !in pay }.map { it.name }
         )

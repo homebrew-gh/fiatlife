@@ -1,6 +1,5 @@
 package com.fiatlife.app.ui.screens.bills
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.ui.components.EmptyState
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.navigation.Screen
@@ -86,18 +86,15 @@ fun CompanyHistoryScreen(
                 }
             } else {
                 items(state.companies, key = { it.key }) { company ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                navController.navigate(
-                                    Screen.CompanyHistoryDetail.routeWith(
-                                        companyKey = company.key,
-                                        companyName = company.name
-                                    )
+                    AppCard(
+                        onClick = {
+                            navController.navigate(
+                                Screen.CompanyHistoryDetail.routeWith(
+                                    companyKey = company.key,
+                                    companyName = company.name
                                 )
-                            },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            )
+                        }
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text(

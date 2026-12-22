@@ -1619,7 +1619,7 @@ private fun LogPaycheckDialog(
     val lastEntry = config.paycheckLog.filter { it.id != editing?.id }.maxByOrNull { it.payDate }
 
     Dialog(onDismissRequest = onDismiss) {
-        Card(shape = MaterialTheme.shapes.large) {
+        AppCard {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2174,8 +2174,7 @@ private fun TaxSetupDialog(
     var countyName by remember(config.county) { mutableStateOf(config.county) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
+        AppCard(
             shape = MaterialTheme.shapes.extraLarge
         ) {
             Column(

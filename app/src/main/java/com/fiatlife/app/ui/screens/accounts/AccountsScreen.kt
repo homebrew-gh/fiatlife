@@ -1,6 +1,5 @@
 package com.fiatlife.app.ui.screens.accounts
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
@@ -14,12 +13,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.domain.model.NetWorthSummary
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.navigation.Screen
 import com.fiatlife.app.ui.screens.debt.DebtScreen
-import com.fiatlife.app.ui.theme.LossRed
-import com.fiatlife.app.ui.theme.ProfitGreen
 import com.fiatlife.app.ui.viewmodel.NetWorthViewModel
 
 /** Accounts tab: net worth summary on top, then credit and loan accounts. */
@@ -49,10 +47,8 @@ fun AccountsScreen(
 
 @Composable
 private fun NetWorthSummaryCard(summary: NetWorthSummary, onClick: () -> Unit) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+    AppCard(
+        onClick = onClick,
         shape = MaterialTheme.shapes.extraLarge
     ) {
         Column(Modifier.padding(20.dp)) {
@@ -67,7 +63,7 @@ private fun NetWorthSummaryCard(summary: NetWorthSummary, onClick: () -> Unit) {
                         summary.total.formatCurrency(),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (summary.total >= 0) ProfitGreen else LossRed
+                        color = if (summary.total >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
                 }
                 Icon(

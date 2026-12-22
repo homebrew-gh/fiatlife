@@ -67,7 +67,7 @@ class SimpleFinRepository @Inject constructor(private val session: ServerSession
             val had = linked()
             val now = settled(http, path, before) ?: return@withLock SimpleFinRefresh.Failed("SimpleFIN didn't answer. Your balances are as they were; your server tries again every 6 hours.")
             if (now.last_result == "needs_reentry") return@withLock SimpleFinRefresh.Failed("SimpleFIN needs to be connected again, in Settings in FiatLife's web app.")
-            syncer.run()
+            syncer.run(people = true)
             val have = linked()
             val synced = now.accounts.map { SimpleFinAccount(it.account_key, it.balance?.toDoubleOrNull(), it.available_balance?.toDoubleOrNull(), millis(it.balance_as_of_utc)) }
             val unmatched = SimpleFin.unmatchedKeys(have.keys, synced)

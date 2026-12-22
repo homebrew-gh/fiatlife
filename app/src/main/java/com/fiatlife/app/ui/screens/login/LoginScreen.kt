@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.data.nostr.AmberSigner
 import com.fiatlife.app.data.nostr.amberPubkeyToHex
 import com.fiatlife.app.ui.viewmodel.SignInState
@@ -261,7 +262,7 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 private fun Lead(text: String) = Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
 
 @Composable
-private fun Note(text: String) = Card(Modifier.fillMaxWidth()) { Text(text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
+private fun Note(text: String) = AppCard { Text(text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
 
 @Composable
 private fun Outcome(state: SignInState) {

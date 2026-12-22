@@ -31,7 +31,7 @@ import com.fiatlife.app.ui.screens.bills.BillDetailScreen
 import com.fiatlife.app.ui.screens.bills.BillsScreen
 import com.fiatlife.app.ui.screens.bills.CompanyHistoryDetailScreen
 import com.fiatlife.app.ui.screens.bills.CompanyHistoryScreen
-import com.fiatlife.app.ui.screens.budget.BudgetScreen
+import com.fiatlife.app.ui.screens.spending.SpendingScreen
 import com.fiatlife.app.ui.screens.dashboard.DashboardScreen
 import com.fiatlife.app.ui.screens.debt.DebtDetailScreen
 import com.fiatlife.app.ui.screens.debt.DebtPlannerScreen
@@ -148,7 +148,7 @@ fun FiatLifeNavGraph() {
                     GoalsScreen()
                 }
                 composable(Screen.Spending.route) {
-                    BudgetScreen()
+                    SpendingScreen()
                 }
                 composable(Screen.Settings.route) {
                     SettingsScreen()
