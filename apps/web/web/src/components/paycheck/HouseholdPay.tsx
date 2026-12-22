@@ -1,8 +1,10 @@
 import { formatUsd } from "../../lib/format";
-import { computeMonthlyTakeHome, formatIsoDate, logsForYear, type SalaryConfig } from "../../lib/salary";
+import { computeMonthlyTakeHome, logsForYear, type SalaryConfig } from "../../lib/salary";
 import { useSalaryData } from "../../lib/salaryData";
 import { useView } from "../../lib/view";
-import { HeroCard, PageHeader } from "../ui";
+import { dayName } from "../networth/NetWorthChart";
+import { DataTable, PageHeader, Panel } from "../ui";
+import { YearOfPay } from "./PayCharts";
 
 type Row = { id: string; name: string; pay: SalaryConfig | null };
 
@@ -28,64 +30,46 @@ export function HouseholdPay() {
   });
   const total = (of: "month" | "gross" | "net") => figures.reduce((n, f) => n + f[of], 0);
 
+  const one = person != null ? rows[0] : undefined;
   return (
     <div className="space-y-5">
-      <PageHeader title="Paycheck" back={{ to: "/app", label: "Home" }} description="What each person shares of their pay." />
+      <PageHeader title="Paycheck" description="What each person shares of their pay." actions={person == null && me ? <button type="button" className="btn-primary text-sm" onClick={() => show(me.id)}>Open my paychecks</button> : null} />
       {loading ? <p className="text-muted text-sm">Loading paycheck data…</p> : null}
-      <HeroCard>
-        <p className="text-xs tracking-wider text-muted font-medium">Take-home this month</p>
-        <p className="money text-3xl mt-1">{formatUsd(total("month"))}</p>
-      </HeroCard>
-      <section className="card p-5 overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="text-muted">
-            <tr>
-              <th className="font-normal py-1">Person</th>
-              <th className="font-normal py-1 text-right">This month</th>
-              <th className="font-normal py-1 text-right">{year} gross</th>
-              <th className="font-normal py-1 text-right">{year} take-home</th>
+      <Panel title="Take-home this month" right={<span className="text-2xl font-semibold tabular-nums">{formatUsd(total("month"))}</span>} note="Yearly figures come from logged paychecks.">
+        <DataTable label="Pay by person" columns={[{ label: "Person" }, { label: "This month", num: true }, { label: `${year} gross`, num: true, wide: true }, { label: `${year} take-home`, num: true }]}>
+          {figures.map((f) => (
+            <tr key={f.id}>
+              <td className="font-medium">{f.name}</td>
+              {f.shared ? (
+                <>
+                  <td className="num">{formatUsd(f.month)}</td>
+                  <td className="num max-sm:hidden">{formatUsd(f.gross)}</td>
+                  <td className="num">{formatUsd(f.net)}</td>
+                </>
+              ) : (
+                <td className="text-right text-muted" colSpan={3}>Nothing shared</td>
+              )}
             </tr>
-          </thead>
-          <tbody>
-            {figures.map((f) => (
-              <tr key={f.id} className="border-t border-outline/50">
-                <td className="py-2">{f.name}</td>
-                {f.shared ? (
-                  <>
-                    <td className="py-2 text-right money">{formatUsd(f.month)}</td>
-                    <td className="py-2 text-right money">{formatUsd(f.gross)}</td>
-                    <td className="py-2 text-right money">{formatUsd(f.net)}</td>
-                  </>
-                ) : (
-                  <td className="py-2 text-right text-muted" colSpan={3}>
-                    Nothing shared
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="text-xs text-muted mt-2">Yearly figures come from logged paychecks.</p>
-      </section>
-      {person != null && figures[0]?.logs.length ? (
-        <section className="card p-5">
-          <h2 className="section-title">Logged paychecks</h2>
-          <ul className="mt-2">
-            {[...figures[0].logs]
-              .sort((a, b) => b.payDate - a.payDate)
-              .map((l) => (
-                <li key={l.id} className="flex justify-between gap-3 py-2 divider-line last:border-0 text-sm">
-                  <span>{formatIsoDate(l.payDate)}</span>
-                  <span className="money">{formatUsd(l.netPay)}</span>
-                </li>
+          ))}
+        </DataTable>
+      </Panel>
+      {one?.pay && figures[0]?.logs.length ? (
+        <>
+          <Panel title={`Every paycheck in ${year}`}>
+            <YearOfPay logs={figures[0].logs} year={year} config={one.pay} />
+          </Panel>
+          <Panel title="Logged paychecks">
+            <DataTable label="Logged paychecks" columns={[{ label: "Payday" }, { label: "Gross", num: true }, { label: "Take-home", num: true }]}>
+              {figures[0].logs.map((l) => (
+                <tr key={l.id}>
+                  <td className="font-medium">{dayName(l.payDate)}</td>
+                  <td className="num">{formatUsd(l.grossPay)}</td>
+                  <td className="num">{formatUsd(l.netPay)}</td>
+                </tr>
               ))}
-          </ul>
-        </section>
-      ) : null}
-      {person == null && me ? (
-        <button type="button" className="btn-primary" onClick={() => show(me.id)}>
-          Open my paychecks
-        </button>
+            </DataTable>
+          </Panel>
+        </>
       ) : null}
     </div>
   );

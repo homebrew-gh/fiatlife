@@ -383,8 +383,7 @@ html.dark {
   }
 
   .divider-line {
-    border-bottom: 1px solid var(--fl-outline);
-    opacity: 0.6;
+    border-bottom: 1px solid var(--fl-chart-grid);
   }
 
   .badge-error {

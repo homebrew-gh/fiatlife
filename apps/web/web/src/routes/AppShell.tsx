@@ -77,7 +77,7 @@ export function AppShell() {
 }
 
 /** Screens laid out for the whole window; the rest read better in a column. */
-const WIDE = ["/app", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/goals"];
+const WIDE = ["/app", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/goals", "/app/paycheck"];
 
 /** The records' providers around the open screen, with a side menu, or tabs where there's no room. */
 export function AppFrame({ action, banner, people }: { action: ReactNode; banner?: ReactNode; /** The side menu's own copy of `banner`. */ people?: ReactNode }) {

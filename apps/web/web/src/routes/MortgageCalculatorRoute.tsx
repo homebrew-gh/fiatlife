@@ -15,15 +15,15 @@ import type { CreditAccount } from "../lib/creditAccount";
 
 export function MortgageCalculatorRoute() {
   const navigate = useNavigate();
-  const { annualBaseline, config } = useSalaryData();
+  const { annualProjection, config } = useSalaryData();
   const { accounts, addAccount, saving } = useDebtData();
   const { goals, saveGoal, saving: goalsSaving } = useGoalsData();
   const [goalsPromptAccount, setGoalsPromptAccount] =
     useState<CreditAccount | null>(null);
 
   const grossMonthlyIncome =
-    annualBaseline.annualGrossPay > 0
-      ? annualBaseline.annualGrossPay / 12
+    annualProjection.annualGrossPay > 0
+      ? annualProjection.annualGrossPay / 12
       : 0;
   const conservativeTakeHome = computeConservativeMonthlyTakeHome(config);
   const takeHomeMonthlyIncome = conservativeTakeHome.monthlyTakeHome;
