@@ -18,7 +18,7 @@ const NPUB = process.env.GOLDEN_KEY;
 export const PASSWORD = "a made-up test password";
 
 export type Sender = <T>(path: string, opts?: Send) => Promise<T>;
-export type TestServer = { url: string; signIn: (user?: string) => Promise<Sender>; browser: () => typeof fetch; join: (owner: Sender, username: string) => Promise<Sender>; stop: () => void };
+export type TestServer = { url: string; /** Its data folder. */ data: string; signIn: (user?: string) => Promise<Sender>; browser: () => typeof fetch; join: (owner: Sender, username: string) => Promise<Sender>; stop: () => void };
 
 // Tests put `browser()` in its place.
 const realFetch = globalThis.fetch;
@@ -107,5 +107,5 @@ export async function startServer({ golden = true, key = true } = {}): Promise<T
     if (!r.ok) throw new Error(`join: ${r.status} ${await r.text()}`);
     return signIn(username);
   };
-  return { url, signIn, browser, join: addPerson, stop };
+  return { url, data, signIn, browser, join: addPerson, stop };
 }

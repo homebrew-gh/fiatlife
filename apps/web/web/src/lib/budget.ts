@@ -10,7 +10,8 @@
  * Actuals are hybrid:
  *  - "bill"-kind categories pull their actual from existing bill data
  *    (sum of monthly-equivalent amounts per `BillGeneralCategory`).
- *  - "variable"-kind categories use the user-entered `manualSpent`.
+ *  - "variable"-kind categories use the user-entered `manualSpent`, plus this month's bank
+ *    transactions where FiatLife's own server has them (`manualSpent` is then for cash).
  *
  * `manualSpent` resets at the start of each calendar month (see
  * `rollBudgetPeriod`); targets persist month to month.
@@ -217,8 +218,12 @@ export type BudgetRow = {
   label: string;
   kind: BudgetCategoryKind;
   target: number;
-  /** Bill-kind: derived from bills. Variable-kind: `manualSpent`. */
+  /** Bill-kind: derived from bills. Variable-kind: `manualSpent`, and what the bank reported. */
   actual: number;
+  /** The part of `actual` typed in by hand (variable-kind). */
+  manual: number;
+  /** What bank transactions came to this month. For bills it is part of `actual`, not on top of it. */
+  bank: number;
   remaining: number;
   /** 0–100+, where >100 means over budget. */
   percentUsed: number;
@@ -245,14 +250,19 @@ function makeRow(
   label: string,
   kind: BudgetCategoryKind,
   target: number,
-  actual: number,
+  known: number,
+  bank: number,
 ): BudgetRow {
+  // Bills are counted in full from the start of the month, paid or not. Cents, so sums stay exact.
+  const actual = kind === "bill" ? known : Math.round((known + bank) * 100) / 100;
   return {
     key,
     label,
     kind,
     target,
     actual,
+    manual: kind === "bill" ? 0 : known,
+    bank,
     remaining: target - actual,
     percentUsed: target > 0 ? (actual / target) * 100 : actual > 0 ? 100 : 0,
   };
@@ -267,8 +277,11 @@ export function computeBudgetSummary(input: {
   billCategoryTotals: Partial<Record<BillGeneralCategory, number>>;
   takeHome: number;
   people?: { id: string; name: string }[];
+  /** This month's bank transactions by category. */
+  bank?: Map<string, number>;
 }): BudgetSummary {
-  const { config, billCategoryTotals, takeHome, people = [] } = input;
+  const { config, billCategoryTotals, takeHome, people = [], bank } = input;
+  const spent = (key: string) => bank?.get(key) ?? 0;
 
   const billRows: BudgetRow[] = [];
   for (const cat of ALL_GENERAL_CATEGORIES) {
@@ -277,23 +290,24 @@ export function computeBudgetSummary(input: {
     if (
       billActual <= 0 &&
       target <= 0 &&
+      spent(cat) <= 0 &&
       !ALWAYS_SHOWN_BILL_CATEGORIES.has(cat)
     )
       continue;
     billRows.push(
-      makeRow(cat, GENERAL_CATEGORY_LABELS[cat], "bill", target, billActual),
+      makeRow(cat, GENERAL_CATEGORY_LABELS[cat], "bill", target, billActual, spent(cat)),
     );
   }
 
   const variableRows: BudgetRow[] = VARIABLE_CATEGORIES.map(({ key, label }) => {
     const entry = getCategoryBudget(config, key);
-    return makeRow(key, label, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0);
+    return makeRow(key, label, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0, spent(key));
   });
 
   const personalRows: BudgetRow[] = people.flatMap(({ id, name }) => {
     const entry = getCategoryBudget(config, personalKey(id));
     if (people.length < 2 && !entry) return [];
-    return [makeRow(personalKey(id), `${name}'s personal spending`, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0)];
+    return [makeRow(personalKey(id), `${name}'s personal spending`, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0, spent(personalKey(id)))];
   });
   const spendingRows = [...variableRows, ...personalRows];
 

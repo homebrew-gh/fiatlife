@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import clsx from "clsx";
 import {
@@ -142,7 +142,8 @@ function AllocationBar({
   );
 }
 
-export function BudgetTab() {
+/** The budget by hand. `header` stands in for the page's own when it is part of Spending. */
+export function BudgetTab({ header, hint }: { header?: ReactNode; hint?: ReactNode }) {
   const { loading, error, saving, reload, catchUp, setConfig } = useBudgetData();
   const { loading: billsLoading, reload: reloadBills } = useBillsData();
   const salary = useSalaryData();
@@ -206,7 +207,7 @@ export function BudgetTab() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
+      {header ?? <PageHeader
         title="Spending"
         description={together ? "One budget for the household. Everyone sees it and can change it." : "Set monthly targets and track spending against your take-home pay."}
         refreshing={refreshing}
@@ -215,7 +216,8 @@ export function BudgetTab() {
         actions={
           saving ? <span className="text-xs text-muted">Saving…</span> : null
         }
-      />
+      />}
+      {hint}
 
       {error ? <ErrorBanner message={error} /> : null}
 
@@ -374,8 +376,9 @@ export function BudgetTab() {
             <div>
               <h2 className="section-title">Spending</h2>
               <p className="text-xs text-muted mt-0.5">
-                Variable purchases that aren&apos;t bills. Enter what you&apos;ve
-                spent this month.
+                {header
+                  ? "Purchases come from your bank. Add what they don't show, such as cash."
+                  : "Variable purchases that aren't bills. Enter what you've spent this month."}
                 {together ? " Personal spending is each person\u2019s own money: the total shows, not what it was for." : null}
               </p>
             </div>
@@ -390,11 +393,11 @@ export function BudgetTab() {
                     <div className="flex items-center gap-2">
                       <div className="text-right">
                         <span className="block text-[10px] uppercase tracking-wide text-muted">
-                          Spent
+                          {header ? "Cash, other" : "Spent"}
                         </span>
                         <AmountField
-                          value={row.actual}
-                          ariaLabel={`${row.label} spent so far`}
+                          value={row.manual}
+                          ariaLabel={header ? `${row.label} paid in cash or elsewhere` : `${row.label} spent so far`}
                           onCommit={(n) => updateSpent(row.key, n)}
                         />
                       </div>
@@ -413,9 +416,10 @@ export function BudgetTab() {
                   <ProgressBar row={row} />
                   <div className="flex justify-between text-xs text-muted">
                     <span>
+                      {header ? `${formatUsd(row.actual)} spent${row.target > 0 ? ", " : ""}` : null}
                       {row.target > 0
                         ? `${row.percentUsed.toFixed(0)}% of target`
-                        : "No target set"}
+                        : header ? null : "No target set"}
                     </span>
                     {row.target > 0 ? (
                       <span
@@ -459,7 +463,7 @@ export function BudgetTab() {
                         </span>
                         <span className="block text-xs text-muted">
                           {row.actual > 0
-                            ? `${formatUsd(row.actual)}/mo in bills`
+                            ? `${formatUsd(row.actual)}/mo in bills${row.bank > 0 ? `, ${formatUsd(row.bank)} paid so far` : ""}`
                             : "No bills yet"}
                         </span>
                       </div>

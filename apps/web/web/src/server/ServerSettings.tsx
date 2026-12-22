@@ -5,6 +5,7 @@ import { SimpleFinSection } from "../components/settings/SimpleFinSection";
 import { useBankAccountsData } from "../lib/bankAccountsData";
 import * as session from "../lib/server/session";
 import type { ImportReport, Invitation } from "../lib/server/session";
+import { AgentKeysSection } from "./AgentKeysSection";
 import { ActionForm, Field } from "./forms";
 import { NostrKeysSection } from "./NostrKeysSection";
 import { useHousehold, useSession } from "./SessionContext";
@@ -24,6 +25,7 @@ export function ServerSettings() {
       <HouseholdSection />
       <SharingSection />
       <NostrKeysSection />
+      <AgentKeysSection />
       {owner ? <ImportSection /> : null}
       <section className="card p-5 space-y-2">
         <h2 className="font-medium text-body">Data & Privacy</h2>

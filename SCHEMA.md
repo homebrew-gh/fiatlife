@@ -767,7 +767,7 @@ CREATE TABLE category_batches (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, 
   within four days, and either bank calls it a transfer or payment), a card's payment received, a payment
   already recorded on a bill, and pay. Rules and matches are worked out again after each sync and change.
 - **Bills.** An unpaid bill that a transaction looks like (a telling word of its company or name, within a
-  tenth of the amount, within ten days of the due date) is offered as `suggested_bill`. Only a person ties
+  tenth of the amount, within ten days of the due date) is offered as `suggested_bill`, until a person has sorted it. Only a person ties
   it, which records the payment.
 
 ## 3. Routes

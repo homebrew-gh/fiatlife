@@ -115,8 +115,9 @@ fn find(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, id: &s
     Ok((t, place))
 }
 
+/// A bill is only suggested until a person has sorted the transaction: by then they have looked.
 fn show(mut t: One, place: Option<&Record>, open: &[txs::Open], since: &str) -> Value {
-    let s = (t.bill.is_none() && !t.not_a_bill && t.date.as_str() >= since).then(|| txs::suggest(open, &t.date, money(&t.amount).unwrap_or(0), &t.words)).flatten();
+    let s = (t.bill.is_none() && !t.not_a_bill && t.json["source"] != "person" && t.date.as_str() >= since).then(|| txs::suggest(open, &t.date, money(&t.amount).unwrap_or(0), &t.words)).flatten();
     t.json["suggested_bill"] = json!(s.map(|b| json!({"id": b.id, "name": b.name})));
     t.json["account_name"] = json!(place.and_then(|p| p.str("name")));
     t.json["owner_user_id"] = json!(place.map(|p| &p.owner_user_id));

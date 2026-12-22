@@ -14,6 +14,7 @@ import { GoalsDataProvider } from "../lib/goalsData";
 import { PhysicalCashDataProvider } from "../lib/physicalCashData";
 import { SalaryDataProvider } from "../lib/salaryData";
 import { SimpleFinDataProvider } from "../lib/simplefinData";
+import { SpendingDataProvider } from "../lib/spendingData";
 import { SyncStatusProvider } from "../lib/syncStatus";
 import { SideMenu } from "../components/SideMenu";
 import { SyncStatusOverlay } from "../components/SyncStatusOverlay";
@@ -77,7 +78,7 @@ export function AppShell() {
 }
 
 /** Screens laid out for the whole window; the rest read better in a column. */
-const WIDE = ["/app", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/goals", "/app/paycheck"];
+const WIDE = ["/app", "/app/spending", "/app/bills", "/app/accounts", "/app/debt/planner", "/app/goals", "/app/paycheck"];
 
 /** The records' providers around the open screen, with a side menu, or tabs where there's no room. */
 export function AppFrame({ action, banner, people }: { action: ReactNode; banner?: ReactNode; /** The side menu's own copy of `banner`. */ people?: ReactNode }) {
@@ -95,6 +96,7 @@ export function AppFrame({ action, banner, people }: { action: ReactNode; banner
     <GoalsDataProvider>
     <DebtDataProvider>
     <SimpleFinDataProvider>
+    <SpendingDataProvider>
     <BudgetDataProvider>
     <div className="h-full flex">
       <SideMenu action={action} people={people} />
@@ -146,6 +148,7 @@ export function AppFrame({ action, banner, people }: { action: ReactNode; banner
       <SyncStatusOverlay />
     </div>
     </BudgetDataProvider>
+    </SpendingDataProvider>
     </SimpleFinDataProvider>
     </DebtDataProvider>
     </GoalsDataProvider>
