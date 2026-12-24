@@ -21,6 +21,7 @@ pub mod jobs;
 pub mod links;
 pub mod mcp;
 pub mod net;
+pub mod nomoxcel;
 pub mod routes;
 pub mod rules;
 pub mod schema;
@@ -45,6 +46,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
         routes::register(t);
         spending::register(t);
         links::register(t);
+        nomoxcel::register(t);
         files::register(t);
         import::register(t);
         simplefin::register(t, n.clone());
@@ -53,10 +55,11 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
         ("bill_due_scan", jobs::bill_due_scan_handler()),
         ("balance_day", balances::day_handler()),
         ("simplefin_sync", simplefin::sync_handler(net.clone())),
+        ("nomoxcel_sync", nomoxcel::sync_handler()),
         ("btc_price", btc::price_handler(net, prices.clone())),
     ];
     a.events = vec![jobs::BILL_DUE, simplefin::FAILED];
-    a.scheduler = vec![jobs::producer(), balances::producer(), simplefin::producer(), btc::producer(prices)];
+    a.scheduler = vec![jobs::producer(), balances::producer(), simplefin::producer(), nomoxcel::producer(), btc::producer(prices)];
     a.mcp_tools = mcp::tools();
     a.file_refs = vec![("record_files", "sha256")];
     a.checks = vec![Arc::new(check::due_dates), Arc::new(check::sharing)];

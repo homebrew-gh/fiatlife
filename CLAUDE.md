@@ -57,6 +57,7 @@ Start9 (`packages/start9`): `npm ci && make x86-import` → `fiatlife_x86_64.s9p
 - **Repositories (2.0.0)**: save = `RecordStore.save(type, value)`, which writes the phone's copy and queues the edit; `Syncer` sends it with `expected_version` and reads the change feed. A clash waits on the Review screen (`StuckScreen`). New fields go in `RecordMap`.
 - **Bank transactions**: not records, so not in the change feed. `BankFeed` fetches this month's and last month's after a sync, keeps them in a file for reading offline, and sends each sorting straight to the server (no offline queue). Logic shared with web `lib/transactions.ts` is in `domain/model/Transactions.kt`.
 - **CypherLog links**: a payment's business and project (SCHEMA §2.19) live here; the names come from CypherLog through the server. Server `links.rs`, web `lib/cypherlog.ts`, Android `BankFeed.link`. Connecting the two apps is done in the web app.
+- **NoMoXcel wallets**: a bitcoin wallet can take its sats from a NoMoXcel wallet (SCHEMA §2.20). The server writes them into the wallet (`nomoxcel.rs`); both clients show where they came from, and linking is done in the web app (`lib/nomoxcel.ts`).
 - **UI**: Jetpack Compose + Material 3, strong skipping enabled. Plain cards are `AppCard`/`SectionCard`; `primaryContainer` cards are for the one figure a screen leads with. Navigation via `navigation-compose` (`ui/navigation`).
 
 ## Gotchas

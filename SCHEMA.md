@@ -115,7 +115,7 @@ holding the target's server `id`:
 They are nullable placement columns, not parents (CL §1.3), and they follow CypherLog's one
 audience rule: a `household` record may name only `household` records; a `private` record may name
 its owner's own records and any `household` record. Anything else answers as a reference to a
-missing record. Links to other apps' records (a CypherLog appliance, a NoMoXcel wallet) are rows in
+missing record. Links to other apps' records (a CypherLog appliance) are rows in
 the crate's `record_links` (§2.14).
 
 **The one exception: a bill may name a private account, card or company** (Sam, 21 Dec 2026;
@@ -427,8 +427,7 @@ CREATE UNIQUE INDEX idx_bank_accounts_simplefin ON bank_accounts (household_id, 
 
 ### 2.6 Bitcoin wallets — `fiatlife:btc_wallet:<id>`, `/btc-wallets`
 
-Today's `fiatlife/btc/<id>`. Manual balances; PLAN's NoMoXcel totals arrive later as a link and
-card, not a copy (§2.14).
+Today's `fiatlife/btc/<id>`. The amount is typed by hand, or follows a NoMoXcel wallet (§2.20).
 
 ```sql
 CREATE TABLE btc_wallets (
@@ -622,10 +621,10 @@ The crate's `record_links` (B §6, TS §12.4), unchanged. Relations FiatLife use
 
 | Relation | From | To | Notes |
 |---|---|---|---|
-| `wallet` | `btc_wallet` | `nomoxcel:wallet:<id>` | Once NoMoXcel has a server (PLAN step 5) |
 | `related` | anything | any ref | Default |
 
 Payments linked to CypherLog's businesses and projects aren't rows here: a transaction isn't a record (§2.19).
+Nor is the NoMoXcel wallet a bitcoin wallet follows, which decides a figure (§2.20).
 
 CypherLog's appliance-to-bill links (`bill`) live in CypherLog and point here; FiatLife sees them
 as backlinks (`POST /backlinks`) and in `GET /links?ref=…` under `linked_from` when the person has
@@ -805,6 +804,37 @@ CREATE TABLE link_rules (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, owner_
 - **Keys.** Each person makes one in each app and pastes it into the other (crate `peer_app` tokens, scope
   `peer`). That scope reaches `GET /linked-payments` here and CypherLog's list of names there, and nothing else.
 
+### 2.20 Bitcoin wallets that follow NoMoXcel
+
+NoMoXcel knows each coin, so a wallet's total needn't be typed here too (Sam, 24 Dec 2026).
+
+```sql
+CREATE TABLE wallet_links (
+  wallet_id        TEXT PRIMARY KEY REFERENCES btc_wallets(id) ON DELETE CASCADE,
+  ref              TEXT NOT NULL,            -- nomoxcel:wallet:<id>
+  shared           INTEGER NOT NULL CHECK (shared IN (0, 1)),
+  held_sats        INTEGER NOT NULL CHECK (held_sats >= 0),
+  shared_sats      INTEGER NOT NULL CHECK (shared_sats >= 0),
+  as_of_utc        TEXT NOT NULL
+);
+CREATE INDEX wallet_links_ref ON wallet_links(ref);
+```
+
+- **The total is written into `btc_wallets.sats`**, so net worth, its history, cards and a phone's offline
+  copy all use it and nothing is added twice. While a wallet is linked, other `sats` are refused (`400`).
+- **Only the wallet's owner links it**, and the server asks NoMoXcel (`GET /wallet-totals`) with that
+  person's own key. One wallet here follows a NoMoXcel wallet at a time, among those a person can see.
+- **Who sees what.** A shared wallet follows only one shared in NoMoXcel, and shows `shared_sats`: the coins
+  the whole household sees there. A private one shows `held_sats`. Sharing a wallet changes its figure in the
+  same write, and drops its past days when they counted coins the household can't see.
+- **When.** The job `nomoxcel_sync` asks every ten minutes. If NoMoXcel is stopped, turns the key down, or no
+  longer shows the wallet, the last total stays with the time it was read. It is never read as zero.
+- **On the record**: `nomoxcel_ref` and `nomoxcel_as_of_utc`, null when typed by hand. The feed carries a new
+  time once an hour, and a new total at once.
+- Unlinking keeps the last total, to edit by hand. Deleting a wallet unlinks it.
+- **The key** is a `peer_app` token made in NoMoXcel's Settings. It opens that one route there, which has no
+  address, transaction or cost. NoMoXcel needs no key from here.
+
 ## 3. Routes
 
 Everything is under `/api/v1` and listed with its credential in `docs/openapi.json`, with the
@@ -859,6 +889,8 @@ crate's restore:
 | `PUT /households/{slug}/transactions/{id}/links/{role}` | session, contributor | `{ref \| null}`: links it to a CypherLog business or project, or to none (§2.19). `400` for one that can't be linked, `409` when CypherLog can't be asked |
 | `GET`, `POST /households/{slug}/link-rules`, `DELETE …/{id}` | session; contributor to change | The caller's own: `{id, merchant, ref, name, created_utc, count}`. `POST {merchant, ref, transaction_id?}`; the payment named follows the rule even if a person had chosen for it |
 | `GET /linked-targets?type=company\|project&q=` | session | CypherLog's businesses or projects the caller can see there: `{status, targets: [{ref, name, detail, visibility, url}]}`. `status` is `ok`, `not_connected`, `refused` or `unavailable` |
+| `GET /households/{slug}/nomoxcel-wallets` | session | The caller's wallets in NoMoXcel: `{status, wallets: [{ref, name, visibility, archived, sats, shared_sats, linked_to}]}`; `linked_to` is the wallet here that follows it. `status` as above (§2.20) |
+| `PUT /households/{slug}/btc-wallets/{id}/nomoxcel` | session, the wallet's owner | `{ref \| null}`: follows that wallet's total, or none. `400` for one it can't follow, `409` when NoMoXcel can't be asked |
 | `GET /linked-payments?ref=` | `peer` | For CypherLog: `{payments: [{id, date, payee, amount, pending, url}], total, count, first_date}`, newest 500; an amount above zero was paid |
 | `GET /households/{slug}/spending?months=6` | `read` | `{months: [{month, spent, income, unsorted, categories: {"<key>": amount}}]}`, 1–24 months, this one last. Refunds are taken off; `NONE` is money out with no category yet. Takes `owner=` |
 | `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, next_sync_after_utc, accounts: [simplefin_accounts rows]}`; without one, `{connected: false, accounts: []}`. Never the URL |
