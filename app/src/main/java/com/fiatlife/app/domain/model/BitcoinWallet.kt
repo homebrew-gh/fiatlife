@@ -20,7 +20,10 @@ data class BitcoinWallet(
     val retirement: Boolean = false,
     val createdAt: Long = 0L,
     /** When the amount was last entered. */
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    /** The NoMoXcel wallet its amount comes from, and when that was last read. Only the server sets these. */
+    val nomoxcelRef: String? = null,
+    val nomoxcelAsOf: Long? = null
 )
 
 data class BtcPrice(

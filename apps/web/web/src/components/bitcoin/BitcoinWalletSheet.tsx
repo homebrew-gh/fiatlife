@@ -6,6 +6,7 @@ import {
   type BitcoinWallet,
 } from "../../lib/bitcoin";
 import { formatUsd } from "../../lib/format";
+import { formatBalanceAsOf } from "../../lib/simplefin";
 
 export function BitcoinWalletSheet({
   open,
@@ -14,6 +15,7 @@ export function BitcoinWalletSheet({
   onClose,
   onSave,
   onDelete,
+  onUnfollow,
   saving,
 }: {
   open: boolean;
@@ -27,6 +29,8 @@ export function BitcoinWalletSheet({
     retirement: boolean;
   }) => Promise<void>;
   onDelete?: () => Promise<void>;
+  /** Stop taking the amount from NoMoXcel. */
+  onUnfollow: (wallet: BitcoinWallet) => Promise<void>;
   saving: boolean;
 }) {
   const [name, setName] = useState("");
@@ -49,7 +53,8 @@ export function BitcoinWalletSheet({
   if (!open) return null;
 
   const isEdit = Boolean(wallet?.id);
-  const sats = parseBtcToSats(amount);
+  const linked = wallet?.nomoxcelRef ? wallet : null;
+  const sats = linked ? linked.sats : parseBtcToSats(amount);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,6 +72,16 @@ export function BitcoinWalletSheet({
       onClose();
     } catch {
       setError("Could not save wallet.");
+    }
+  };
+
+  const onStop = async () => {
+    setError(null);
+    try {
+      await onUnfollow(linked!);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
     }
   };
 
@@ -118,10 +133,19 @@ export function BitcoinWalletSheet({
               className="input font-mono"
               inputMode="decimal"
               value={amount}
+              readOnly={Boolean(linked)}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="0.00000000"
-              autoFocus={isEdit}
+              autoFocus={isEdit && !linked}
             />
+            {linked ? (
+              <p className="text-xs text-muted mt-1">
+                From NoMoXcel, as of {formatBalanceAsOf(linked.nomoxcelAsOf)}.{" "}
+                <button type="button" className="text-accent hover:underline" onClick={() => void onStop()}>
+                  Type it by hand instead
+                </button>
+              </p>
+            ) : null}
             {sats != null && usdPerBtc != null ? (
               <p className="text-xs text-muted mt-1">
                 ≈ {formatUsd(satsToUsd(sats, usdPerBtc))} ·{" "}

@@ -265,6 +265,16 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   `TestInvLinkRulesNeverOverrideAPerson`, `without_cypherlog_everything_else_works`,
   `a_payment_has_one_business_and_one_project` (`server/tests/links.rs`).
 
+### F20. A wallet that follows NoMoXcel shows its total, once, to those who may see it
+- Its sats are what NoMoXcel last told its owner's key. Nobody types over them, and no second wallet the
+  person can see follows the same one.
+- NoMoXcel stopped, a key turned down or a wallet missing there leaves the last total and its time. Never zero.
+- A shared wallet never follows one private in NoMoXcel and never counts a coin only its owner sees there,
+  sharing it later included.
+- Tests: `a_linked_wallet_follows_nomoxcel_and_counts_once`, `the_last_total_stays_when_nomoxcel_is_away`,
+  `a_shared_wallet_shows_shared_coins_only`, `a_failed_link_or_reading_changes_nothing`
+  (`server/tests/nomoxcel.rs`).
+
 ## Test data
 
 All import tests build their zips in code, never from real data:
@@ -323,5 +333,6 @@ A rule with no passing test keeps its milestone "In review".
 | F17 | `TestInvBalanceHistory`, `TestInvBalanceHistoryFollowsSharing`, `TestInvBalanceDayFenced` (balances) | Passing (21 Dec 2026) |
 | F18 | `TestInvTransactionsSavedOnce`, `TestInvAgentSortsOnlyWhatNobodyChose`, `TestInvTransactionsFollowTheirAccount`, `what_the_server_can_tell_by_itself`, `spending_splits_and_bills` (transactions) | Passing (21 Dec 2026) |
 | F19 | `TestInvLinkedPaymentsHidePrivateAccounts`, `TestInvCypherLogKeyReadsLinkedPaymentsOnly`, `TestInvLinkRulesNeverOverrideAPerson`, `without_cypherlog_everything_else_works`, `a_payment_has_one_business_and_one_project` (links) | Passing (22 Dec 2026) |
+| F20 | `a_linked_wallet_follows_nomoxcel_and_counts_once`, `the_last_total_stays_when_nomoxcel_is_away`, `a_shared_wallet_shows_shared_coins_only`, `a_failed_link_or_reading_changes_nothing` (nomoxcel) | Passing (24 Dec 2026) |
 
 Tests are in `server/tests/<file>.rs`. Rules not listed have no FiatLife test yet.

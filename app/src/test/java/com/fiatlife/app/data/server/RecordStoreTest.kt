@@ -67,6 +67,29 @@ class RecordStoreTest {
         sam.sent.clear(); sam.store.save(RecordTypes.BILL, sam.bill()); sam.sync(); assertEquals(emptyList<String>(), sam.sent)
     }
 
+    @Test fun `a wallet that follows NoMoXcel keeps its amount and says where it is from`() = runBlocking<Unit> {
+        val ref = "nomoxcel:wallet:" + id()
+        val coins = StandIn { _, key ->
+            """{"wallets":[{"ref":"$ref","name":"Cold","visibility":"household","archived":false,"held_sats":5000000,"shared_sats":5000000,"url":"https://coins.example/app/home"}]}""".takeIf { key == "Bearer sams" }
+        }
+        try {
+            TestServer(env = mapOf("FIATLIFE_PEER_NOMOXCEL_URL" to "http://127.0.0.1:${coins.port}", "FIATLIFE_OUTBOUND_ALLOW" to "127.0.0.1")).use { server ->
+                val owner = server.signIn()
+                val phone = Phone(owner).enter()
+                suspend fun wallet() = phone.store.all<BitcoinWallet>(RecordTypes.BTC_WALLET).single()
+                phone.store.save(RecordTypes.BTC_WALLET, BitcoinWallet(id(), "Cold", 7)); phone.sync()
+                assertNull(wallet().nomoxcelRef)
+                owner.send("POST", "/me/peer-tokens", json("app" to "nomoxcel", "token" to "sams"))
+                val row = (owner.send("GET", "/households/home/btc-wallets", null) as kotlinx.serialization.json.JsonObject).values.filterIsInstance<kotlinx.serialization.json.JsonArray>().first().first() as kotlinx.serialization.json.JsonObject
+                owner.send("PUT", "/households/home/btc-wallets/${row.str("id")}/nomoxcel", json("ref" to ref)); phone.sync()
+                assertEquals(5_000_000L to ref, wallet().let { it.sats to it.nomoxcelRef }); assertTrue(wallet().nomoxcelAsOf!! > 0)
+                // Its name is still the person's to change.
+                phone.store.save(RecordTypes.BTC_WALLET, wallet().copy(name = "Ours"), wallet()); phone.sync()
+                assertEquals(emptyMap<Key, Edit>(), phone.waiting); assertEquals("Ours" to 5_000_000L, wallet().let { it.name to it.sats })
+            }
+        } finally { coins.close() }
+    }
+
     @Test fun `offline changes show at once, survive the app being killed, and arrive later`() = runBlocking<Unit> {
         val bill = shared()
         sam.before = { _, _ -> throw Unreachable(Unreachable.Reason.OFFLINE) }

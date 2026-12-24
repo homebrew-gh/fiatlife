@@ -49,6 +49,10 @@ address goes into invitation and password-reset links.
 
 With CypherLog on the same server, a payment can be linked to one of its businesses or projects, which then lists it. Each person connects the two once: in both apps, open **Settings**, then **Connected apps**, make a key, and paste it into the other. If either app says it doesn't know where the other is, restart it.
 
+## With NoMoXcel
+
+With NoMoXcel on the same server, a bitcoin wallet here can take its amount from a wallet there. Each person connects their own once: in NoMoXcel, open **Settings**, then **FiatLife**, and make a key. In FiatLife, open **Settings**, then **Connected apps**, and paste it. **Accounts** then lists the NoMoXcel wallets that aren't counted yet. While NoMoXcel is stopped, its wallets keep their last amount.
+
 ## Locked out
 
 Stop the service and run **Reset an Account**. It signs that account out everywhere and gives a

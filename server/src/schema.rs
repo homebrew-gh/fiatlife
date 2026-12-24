@@ -471,4 +471,18 @@ CREATE TABLE link_rules (
   UNIQUE (household_id, owner_user_id, merchant)
 );
 ",
+}, Migration {
+    id: "fiatlife_0007",
+    // Bitcoin wallets that follow a NoMoXcel wallet (SCHEMA §2.20), with what it last said.
+    sql: "
+CREATE TABLE wallet_links (
+  wallet_id        TEXT PRIMARY KEY REFERENCES btc_wallets(id) ON DELETE CASCADE,
+  ref              TEXT NOT NULL,
+  shared           INTEGER NOT NULL CHECK (shared IN (0, 1)),
+  held_sats        INTEGER NOT NULL CHECK (held_sats >= 0),
+  shared_sats      INTEGER NOT NULL CHECK (shared_sats >= 0),
+  as_of_utc        TEXT NOT NULL
+);
+CREATE INDEX wallet_links_ref ON wallet_links(ref);
+",
 }];

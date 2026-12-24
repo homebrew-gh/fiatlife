@@ -92,7 +92,9 @@ export const TYPES: Record<string, TypeMap> = {
       ...opt("text", "simplefinAccountKey"),
     ],
   },
-  btc_wallet: { plural: "btc-wallets", cols: [...need("text", "name"), ...need("plain", "sats", "retirement"), ...opt("text", "notes")] },
+  btc_wallet: { plural: "btc-wallets", cols: [...need("text", "name"), ...need("plain", "sats", "retirement"), ...opt("text", "notes"),
+      // The server's to set. `need`, so an empty one is never sent.
+      ...need("text", "nomoxcelRef"), ["nomoxcelAsOf", "nomoxcel_as_of_utc", "instant"]] },
   cash_holding: { plural: "cash-holdings", cols: [...need("text", "name"), ...need("money", "amount"), ...opt("text", "notes")] },
   goal: {
     plural: "goals",

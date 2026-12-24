@@ -249,6 +249,8 @@ async fn TestInvFailureInjectionCoversEveryWritePath() {
             ("DELETE", Some(t), ["{id}", "links"]) => all.iter().any(|o| matches!(o, Op::LinkRemove(x) if *x == t)),
             ("POST", None, ["{id}", "done"]) if parts[0] == "drafts" => TYPES.iter().all(|(t, _)| all.iter().any(|o| matches!(o, Op::Approve(x) if x == t))),
             ("POST", Some("bill"), ["{id}", "pay"]) => all.iter().any(|o| matches!(o, Op::Pay)),
+            // Failed at each of its writes in a_failed_link_or_reading_changes_nothing (nomoxcel).
+            ("PUT", Some("btc_wallet"), ["{id}", "nomoxcel"]) => true,
             ("POST", None, []) if parts[0] == "share" => all.iter().any(|o| matches!(o, Op::Share)),
             ("POST", None, []) if parts[0] == "files" => all.iter().any(|o| matches!(o, Op::Upload)),
             _ => false,

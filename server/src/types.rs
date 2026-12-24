@@ -422,6 +422,11 @@ impl RecordHooks for Hooks {
                 };
                 m.insert("normalized_name".into(), json!(n));
             }
+            "btc_wallet" => {
+                if let Some(b) = ctx.before {
+                    crate::nomoxcel::check_sats(tx, b, m)?;
+                }
+            }
             "monthly_budget" => {
                 let before = ctx.before.and_then(|b| b.fields.get("categories")).and_then(Value::as_array);
                 let had = |key: &str| before.is_some_and(|l| l.iter().any(|c| c["key"].as_str() == Some(key)));
@@ -468,6 +473,9 @@ impl RecordHooks for Hooks {
         if rec.visibility != "household" && yes_no(&rec.fields, "joint") {
             return Err(invalid("joint"));
         }
+        if self.t == "btc_wallet" {
+            crate::nomoxcel::after_write(tx, ctx, rec)?;
+        }
         match self.t {
             "bill_payment" => {
                 recompute_due(tx, ctx.state, rec.str("bill_id").unwrap_or(""))?;
@@ -506,10 +514,13 @@ impl RecordHooks for Hooks {
     }
 
     fn extra_keys(&self) -> &'static [&'static str] {
-        &["files"]
+        if self.t == "btc_wallet" { &["files", crate::nomoxcel::KEYS[0], crate::nomoxcel::KEYS[1]] } else { &["files"] }
     }
 
     fn write_extras(&self, tx: &Transaction<'_>, ctx: &WriteCtx<'_>, rec: &Record, extras: &Map<String, Value>, _create: bool) -> ApiResult<()> {
+        if self.t == "btc_wallet" {
+            crate::nomoxcel::check_echo(tx, &rec.id, extras)?;
+        }
         match extras.get("files") {
             Some(list) => files::replace(tx, ctx, self.t, rec, list),
             None => Ok(()),
@@ -518,6 +529,9 @@ impl RecordHooks for Hooks {
 
     fn read_extras(&self, tx: &Transaction<'_>, rec: &Record, out: &mut Map<String, Value>) -> rusqlite::Result<()> {
         out.insert("files".into(), files::list_json(tx, &rec.id)?);
+        if self.t == "btc_wallet" {
+            crate::nomoxcel::extras(tx, &rec.id, out)?;
+        }
         if self.t == "bill" && person_of(tx, rec)?.is_none() {
             out.insert("person_user_id".into(), Value::Null);
         }

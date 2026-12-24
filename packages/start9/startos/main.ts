@@ -1,7 +1,7 @@
-import { cypherlogUrl } from './cypherlog'
 import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { mempoolInterfaceId, mempoolInternalUrl, mempoolPackageId } from './mempool'
+import { cypherlogUrl, nomoxcelUrl } from './peers'
 import { sdk } from './sdk'
 import { mounts, timezone, uiAddresses, uiPort } from './utils'
 
@@ -31,8 +31,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
     : null
 
   const cypherlog = await cypherlogUrl(effects)
+  const nomoxcel = await nomoxcelUrl(effects)
   // The server refuses private addresses unless they are listed.
-  const reach = [mempool, cypherlog].flatMap((u) => (u ? [new URL(u).hostname] : []))
+  const reach = [mempool, cypherlog, nomoxcel].flatMap((u) => (u ? [new URL(u).hostname] : []))
 
   const subcontainer = await sdk.SubContainer.of(
     effects,
@@ -51,6 +52,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         FIATLIFE_TIMEZONE: timezone,
         ...(mempool ? { FIATLIFE_MEMPOOL_URL: mempool } : {}),
         ...(cypherlog ? { FIATLIFE_PEER_CYPHERLOG_URL: cypherlog } : {}),
+        ...(nomoxcel ? { FIATLIFE_PEER_NOMOXCEL_URL: nomoxcel } : {}),
         ...(reach.length ? { FIATLIFE_OUTBOUND_ALLOW: reach.join(',') } : {}),
       },
     },

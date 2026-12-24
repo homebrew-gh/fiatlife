@@ -974,6 +974,31 @@
         ]
       }
     },
+    "/api/v1/households/{slug}/btc-wallets/{id}/nomoxcel": {
+      "put": {
+        "operationId": "put_households_slug_btc_wallets_id_nomoxcel",
+        "summary": "Take a bitcoin wallet's sats from a NoMoXcel wallet ({ref}), or type them by hand again (null)",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/households/{slug}/btc-wallets/{id}/restore": {
       "post": {
         "operationId": "post_households_slug_btc_wallets_id_restore",
@@ -2336,6 +2361,23 @@
         "operationId": "get_households_slug_net_worth_history",
         "summary": "Net worth and each account's balance day by day (?days=1 to 1830, ?owner)",
         "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/nomoxcel-wallets": {
+      "get": {
+        "operationId": "get_households_slug_nomoxcel_wallets",
+        "summary": "The caller's wallets in NoMoXcel, asked with their own key, and which wallet here follows each",
+        "x-access": "session",
         "parameters": [
           {
             "name": "slug",
