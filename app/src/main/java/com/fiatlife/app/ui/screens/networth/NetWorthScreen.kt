@@ -346,7 +346,11 @@ fun NetWorthScreen(
                     ) {
                         state.wallets.forEachIndexed { index, wallet ->
                             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            val updated = wallet.updatedAt.takeIf { it > 0 }?.let { " · updated ${formatBalanceAsOf(it)}" }.orEmpty()
+                            val updated = when {
+                                wallet.nomoxcelRef != null -> " · from NoMoXcel, ${formatBalanceAsOf(wallet.nomoxcelAsOf)}"
+                                wallet.updatedAt > 0 -> " · updated ${formatBalanceAsOf(wallet.updatedAt)}"
+                                else -> ""
+                            }
                             ItemRow(
                                 BreakdownItem(
                                     key = wallet.id,
@@ -408,14 +412,7 @@ fun NetWorthScreen(
             onSave = { name, sats, notes, retirement ->
                 val base = editing
                 viewModel.saveWallet(
-                    BitcoinWallet(
-                        id = base?.id.orEmpty(),
-                        name = name,
-                        sats = sats,
-                        notes = notes,
-                        retirement = retirement,
-                        createdAt = base?.createdAt ?: 0L
-                    ),
+                    (base ?: BitcoinWallet()).copy(name = name, sats = sats, notes = notes, retirement = retirement),
                     base
                 )
                 dialogOpen = false
@@ -645,7 +642,8 @@ private fun BitcoinWalletDialog(
     var retirement by remember { mutableStateOf(wallet?.retirement ?: false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    val sats = Bitcoin.parseBtcToSats(amount)
+    val linked = wallet?.nomoxcelRef != null
+    val sats = if (linked) wallet?.sats else Bitcoin.parseBtcToSats(amount)
     val amountError = amount.isNotBlank() && sats == null
     val canSave = name.isNotBlank() && sats != null
 
@@ -680,12 +678,14 @@ private fun BitcoinWalletDialog(
                 OutlinedTextField(
                     value = amount,
                     onValueChange = { amount = it },
+                    readOnly = linked,
                     label = { Text("Amount (BTC)") },
                     placeholder = { Text("0.05") },
                     singleLine = true,
                     isError = amountError,
                     supportingText = {
                         when {
+                            linked -> Text("From NoMoXcel, as of ${formatBalanceAsOf(wallet?.nomoxcelAsOf)}. To type it yourself, open this wallet in the web app.")
                             amountError -> Text("Enter a BTC amount with up to 8 decimals.")
                             sats != null && usdPerBtc != null ->
                                 Text("≈ ${Bitcoin.satsToUsd(sats, usdPerBtc).formatCurrency()}")

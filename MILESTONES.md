@@ -216,5 +216,7 @@ the relay code in both apps were deleted on 22 Dec 2026, when Sam asked for it.
 - First step (Sam, 22 Dec 2026): a payment links to a CypherLog business or project (SCHEMA §2.19), and
   CypherLog's page shows it. Built; the bar for it is a real payment linked on Sam's server. A home
   project's budget stays in CypherLog (PROPOSALS F9).
+- Bitcoin wallets that follow NoMoXcel's totals (Sam, 24 Dec 2026; SCHEMA §2.20). Built; the bar for it is
+  each wallet on Sam's server showing NoMoXcel's own figure, and keeping it while NoMoXcel is stopped.
 - The interop conformance test (`homebrew-transition/conformance/`) passes, if it exists by then;
   if not, the TimeStamp-format card checks pass and the gap is noted.

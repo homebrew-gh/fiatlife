@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { BitcoinWalletSheet } from "../components/bitcoin/BitcoinWalletSheet";
+import { NomoxcelWallets } from "../components/bitcoin/NomoxcelWallets";
 import { SplitBar } from "../components/charts/SplitBar";
 import { CreditAccountSheet } from "../components/debt/CreditAccountSheet";
 import { MortgageGoalsPrompt } from "../components/debt/MortgageGoalsPrompt";
@@ -14,6 +15,7 @@ import { BANK_ACCOUNT_TYPE_LABELS, bankAccountType, isCashAccount, type BankAcco
 import { isPastDue } from "../lib/bill";
 import { useBillsData } from "../lib/billsData";
 import { satsToUsd, walletDetail, type BitcoinWallet } from "../lib/bitcoin";
+import { follow } from "../lib/nomoxcel";
 import { useBitcoinData } from "../lib/bitcoinData";
 import { findLinkedBill } from "../lib/creditBillLink";
 import {
@@ -169,6 +171,7 @@ export function AccountsRoute() {
               ))}
             </DataTable>
           ) : null}
+          <NomoxcelWallets wallets={btc.wallets} onChanged={btc.reload} />
         </Panel>
 
         <Panel
@@ -244,7 +247,11 @@ export function AccountsRoute() {
         onSave={async (values) => {
           const was = editing?.kind === "wallet" ? editing.wallet : null;
           const base = btc.wallets.find((w) => w.id === was?.id) ?? was;
-          await btc.saveWallet({ id: base?.id ?? "", createdAt: base?.createdAt ?? 0, updatedAt: 0, ...values });
+          await btc.saveWallet({ id: base?.id ?? "", createdAt: base?.createdAt ?? 0, updatedAt: 0, nomoxcelRef: base?.nomoxcelRef, nomoxcelAsOf: base?.nomoxcelAsOf, ...values });
+        }}
+        onUnfollow={async (w) => {
+          await follow(w.id, null);
+          await btc.reload();
         }}
         onDelete={editing?.kind === "wallet" && editing.wallet ? () => btc.deleteWallet(editing.wallet!) : undefined}
       />

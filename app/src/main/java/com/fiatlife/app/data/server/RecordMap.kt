@@ -89,7 +89,9 @@ object RecordTypes {
             Col("linkedPmiBillId", "pmi_bill_id", ColKind.REF, true),
         BANK_ACCOUNT to need(ColKind.TEXT, "name") + Col("type", "account_type", ColKind.PLAIN) + opt(ColKind.MONEY, "balance", "availableBalance") +
             Col("balanceAsOf", "balance_as_of_utc", ColKind.INSTANT, true) + opt(ColKind.TEXT, "simplefinAccountKey"),
-        BTC_WALLET to need(ColKind.TEXT, "name") + need(ColKind.PLAIN, "sats", "retirement") + opt(ColKind.TEXT, "notes"),
+        BTC_WALLET to need(ColKind.TEXT, "name") + need(ColKind.PLAIN, "sats", "retirement") + opt(ColKind.TEXT, "notes") +
+            // The server's to set. Not optional, so an empty one is never sent.
+            need(ColKind.TEXT, "nomoxcelRef") + Col("nomoxcelAsOf", "nomoxcel_as_of_utc", ColKind.INSTANT),
         CASH_HOLDING to need(ColKind.TEXT, "name") + need(ColKind.MONEY, "amount") + opt(ColKind.TEXT, "notes"),
         GOAL to need(ColKind.TEXT, "name", "color") + need(ColKind.PLAIN, "category") +
             need(ColKind.MONEY, "targetAmount", "currentAmount", "monthlyContribution") + opt(ColKind.DATE, "targetDate") + opt(ColKind.TEXT, "notes"),

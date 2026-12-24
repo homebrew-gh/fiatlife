@@ -1,5 +1,7 @@
 /** Manually-tracked bitcoin wallet (e.g. "Cold storage"). Amount only — no keys or xpubs. */
 
+import { formatBalanceAsOf } from "./simplefin";
+
 export const BITCOIN_WALLET_D_TAG_PREFIX = "fiatlife/btc/";
 
 export const SATS_PER_BTC = 100_000_000;
@@ -15,6 +17,9 @@ export type BitcoinWallet = {
   createdAt: number;
   /** When the amount was last entered. */
   updatedAt: number;
+  /** The NoMoXcel wallet its amount comes from, and when that was last read. Only the server sets these. */
+  nomoxcelRef?: string | null;
+  nomoxcelAsOf?: number | null;
 };
 
 export function bitcoinWalletDTag(id: string): string {
@@ -62,7 +67,7 @@ export function totalSats(wallets: BitcoinWallet[]): number {
 }
 
 export function walletDetail(wallet: BitcoinWallet): string {
-  return `${formatBtc(wallet.sats)} BTC${wallet.retirement ? " · Retirement" : ""}`;
+  return `${formatBtc(wallet.sats)} BTC${wallet.retirement ? " · Retirement" : ""}${wallet.nomoxcelRef ? ` · From NoMoXcel, ${formatBalanceAsOf(wallet.nomoxcelAsOf)}` : ""}`;
 }
 
 export function parseBitcoinWalletRecord(
@@ -84,6 +89,8 @@ export function parseBitcoinWalletRecord(
       retirement: parsed.retirement === true,
       createdAt: Number(parsed.createdAt ?? 0),
       updatedAt: Number(parsed.updatedAt ?? 0),
+      nomoxcelRef: parsed.nomoxcelRef ? String(parsed.nomoxcelRef) : null,
+      nomoxcelAsOf: Number(parsed.nomoxcelAsOf ?? 0) || null,
     };
   } catch {
     return null;

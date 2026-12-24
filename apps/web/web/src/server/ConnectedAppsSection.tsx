@@ -1,7 +1,8 @@
-/** Connecting CypherLog: a key each way, each made in one app and pasted into the other. */
+/** Connecting CypherLog, a key each way, each made in one app and pasted into the other; and NoMoXcel. */
 import { useCallback, useEffect, useState } from "react";
 import { connect, connection, disconnect, makeKey, removeKey, type Connection } from "../lib/cypherlog";
 import { ActionForm, Field } from "./forms";
+import { NomoxcelConnection } from "./NomoxcelConnection";
 
 const SAYS: Record<Connection["status"], string> = {
   ok: "Connected. You can link a payment to a business or project from Spending.",
@@ -89,6 +90,7 @@ export function ConnectedAppsSection() {
           </div>
         </>
       ) : null}
+      <NomoxcelConnection />
     </section>
   );
 }
