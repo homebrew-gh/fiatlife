@@ -1,9 +1,9 @@
 # Build a FiatLife release and publish it on GitHub: the StartOS package for x86_64 and aarch64 (arm
 # boxes such as a Raspberry Pi) and the signed Android APK, together on one release page.
 #
-# Run it from the Actions tab: Release > Run workflow, on main. See docs/RELEASE_GUIDE.md. The version
-# comes from server/Cargo.toml, and the tag is v<version>. Nothing is tagged or published unless every
-# build succeeds.
+# Run it from the Actions tab: Release > Run workflow, on main. See docs/RELEASE_GUIDE.md. It raises the
+# version, commits that to main, and builds that commit; the tag is v<version>. A version on main that was
+# never released is used as it is. Nothing is tagged or published unless every build succeeds.
 #
 # Required repository secrets (Settings > Secrets and variables > Actions):
 #   FIATLIFE_STARTOS_DEV_KEY           the StartOS developer key (~/.startos/developer.key.pem) the
@@ -21,6 +21,11 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
+      raise:
+        description: "Which part of the version to raise: 1.2.3 becomes 1.2.4 (patch), 1.3.0 (minor) or 2.0.0 (major). A version that was never released is used as it is."
+        type: choice
+        options: [patch, minor, major]
+        default: patch
       android:
         description: "Include the Android app"
         type: boolean
@@ -43,26 +48,43 @@ permissions:
 
 jobs:
   version:
-    name: Check versions
+    name: Raise and check the version
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
+      sha: ${{ steps.v.outputs.sha }}
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
     steps:
+      # main as it is now, not as it was when the run was started: running it again after a failure
+      # must see the version the first try raised.
       - uses: actions/checkout@v7
         with:
+          ref: main
           fetch-depth: 0
 
-      - name: Read and check versions
+      - name: Raise and check the version
         id: v
         env:
           ANDROID: ${{ inputs.android }}
+          RAISE: ${{ inputs.raise }}
+          NOTES: ${{ inputs.notes }}
         run: |
           if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
             echo "::error::Releases are built from main. Pick main under Run workflow."
             exit 1
           fi
-          scripts/release-version.sh "$ANDROID" >> "$GITHUB_OUTPUT"
+          node scripts/raise-version.mjs "$RAISE"
+          scripts/release-version.sh "$ANDROID" > "$RUNNER_TEMP/version"
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qam "Release $(sed -n 's/^version=//p' "$RUNNER_TEMP/version")"
+            git push origin HEAD:main
+          fi
+          cat "$RUNNER_TEMP/version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   startos:
     name: StartOS package (${{ matrix.arch }})
@@ -80,6 +102,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
 
       - name: Check signing secret
         env:
@@ -163,6 +187,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
 
       - name: Check signing secrets
         env:
@@ -241,6 +267,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
 
       - uses: actions/download-artifact@v8
         with:
@@ -251,6 +279,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
+          SHA: ${{ needs.version.outputs.sha }}
           VERSION: ${{ needs.version.outputs.version }}
           NOTES_INPUT: ${{ inputs.notes }}
           PRERELEASE: ${{ inputs.prerelease }}
@@ -275,7 +304,7 @@ jobs:
             echo "Checksums are in \`SHA256SUMS\`."
           } > "$RUNNER_TEMP/notes.md"
           args=(release create "$TAG" ./*
-            --target "$GITHUB_SHA"
+            --target "$SHA"
             --title "FiatLife $VERSION"
             --notes-file "$RUNNER_TEMP/notes.md")
           [[ -z "$NOTES_INPUT" ]] && args+=(--generate-notes)

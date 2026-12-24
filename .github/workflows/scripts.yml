@@ -1,0 +1,28 @@
+name: Release scripts
+
+# The release tests change copies of these files, so a change to how one keeps its version is caught here.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "scripts/**"
+      - "server/Cargo.toml"
+      - "docs/openapi.json"
+      - "app/build.gradle.kts"
+      - "apps/web/web/package.json"
+      - "packages/start9/startos/versions/**"
+      - ".github/workflows/scripts.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Release version tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: node --test scripts/raise-version.test.mjs
