@@ -485,4 +485,15 @@ CREATE TABLE wallet_links (
 );
 CREATE INDEX wallet_links_ref ON wallet_links(ref);
 ",
+}, Migration {
+    id: "fiatlife_0008",
+    // The paystub an agent attached to a paycheck that waits for review (SCHEMA §2.21).
+    sql: "
+CREATE TABLE draft_paystubs (
+  draft_id         TEXT PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
+  sha256           TEXT NOT NULL CHECK (length(sha256) = 64),
+  name             TEXT NOT NULL
+);
+CREATE INDEX draft_paystubs_sha ON draft_paystubs(sha256);
+",
 }];

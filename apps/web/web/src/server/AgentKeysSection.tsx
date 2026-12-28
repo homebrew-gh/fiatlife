@@ -29,7 +29,7 @@ export function AgentKeysSection() {
       <div>
         <h2 className="font-medium text-body">Agent keys</h2>
         <p className="text-sm text-muted mt-1">
-          A key lets an AI agent read this household and sort its transactions into categories. It can&apos;t pay a bill, delete a record or change a category that a person chose, and you can undo its sorting in Spending.
+          A key lets an AI agent read this household, sort its transactions into categories, and fill in a paycheck from your paystub for you to review and log. It can&apos;t log the paycheck itself, pay a bill, delete a record or change a category that a person chose, and you can undo its sorting in Spending.
         </p>
       </div>
       {keys.length ? (

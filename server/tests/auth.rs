@@ -37,6 +37,9 @@ const OWN: &[(&str, &str)] = &[
     ("GET /api/v1/households/{slug}/transaction-rules", "read"),
     ("GET /api/v1/households/{slug}/spending", "read"),
     // The only things an agent's key changes without a person's approval (F18).
+    ("POST /api/v1/households/{slug}/paycheck-drafts", "draft"),
+    ("POST /api/v1/households/{slug}/paycheck-drafts/{id}/paystub", "draft"),
+    ("GET /api/v1/households/{slug}/paycheck-drafts/{id}/paystub", "read"),
     ("POST /api/v1/households/{slug}/transactions/categorize", "draft"),
     ("POST /api/v1/households/{slug}/transaction-rules", "draft"),
     ("DELETE /api/v1/households/{slug}/transaction-rules/{id}", "draft"),
@@ -154,11 +157,12 @@ async fn TestInvTokensCantBecomePeople() {
     });
     assert_eq!(before, after, "[B6] an agent token changed a record");
     // Over MCP, FiatLife's tools only read, but for sorting transactions (F18), which Sam asked for;
-    // no record changes through any of them. The only other writing tool is the crate's create_draft.
+    // no record changes through any of them. The others that write only draft: the crate's create_draft,
+    // and submit_paycheck.
     const SORTS: &[&str] = &["categorize_transactions", "set_merchant_rule", "delete_merchant_rule"];
     let list = ts.post("/mcp", Cred::Bearer(&mcp_tok), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;
     let tools: Vec<String> = list.json["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    for own in ["list_records", "bills_due", "net_worth", "net_worth_history", "company_history", "list_transactions", "merchant_rules", "spending"].iter().chain(SORTS) {
+    for own in ["list_records", "bills_due", "net_worth", "net_worth_history", "company_history", "list_transactions", "merchant_rules", "spending", "submit_paycheck"].iter().chain(SORTS) {
         assert!(tools.contains(&own.to_string()), "[B6] MCP is missing {own}");
     }
     for t in &tools {

@@ -22,6 +22,7 @@ pub mod links;
 pub mod mcp;
 pub mod net;
 pub mod nomoxcel;
+pub mod paystubs;
 pub mod routes;
 pub mod rules;
 pub mod schema;
@@ -48,6 +49,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
         links::register(t);
         nomoxcel::register(t);
         files::register(t);
+        paystubs::register(t);
         import::register(t);
         simplefin::register(t, n.clone());
     }));
@@ -61,7 +63,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
     a.events = vec![jobs::BILL_DUE, simplefin::FAILED];
     a.scheduler = vec![jobs::producer(), balances::producer(), simplefin::producer(), nomoxcel::producer(), btc::producer(prices)];
     a.mcp_tools = mcp::tools();
-    a.file_refs = vec![("record_files", "sha256")];
+    a.file_refs = vec![("record_files", "sha256"), ("draft_paystubs", "sha256")];
     a.checks = vec![Arc::new(check::due_dates), Arc::new(check::sharing)];
     // A child's card opens its parent's page (SCHEMA §4).
     a.card_url = Some(Arc::new(|_slug, rt, rec| match rt.name {

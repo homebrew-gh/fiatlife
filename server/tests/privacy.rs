@@ -159,6 +159,7 @@ const EXCLUDED: &[(&str, &str)] = &[
     ("/api/v1/households/{slug}/invitations/{id}", "invitations, crate auth suite"),
     ("/api/v1/households/{slug}/drafts/{id}", "drafts, crate sweep (a draft is not a record until approved)"),
     ("/api/v1/households/{slug}/drafts/{id}/done", "drafts, crate sweep"),
+    ("/api/v1/households/{slug}/paycheck-drafts/{id}/paystub", "the caller's own drafts; TestInvPaystubsStayWithTheirDraft compares a hidden one with a missing one"),
     ("/api/v1/auth/tokens/{id}", "the caller's own tokens"),
     ("/api/v1/me/devices/{id}", "the caller's own trusted devices"),
     ("/api/v1/me/nostr-keys/{pubkey}", "the caller's own keys"),

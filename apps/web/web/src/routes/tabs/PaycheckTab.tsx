@@ -4,6 +4,7 @@ import { dayName } from "../../components/networth/NetWorthChart";
 import { HouseholdPay } from "../../components/paycheck/HouseholdPay";
 import { LogPaycheckSheet } from "../../components/paycheck/LogPaycheckSheet";
 import { YearOfPay } from "../../components/paycheck/PayCharts";
+import { PaychecksToReview } from "../../components/paycheck/PaychecksToReview";
 import { PaySetup } from "../../components/paycheck/PaySetup";
 import { DataTable, EmptyState, ErrorBanner, PageHeader, Panel, Slider, StatList } from "../../components/ui";
 import { formatUsd } from "../../lib/format";
@@ -40,7 +41,7 @@ export function PaycheckTab() {
   const { person, mine, othersPay } = useView();
   // Side by side says nothing when nobody else shares their pay.
   const alone = person == null && othersPay.every((o) => o.pay == null);
-  return mine || alone ? <MyPaycheck /> : <HouseholdPay />;
+  return mine || alone ? <MyPaycheck /> : <HouseholdPay review={person == null ? <PaychecksToReview /> : null} />;
 }
 
 const hasRate = (c: SalaryConfig) => c.hourlyRate > 0 || (c.annualSalary ?? 0) > 0;
@@ -120,6 +121,8 @@ function MyPaycheck() {
       />
       {salary.loading ? <p className="text-muted text-sm">Loading paycheck data…</p> : null}
       {salary.error ? <ErrorBanner message={salary.error} /> : null}
+
+      {setup ? null : <PaychecksToReview />}
 
       {!salary.loading && setup ? <PaySetup year={year} /> : null}
       {!salary.loading && !setup && empty ? (
