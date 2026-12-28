@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { formatUsd } from "../../lib/format";
 import { computeMonthlyTakeHome, logsForYear, type SalaryConfig } from "../../lib/salary";
 import { useSalaryData } from "../../lib/salaryData";
@@ -9,7 +10,7 @@ import { YearOfPay } from "./PayCharts";
 type Row = { id: string; name: string; pay: SalaryConfig | null };
 
 /** Everyone's pay side by side, or another person's: only what each of them shares, and only to read. */
-export function HouseholdPay() {
+export function HouseholdPay({ review }: { /** The viewer's own paychecks still to log. */ review?: ReactNode }) {
   const { person, people, show, othersPay } = useView();
   const { config, loading } = useSalaryData();
   const now = Date.now();
@@ -35,6 +36,7 @@ export function HouseholdPay() {
     <div className="space-y-5">
       <PageHeader title="Paycheck" description="What each person shares of their pay." actions={person == null && me ? <button type="button" className="btn-primary text-sm" onClick={() => show(me.id)}>Open my paychecks</button> : null} />
       {loading ? <p className="text-muted text-sm">Loading paycheck data…</p> : null}
+      {review}
       <Panel title="Take-home this month" right={<span className="text-2xl font-semibold tabular-nums">{formatUsd(total("month"))}</span>} note="Yearly figures come from logged paychecks.">
         <DataTable label="Pay by person" columns={[{ label: "Person" }, { label: "This month", num: true }, { label: `${year} gross`, num: true, wide: true }, { label: `${year} take-home`, num: true }]}>
           {figures.map((f) => (

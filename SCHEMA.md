@@ -835,6 +835,31 @@ CREATE INDEX wallet_links_ref ON wallet_links(ref);
 - **The key** is a `peer_app` token made in NoMoXcel's Settings. It opens that one route there, which has no
   address, transaction or cost. NoMoXcel needs no key from here.
 
+### 2.21 Paychecks an agent reads from a paystub
+
+An agent with the person's paystub fills in the paycheck, and the person logs it (Sam, 28 Dec 2026).
+
+```sql
+CREATE TABLE draft_paystubs (
+  draft_id         TEXT PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
+  sha256           TEXT NOT NULL CHECK (length(sha256) = 64),
+  name             TEXT NOT NULL
+);
+CREATE INDEX draft_paystubs_sha ON draft_paystubs(sha256);
+```
+
+- **It is a crate draft** of type `paycheck`, for the key's own person. Nothing is logged until that person
+  approves it (`/drafts/{id}/done`), which the web app does from "Paychecks to review" after saving their
+  changes to the draft.
+- **The lines must add up.** Earnings come to `gross_pay`, and `gross_pay` less taxes and deductions to
+  `net_pay`, to the cent; otherwise `400`, naming the field and what the sender's own lines came to. The
+  totals are worked out here, not sent. Employer contributions count toward neither.
+- **The same payday twice** isn't refused, since a bonus can be paid on a payday. The answer lists what is
+  already logged or waiting for that day, and the review form warns. Logging takes the place of an estimate.
+- **The paystub** is the one file an agent's key can send: a PDF or picture up to 10 MB, onto a draft that key
+  made, and nowhere else. It is kept as long as the draft is, then moves to the paycheck (§2.13) or goes.
+- Pay period dates and year-to-date figures have no fields; the dates can go in `notes`.
+
 ## 3. Routes
 
 Everything is under `/api/v1` and listed with its credential in `docs/openapi.json`, with the
@@ -892,6 +917,9 @@ crate's restore:
 | `GET /households/{slug}/nomoxcel-wallets` | session | The caller's wallets in NoMoXcel: `{status, wallets: [{ref, name, visibility, archived, sats, shared_sats, linked_to}]}`; `linked_to` is the wallet here that follows it. `status` as above (§2.20) |
 | `PUT /households/{slug}/btc-wallets/{id}/nomoxcel` | session, the wallet's owner | `{ref \| null}`: follows that wallet's total, or none. `400` for one it can't follow, `409` when NoMoXcel can't be asked |
 | `GET /linked-payments?ref=` | `peer` | For CypherLog: `{payments: [{id, date, payee, amount, pending, url}], total, count, first_date}`, newest 500; an amount above zero was paid |
+| `POST /households/{slug}/paycheck-drafts` | `draft`, contributor | `{pay_date, gross_pay, net_pay, earnings: [{label, amount, hours?}], taxes?, pre_tax_deductions?, post_tax_deductions?, employer_contributions?, notes?, message?, draft_id?}`: proposes a paycheck, or corrects one still waiting (§2.21). `201` with `{draft_id, status, already_logged, already_waiting, attach_paystub}` |
+| `POST /households/{slug}/paycheck-drafts/{id}/paystub?name=` | `draft`, contributor | The file's bytes: attaches the paystub, replacing any before it |
+| `GET /households/{slug}/paycheck-drafts/{id}/paystub` | `read` | That file. A key sees only its own drafts' |
 | `GET /households/{slug}/spending?months=6` | `read` | `{months: [{month, spent, income, unsorted, categories: {"<key>": amount}}]}`, 1–24 months, this one last. Refunds are taken off; `NONE` is money out with no category yet. Takes `owner=` |
 | `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, next_sync_after_utc, accounts: [simplefin_accounts rows]}`; without one, `{connected: false, accounts: []}`. Never the URL |
 | `POST /households/{slug}/simplefin/connect` | session | `{setup_token}`: claims the access URL from SimpleFIN through the outbound client, stores it (§2.16), then queues a sync. Replaces any connection the caller has. A failure is one fixed text |
@@ -961,10 +989,12 @@ FiatLife adds:
 | `merchant_rules` | `{household}` | `GET …/transaction-rules` | `read` |
 | `categorize_transactions` | `{household, items}` | `POST …/transactions/categorize` | `draft` |
 | `set_merchant_rule`, `delete_merchant_rule` | `{household, merchant, category}`, `{household, rule_id}` | `POST`, `DELETE …/transaction-rules` | `draft` |
+| `submit_paycheck` | as `POST …/paycheck-drafts`, with `household` | `POST …/paycheck-drafts` | `draft` |
 
-The last two rows are the only FiatLife tools that change anything without a person's approval (F15).
+Only `categorize_transactions` and the two rule tools change anything without a person's approval (F15).
 
-No MCP tool reaches SimpleFIN, the importer, files' bytes or hard delete. Results carry the crate's
+No MCP tool reaches SimpleFIN, the importer, files' bytes or hard delete. A paystub is sent over HTTP with the
+same key, at the address `submit_paycheck` answers (§2.21). Results carry the crate's
 "data, not instructions" notice. PLAN keeps money on private or local inference; that is the agent
 host's setting, not the server's.
 

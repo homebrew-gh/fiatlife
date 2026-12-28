@@ -8,6 +8,7 @@ import {
 import { formatUsd } from "../../lib/format";
 import { downloadFile, uploadFile } from "../../lib/files";
 import { ApiError } from "../../lib/api";
+import { sameDay } from "../../lib/paycheckDrafts";
 import {
   EARNINGS_CATEGORIES,
   lineItemsFromCalculation,
@@ -17,7 +18,7 @@ import {
   type SalaryConfig,
 } from "../../lib/salary";
 
-type LineKind = "earning" | "tax" | "preTax" | "postTax";
+type LineKind = "earning" | "tax" | "preTax" | "postTax" | "employer";
 
 function newLine(label = ""): PaycheckLineItem {
   return { id: crypto.randomUUID(), label, amount: 0 };
@@ -36,6 +37,7 @@ function linesFromEntry(entry: PaycheckLogEntry): {
   taxes: PaycheckLineItem[];
   preTax: PaycheckLineItem[];
   postTax: PaycheckLineItem[];
+  employer: PaycheckLineItem[];
 } {
   const earnings =
     entry.earnings && entry.earnings.length > 0
@@ -71,7 +73,8 @@ function linesFromEntry(entry: PaycheckLogEntry): {
             },
           ]
         : [];
-  return { earnings, taxes, preTax, postTax };
+  const employer = (entry.employerContributions ?? []).map((l) => ({ ...l }));
+  return { earnings, taxes, preTax, postTax, employer };
 }
 
 export function LogPaycheckSheet({
@@ -81,6 +84,7 @@ export function LogPaycheckSheet({
   calculation,
   editing,
   payDateHint,
+  review,
   onSave,
 }: {
   open: boolean;
@@ -89,13 +93,16 @@ export function LogPaycheckSheet({
   calculation: PaycheckCalculation;
   editing: PaycheckLogEntry | null;
   payDateHint?: number | null;
-  onSave: (entry: PaycheckLogEntry) => void;
+  /** `editing` was filled in by an agent and isn't logged yet. */
+  review?: { message: string | null; paystub: () => Promise<Blob> };
+  /** A rejection keeps the form open and says why. */
+  onSave: (entry: PaycheckLogEntry) => void | Promise<void>;
 }) {
   const initial = useMemo(
     () =>
       editing
         ? linesFromEntry(editing)
-        : { earnings: [], taxes: [], preTax: [], postTax: [] },
+        : { earnings: [], taxes: [], preTax: [], postTax: [], employer: [] },
     [editing],
   );
 
@@ -110,6 +117,7 @@ export function LogPaycheckSheet({
   const [taxes, setTaxes] = useState<PaycheckLineItem[]>(initial.taxes);
   const [preTax, setPreTax] = useState<PaycheckLineItem[]>(initial.preTax);
   const [postTax, setPostTax] = useState<PaycheckLineItem[]>(initial.postTax);
+  const [employer, setEmployer] = useState<PaycheckLineItem[]>(initial.employer);
   const [notes, setNotes] = useState(editing?.notes ?? "");
   const [attachmentHash, setAttachmentHash] = useState(
     editing?.attachmentHash ?? "",
@@ -118,6 +126,7 @@ export function LogPaycheckSheet({
     editing?.attachmentLabel ?? "",
   );
   const [attaching, setAttaching] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -130,6 +139,7 @@ export function LogPaycheckSheet({
   if (!open) return null;
 
   const hasCalc = calculation.grossPay > 0;
+  const already = review ? sameDay(config.paycheckLog ?? [], parseDateInput(payDate) ?? 0) : null;
   const lastEntry = (config.paycheckLog ?? [])
     .filter((e) => e.id !== editing?.id)
     .sort((a, b) => b.payDate - a.payDate)[0];
@@ -151,6 +161,7 @@ export function LogPaycheckSheet({
     setTaxes(lines.taxes.map(reid));
     setPreTax(lines.preTax.map(reid));
     setPostTax(lines.postTax.map(reid));
+    setEmployer(lines.employer.map(reid));
     setNotes("");
     setError(null);
   };
@@ -176,7 +187,7 @@ export function LogPaycheckSheet({
   const onViewAttachment = async () => {
     if (!attachmentHash) return;
     try {
-      const blob = await downloadFile(attachmentHash);
+      const blob = await (review && attachmentHash === editing?.attachmentHash ? review.paystub() : downloadFile(attachmentHash));
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -188,7 +199,7 @@ export function LogPaycheckSheet({
     }
   };
 
-  const onSubmit = (e: React.FormEvent) => {
+  const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     const dateMs = parseDateInput(payDate);
@@ -209,7 +220,7 @@ export function LogPaycheckSheet({
         }))
         .filter((l) => l.amount !== 0 || (l.hours ?? 0) !== 0);
     const otLine = earnings.find((l) => /overtime|^ot\b/i.test(l.label));
-    onSave({
+    const entry: PaycheckLogEntry = {
       id: editing?.id ?? crypto.randomUUID(),
       payDate: dateMs,
       grossPay: gross,
@@ -223,10 +234,18 @@ export function LogPaycheckSheet({
       taxes: clean(taxes),
       preTaxDeductions: clean(preTax),
       postTaxDeductions: clean(postTax),
+      employerContributions: clean(employer),
       attachmentHash: attachmentHash || undefined,
       attachmentLabel: attachmentLabel || undefined,
-    });
-    onClose();
+    };
+    setSaving(true);
+    try {
+      await onSave(entry);
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not log the paycheck.");
+      setSaving(false);
+    }
   };
 
   return (
@@ -238,14 +257,26 @@ export function LogPaycheckSheet({
     >
       <div className="card w-full max-w-md p-5 max-h-[92vh] overflow-y-auto">
         <h2 id="log-paycheck-title" className="page-title text-xl">
-          {editing ? "Edit Paycheck" : "Log Paycheck"}
+          {review ? "Review Paycheck" : editing ? "Edit Paycheck" : "Log Paycheck"}
         </h2>
         <p className="text-muted text-sm mt-1">
-          Enter your paystub line by line, or prefill and adjust.
+          {review ? "Check it against your paystub, fix what's wrong, then log it." : "Enter your paystub line by line, or prefill and adjust."}
         </p>
+        {review?.message ? (
+          <p className="notice-panel p-3 text-sm mt-3">
+            <span className="font-medium">From the agent:</span> {review.message}
+          </p>
+        ) : null}
+        {already?.logged.length ? (
+          <p className="notice-error text-sm mt-3" role="alert">
+            You already logged {formatUsd(already.logged[0]!.netPay)} for this payday. Logging this adds a second paycheck.
+          </p>
+        ) : already?.estimates.length ? (
+          <p className="text-sm text-muted mt-3">This takes the place of the estimate for this payday.</p>
+        ) : null}
 
         <div className="flex flex-wrap gap-2 mt-3">
-          {hasCalc ? (
+          {hasCalc && !review ? (
             <button
               type="button"
               className="btn-ghost text-xs"
@@ -254,7 +285,7 @@ export function LogPaycheckSheet({
               Prefill from calculator
             </button>
           ) : null}
-          {lastEntry ? (
+          {lastEntry && !review ? (
             <button
               type="button"
               className="btn-ghost text-xs"
@@ -321,6 +352,13 @@ export function LogPaycheckSheet({
             onChange={setPostTax}
             kind="postTax"
             addLabel="Deduction"
+          />
+          <LineSection
+            title="Paid by Your Employer"
+            lines={employer}
+            onChange={setEmployer}
+            kind="employer"
+            addLabel="401(k) match"
           />
 
           <div>
@@ -391,8 +429,8 @@ export function LogPaycheckSheet({
             <button type="button" className="btn-ghost flex-1" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn-primary flex-1">
-              {editing ? "Update" : "Log"}
+            <button type="submit" className="btn-primary flex-1" disabled={saving || attaching}>
+              {editing && !review ? "Update" : "Log"}
             </button>
           </div>
         </form>
@@ -564,9 +602,9 @@ function DecimalField({
       value={text}
       onChange={(e) => {
         const raw = e.target.value;
-        if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) return;
+        if (raw !== "" && !/^-?\d*\.?\d*$/.test(raw)) return;
         setText(raw);
-        if (raw === "" || raw === ".") {
+        if (/^-?\.?$/.test(raw)) {
           onChange(0);
           return;
         }

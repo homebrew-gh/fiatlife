@@ -210,7 +210,39 @@ pub fn tools() -> Vec<McpTool> {
                 Ok((Method::GET, with_query(format!("/api/v1/households/{}/spending", enc(arg(a, "household")?)), &q), None))
             }),
         ),
+        tool(
+            "submit_paycheck",
+            "Fill in a paycheck from a paystub, for the person to review and log. Copy the figures of this pay period, never the year-to-date ones, and never guess one you can't read. The earnings must add up to gross_pay, and gross_pay less the taxes and deductions to net_pay, to the cent; otherwise it is refused, with what the lines came to. If the paystub adds something after taxes, such as a reimbursement, count it as an earnings line and in gross_pay. If it lists pay that isn't paid out, such as imputed life insurance, give it as an earnings line and again as a post-tax deduction. Amounts are positive; a correction in the other direction is negative. The answer says whether that payday is already logged or waiting (tell the person), and where to send the paystub file itself.",
+            json!({
+                "household": s("household slug"),
+                "pay_date": s("the day it is paid, not the end of the pay period, YYYY-MM-DD"),
+                "gross_pay": s("gross pay this period, as printed, e.g. 3400.00"),
+                "net_pay": s("take-home pay this period, as printed"),
+                "earnings": pay_lines("Each earnings line. Use the labels Regular, Overtime, Bonus, Commission, Holiday, PTO, Tips or Reimbursement where one fits, else the paystub's own.", true),
+                "taxes": pay_lines("Each tax withheld. Use the labels Federal income tax, State income tax, Social Security, Medicare and Local tax where one fits: FiatLife looks for them.", false),
+                "pre_tax_deductions": pay_lines("Each deduction taken before tax, e.g. 401(k), health insurance, HSA", false),
+                "post_tax_deductions": pay_lines("Each deduction taken after tax, e.g. Roth 401(k), a garnishment", false),
+                "employer_contributions": pay_lines("What the employer pays on top, e.g. a 401(k) match. Not part of gross or net.", false),
+                "notes": s("kept with the paycheck, e.g. the pay period's dates"),
+                "message": s("shown to the person while they review it: anything you weren't sure of"),
+                "draft_id": s("to correct a paycheck you submitted that is still waiting; it replaces every field, and keeps the attached paystub"),
+            }),
+            &["household", "pay_date", "gross_pay", "net_pay", "earnings"],
+            Arc::new(|a| {
+                let mut b = a.clone();
+                b.remove("household");
+                Ok((Method::POST, format!("/api/v1/households/{}/paycheck-drafts", enc(arg(a, "household")?)), Some(Value::Object(b))))
+            }),
+        ),
     ]
+}
+
+fn pay_lines(description: &str, hours: bool) -> Value {
+    let mut props = json!({"label": s("what it is"), "amount": s("this period, e.g. 120.50")});
+    if hours {
+        props["hours"] = json!({"type": "number", "description": "hours, when printed"});
+    }
+    json!({"type": "array", "maxItems": 100, "description": description, "items": {"type": "object", "properties": props, "required": ["label", "amount"]}})
 }
 
 fn owner(a: &Map<String, Value>) -> Vec<String> {
