@@ -24,7 +24,7 @@ use homebrew_server::util::{b64url, b64url_decode, parse_limit};
 use homebrew_server::{ApiError, ApiResult, State};
 
 use crate::links;
-use crate::routes::{body, invalid, owner_of, pay};
+use crate::routes::{body, invalid, owner_of};
 use crate::rules::{add_months, fmt_money, money, parse_date, shift_days};
 use crate::transactions::{self as txs, HIDDEN, INCOME, SPLIT, TRANSFER};
 use crate::types::{budget_kind, is_member, visible_rows, Owner};
@@ -45,6 +45,7 @@ pub fn register(t: &mut RouteTable) {
     t.add(Method::POST, &p("transactions/batches/{id}/undo"), Access::Token(Scope::Write), undo_route);
     t.add(Method::POST, &p("transactions/{id}/split"), Access::Token(Scope::Write), split_route);
     t.add(Method::POST, &p("transactions/{id}/bill"), Access::Token(Scope::Write), bill_route);
+    t.add(Method::POST, &p("transactions/{id}/price"), Access::Token(Scope::Write), price_route);
     t.add(Method::GET, &p("transaction-rules"), Access::Token(Scope::Read), rules_route);
     t.add(Method::POST, &p("transaction-rules"), Access::Token(Scope::Draft), add_rule_route);
     t.add(Method::DELETE, &p("transaction-rules/{id}"), Access::Token(Scope::Draft), delete_rule_route);
@@ -92,7 +93,7 @@ pub(crate) struct One {
     not_a_bill: bool,
 }
 
-const COLUMNS: &str = "t.id, t.account_id, t.date, t.amount, t.category, t.source, t.splits_json, t.pending, t.description, t.payee, t.memo, t.merchant, t.set_by, t.set_utc, t.rule_id, t.bill_id, t.payment_id, t.not_a_bill, t.account_type";
+const COLUMNS: &str = "t.id, t.account_id, t.date, t.amount, t.category, t.source, t.splits_json, t.pending, t.description, t.payee, t.memo, t.merchant, t.set_by, t.set_utc, t.rule_id, t.bill_id, t.payment_id, t.not_a_bill, t.account_type, t.bill_auto";
 
 fn one(r: &Row<'_>) -> rusqlite::Result<One> {
     let t = |i: usize| r.get::<_, Option<String>>(i);
@@ -104,7 +105,7 @@ fn one(r: &Row<'_>) -> rusqlite::Result<One> {
         "id": id, "account_id": account, "account_type": t(18)?, "date": date, "pending": r.get::<_, bool>(7)?, "amount": amount,
         "description": description, "payee": payee, "memo": memo, "merchant": t(11)?,
         "category": category, "source": source, "splits": splits, "set_by": t(12)?, "set_utc": t(13)?, "rule_id": t(14)?,
-        "bill_id": bill, "payment_id": t(16)?,
+        "bill_id": bill, "payment_id": t(16)?, "bill_auto": r.get::<_, bool>(19)?,
     });
     Ok(One { words: format!("{description} {payee} {memo}"), id, account, date, amount, category, splits, json, bill, not_a_bill })
 }
@@ -117,9 +118,21 @@ pub(crate) fn find(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Househ
 }
 
 /// A bill is only suggested until a person has sorted the transaction: by then they have looked.
-fn show(mut t: One, place: Option<&Record>, open: &[txs::Open], since: &str) -> Value {
-    let s = (t.bill.is_none() && !t.not_a_bill && t.json["source"] != "person" && t.date.as_str() >= since).then(|| txs::suggest(open, &t.date, money(&t.amount).unwrap_or(0), &t.words)).flatten();
-    t.json["suggested_bill"] = json!(s.map(|b| json!({"id": b.id, "name": b.name})));
+fn show(mut t: One, place: Option<&Record>, bills: &txs::Bills, since: &str) -> Value {
+    let amount = money(&t.amount).unwrap_or(0);
+    let merchant = t.json["merchant"].as_str().unwrap_or("").to_string();
+    let charge = place.map(|p| txs::Charge { date: &t.date, amount, merchant: &merchant, words: &t.words, owner: &p.owner_user_id, shared: p.visibility == "household" });
+    let recent = charge.as_ref().filter(|_| t.date.as_str() >= since);
+    let ask = recent.filter(|_| t.bill.is_none() && !t.not_a_bill && t.json["source"] != "person").and_then(|c| bills.guess(c));
+    let was = recent.and_then(|_| bills.old_price(t.bill.as_deref()?, t.json["payment_id"].as_str()?, -amount));
+    let marks = charge.as_ref().zip(t.bill.as_deref()).is_some_and(|(c, b)| bills.marks(b, c));
+    t.json["suggested_bill"] = json!(ask.map(|g| {
+        let others: Vec<Value> = g.others.iter().map(|(id, name)| json!({"id": id, "name": name})).collect();
+        json!({"id": g.id, "name": g.name, "amount": fmt_money(g.amount), "others": others})
+    }));
+    // The bill's price before this payment, when it looks to have changed.
+    t.json["old_price"] = json!(was.map(fmt_money));
+    t.json["bill_marks_next"] = json!(marks);
     t.json["account_name"] = json!(place.and_then(|p| p.str("name")));
     t.json["account_visibility"] = json!(place.map(|p| &p.visibility));
     t.json["owner_user_id"] = json!(place.map(|p| &p.owner_user_id));
@@ -314,9 +327,17 @@ async fn split_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>,
     links::answer(&s, &who, v).await
 }
 
-/// `{bill_id}`: this money paid that bill. A payment already recorded for the amount that week is
-/// the one meant; otherwise it is recorded, and the bill marked paid. `null`: it paid no bill (a
-/// payment recorded earlier stays on the bill).
+/// Mark what can be marked without asking, then sort everything again.
+pub(crate) fn mark_and_settle(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household) -> ApiResult<()> {
+    let since = shift_days(&st.today(), -RECENT_DAYS).unwrap_or_default();
+    txs::mark_paid(tx, st, caller, h, &places(tx, st, caller, h, &Owner::All)?, &since)?;
+    Ok(txs::settle(tx, &h.id)?)
+}
+
+/// `{bill_id}`: this money paid that bill, and later charges like it will mark it paid. A payment
+/// already recorded for the amount that week is the one meant; otherwise it is recorded, and the
+/// bill marked paid. `null`: it paid no bill. A payment recorded because of it is taken back, and
+/// charges like it are asked about again.
 async fn bill_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, Path((slug, id)): Path<(String, String)>, b: Bytes) -> ApiResult<Response> {
     let caller = ctx.caller()?.clone();
     let m = body(&b, &["bill_id"])?;
@@ -333,21 +354,49 @@ async fn bill_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, 
             let (t, _) = find(tx, &st, &caller, &h, &id)?;
             match bill_id {
                 None => {
-                    tx.execute("UPDATE bank_transactions SET bill_id = NULL, payment_id = NULL, not_a_bill = 1 WHERE id = ?1", [&t.id])?;
+                    txs::untie(tx, &st, &caller, &h, &t.id)?;
+                    tx.execute("UPDATE bank_transactions SET not_a_bill = 1 WHERE id = ?1", [&t.id])?;
                 }
                 Some(b) => {
-                    let bill = records::visible_in(tx, &caller, &h, st.app.record("bill").expect("bill"), &b).map_err(|_| invalid("bill_id"))?;
-                    let paid = money(&t.amount).filter(|a| *a < 0).map(|a| -a).ok_or_else(|| invalid("bill_id"))?;
+                    let rt = st.app.record("bill").expect("bill");
+                    let bill = records::visible_in(tx, &caller, &h, rt, &b).map_err(|_| invalid("bill_id"))?;
+                    let amount = money(&t.amount).filter(|a| *a < 0).ok_or_else(|| invalid("bill_id"))?;
                     if t.bill.as_deref() != Some(bill.id.as_str()) {
-                        let payment = match txs::loose_payment(tx, &bill.id, &t.date, paid)? {
-                            Some(p) => p,
-                            None => pay(tx, &st, &caller, &h, &bill, &t.date, &fmt_money(paid), bill.version)?,
-                        };
-                        tx.execute("UPDATE bank_transactions SET bill_id = ?2, payment_id = ?3, not_a_bill = 0 WHERE id = ?1", [&t.id, &bill.id, &payment])?;
+                        txs::untie(tx, &st, &caller, &h, &t.id)?;
+                        let due = txs::open_bills(tx, &st, &h.id)?.due(&bill.id, &t.date);
+                        txs::tie(tx, &st, &caller, &h, &t.id, &t.date, amount, &bill, due.as_deref(), false)?;
                     }
+                    txs::learn(tx, &h.id, &caller.user_id, &bill.id, t.json["merchant"].as_str().unwrap_or(""), &t.date)?;
                 }
             }
-            txs::settle(tx, &h.id)?;
+            mark_and_settle(tx, &st, &caller, &h)?;
+            show_one(tx, &st, &caller, &h, &t.id)
+        })
+        .await?;
+    links::answer(&s, &who, v).await
+}
+
+/// `{update}`: what this charge came to is the bill's price from now on, or (`false`) it isn't and
+/// that amount isn't asked about again.
+async fn price_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, Path((slug, id)): Path<(String, String)>, b: Bytes) -> ApiResult<Response> {
+    let caller = ctx.caller()?.clone();
+    let update = body(&b, &["update"])?.get("update").and_then(Value::as_bool).ok_or_else(|| invalid("update"))?;
+    let (st, who) = (s.clone(), caller.clone());
+    let v = s
+        .db
+        .write(move |tx| -> ApiResult<Value> {
+            let h = writer(tx, &caller, &slug)?;
+            let (t, _) = find(tx, &st, &caller, &h, &id)?;
+            let paid = money(&t.amount).filter(|a| *a < 0).map(|a| -a);
+            let (Some(bill), Some(paid)) = (&t.bill, paid) else { return Err(ApiError::Conflict) };
+            if update {
+                let rt = st.app.record("bill").expect("bill");
+                let bill = records::visible_in(tx, &caller, &h, rt, bill)?;
+                let edit = json!({"amount": fmt_money(paid)}).as_object().cloned().unwrap_or_default();
+                records::edit(tx, &st, &caller, &h, rt, &bill, edit, bill.version)?;
+            } else {
+                tx.execute("UPDATE bank_transactions SET price_kept = 1 WHERE id = ?1", [&t.id])?;
+            }
             show_one(tx, &st, &caller, &h, &t.id)
         })
         .await?;

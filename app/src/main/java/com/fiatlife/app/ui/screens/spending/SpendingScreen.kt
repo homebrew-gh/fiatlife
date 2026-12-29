@@ -191,10 +191,12 @@ private fun TransactionRow(t: Txn, names: Map<String, String>, bills: Map<String
             Spacer(Modifier.height(2.dp))
             when {
                 t.suggestedBillName != null -> Ask("${t.suggestedBillName} bill?")
+                t.oldPrice != null -> Ask("${t.billId?.let(bills::get) ?: "Bill"}: new price?")
                 t.category == null -> Ask("Pick a category")
                 else -> Text(
                     listOfNotNull(
                         t.billId?.let(bills::get) ?: t.splits?.joinToString(", ") { names[it.category] ?: it.category } ?: names[t.category] ?: t.category,
+                        if (t.billAuto) "paid automatically" else null,
                         if (t.pending) "pending" else null
                     ).joinToString(", "),
                     style = MaterialTheme.typography.bodySmall,

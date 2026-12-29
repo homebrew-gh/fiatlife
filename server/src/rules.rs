@@ -206,6 +206,31 @@ fn due_date(b: &Map<String, Value>, payments: &[(String, String)], added: &str, 
     Some(if marked || reset || in_history { next } else { current })
 }
 
+/// The due date nearest to `date`, counting both ways from the bill's stored one, and the days
+/// from it to its neighbour. A one-time bill has no neighbour. The stored date moves on when a
+/// period ends, so a charge that arrives on the due day or after it belongs to an earlier one.
+pub fn nearest_due(b: &Map<String, Value>, next: &str, date: &str) -> Option<(String, Option<i64>)> {
+    let (next, date) = (parse_date(next)?, parse_date(date)?);
+    if !flag(b, "is_recurring", true) {
+        return Some((fmt_date(next), None));
+    }
+    let day = b.get("due_day").and_then(Value::as_i64).unwrap_or(1).clamp(1, 31) as u8;
+    let (unit, n) = if is_credit(b) { (Unit::Month, 1) } else { recurrence(b) };
+    let at = |k: i64| step(next, unit, n.checked_mul(k)?, day);
+    let way = if date < next { -1 } else { 1 };
+    let (mut k, mut near) = (0, next);
+    // Far enough for a daily bill over a year.
+    for i in 1..=400 {
+        let d = at(way * i)?;
+        if (d - date).whole_days().abs() >= (near - date).whole_days().abs() {
+            break;
+        }
+        (k, near) = (way * i, d);
+    }
+    let gap = (at(k + 1)? - near).whole_days();
+    Some((fmt_date(near), Some(gap)))
+}
+
 // ---- Money ----
 
 /// One dollar in the units sums are kept in (10⁻⁸; SCHEMA §1.2 allows 8 places).

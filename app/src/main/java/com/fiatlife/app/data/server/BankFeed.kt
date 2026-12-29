@@ -2,6 +2,7 @@ package com.fiatlife.app.data.server
 
 import android.content.Context
 import android.util.Log
+import com.fiatlife.app.domain.model.BillName
 import com.fiatlife.app.domain.model.LinkRole
 import com.fiatlife.app.domain.model.LinkTarget
 import com.fiatlife.app.domain.model.LinkTargets
@@ -156,8 +157,11 @@ class BankFeed(private val session: ServerSession, private val shelf: BankShelf,
         }))
     }
 
-    /** The bill it paid, which marks the bill paid; null says it paid none. */
+    /** The bill it paid, which marks the bill paid, and later ones like it; null says it paid none, and takes that back. */
     suspend fun setBill(id: String, bill: String?) = change { send("POST", "/transactions/$id/bill", "bill_id" to (bill?.let(::JsonPrimitive) ?: JsonNull)) }
+
+    /** What it came to is the bill's price now, or (false) the price stays as it was. */
+    suspend fun setPrice(id: String, update: Boolean) = change { send("POST", "/transactions/$id/price", "update" to JsonPrimitive(update)) }
 
     // ---- CypherLog ----
 
@@ -213,6 +217,11 @@ private fun transaction(t: JsonObject): Txn {
         billId = t.str("bill_id"),
         suggestedBillId = bill?.str("id"),
         suggestedBillName = bill?.str("name"),
+        suggestedBillAmount = bill?.str("amount")?.toDoubleOrNull(),
+        otherBills = bill?.takeIf { it["others"] is JsonArray }?.objects("others").orEmpty().map { BillName(it.str("id").orEmpty(), it.str("name").orEmpty()) },
+        billAuto = t.isTrue("bill_auto"),
+        marksNext = t.isTrue("bill_marks_next"),
+        oldPrice = t.str("old_price")?.toDoubleOrNull(),
         accountShared = t.str("account_visibility") == "household",
         business = link(LinkRole.BUSINESS),
         project = link(LinkRole.PROJECT)

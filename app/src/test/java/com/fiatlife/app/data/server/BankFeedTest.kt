@@ -125,6 +125,26 @@ class BankFeedTest {
         assertFalse(app.one("t1").needsLook)
     }
 
+    @Test fun `a bill picked by hand is learned, takes its new price, and can be taken back`() = runBlocking<Unit> {
+        val bill = owner.send("POST", "/households/home/bills", json(
+            "name" to "Films", "amount" to "25", "frequency" to "MONTHLY", "due_day" to today.dayOfMonth, "subcategory" to "STREAMING", "visibility" to "household"
+        )) as JsonObject
+        put("t1", today, "-30.00", "Streamco")
+        val app = App().signedIn()
+        assertNull(app.one("t1").suggestedBillId)
+        assertTrue(app.one("t1").canPayBill)
+        app.bank.setBill("t1", bill.str("id"))
+        app.one("t1").let {
+            assertEquals(listOf(true, false, true), listOf(it.marksNext, it.billAuto, it.needsLook))
+            assertEquals(25.0, it.oldPrice!!, 0.0)
+        }
+        app.bank.setPrice("t1", true)
+        assertNull(app.one("t1").oldPrice)
+        assertEquals("30.00", (owner.send("GET", "/households/home/bills/${bill.str("id")}", null) as JsonObject).str("amount"))
+        app.bank.setBill("t1", null)
+        app.one("t1").let { assertEquals(listOf(null, false), listOf(it.billId, it.marksNext)) }
+    }
+
     @Test fun `a payment is linked to CypherLog, by hand and for its merchant`() = runBlocking<Unit> {
         val acme = "cypherlog:company:0190a000-0000-7000-8000-000000000001"
         val clinic = "cypherlog:company:0190a000-0000-7000-8000-000000000002"

@@ -26,6 +26,10 @@ data class LinkTarget(val ref: String, val name: String, val detail: String? = n
 /** What CypherLog has, or in [status] why there is nothing: `not_connected`, `refused` or `unavailable`. */
 data class LinkTargets(val status: String, val list: List<LinkTarget> = emptyList())
 
+/** A bill, as far as naming it goes. */
+@Serializable
+data class BillName(val id: String, val name: String)
+
 @Serializable
 data class Txn(
     val id: String,
@@ -47,12 +51,28 @@ data class Txn(
     val billId: String? = null,
     val suggestedBillId: String? = null,
     val suggestedBillName: String? = null,
+    /** That bill's price. */
+    val suggestedBillAmount: Double? = null,
+    /** Other bills it could be. */
+    val otherBills: List<BillName> = emptyList(),
+    /** Whether FiatLife marked [billId] paid by itself. */
+    val billAuto: Boolean = false,
+    /** Whether later charges like this one mark the bill paid by themselves. */
+    val marksNext: Boolean = false,
+    /** The bill's price, when this payment says it has changed. */
+    val oldPrice: Double? = null,
     val accountShared: Boolean = false,
     val business: TxnLink? = null,
     val project: TxnLink? = null
 ) {
-    /** Whether someone has to look at it: no category, or a bill it may have paid. */
-    val needsLook: Boolean get() = category == null || suggestedBillId != null
+    /** Whether someone has to look at it: no category, a bill it may have paid, or a bill's new price. */
+    val needsLook: Boolean get() = category == null || suggestedBillId != null || oldPrice != null
+
+    /** Whether it can be the payment of a bill that nobody has named yet. */
+    val canPayBill: Boolean get() = amount < 0 && billId == null && category != TRANSFER_CATEGORY && category != INCOME_CATEGORY
+
+    /** Whether the bill it looks like costs more than a tenth more or less. */
+    val atAnotherPrice: Boolean get() = suggestedBillAmount?.let { it > 0 && Math.abs(it + amount) * 10 > it } == true
 
     /** Money moving between accounts, or coming in, isn't a payment to anyone. */
     val canLink: Boolean get() = category != TRANSFER_CATEGORY && category != INCOME_CATEGORY

@@ -13,7 +13,7 @@ const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof
 
 const txn = (over: Partial<tx.Txn>): tx.Txn => ({
   id: "t", accountId: "a", accountName: "Checking", date: "2026-03-05", pending: false, amount: -10, name: "Shop", description: "SHOP 1", merchant: "shop",
-  category: null, source: null, splits: null, billId: null, suggestedBill: null, accountShared: true, links: { business: null, project: null }, ...over,
+  category: null, source: null, splits: null, billId: null, billAuto: false, marksNext: false, oldPrice: null, suggestedBill: null, accountShared: true, links: { business: null, project: null }, ...over,
 });
 
 describe("the figures", () => {
@@ -103,6 +103,18 @@ describe("on a server", () => {
     expect(months).toHaveLength(6);
     expect(Object.fromEntries(months[5]!.categories)).toEqual(sums);
     expect(await tx.listBatches()).toEqual([]);
+
+    // A bill the bank's words don't name is picked by hand, and its new price kept on request.
+    const bill = await sam<{ id: string }>("/households/home/bills", { json: { name: "Films", amount: "25", subcategory: "STREAMING", due_day: 1 } });
+    const one = async () => (await tx.getTransaction(big.id))!;
+    await tx.setBill(big.id, bill.id);
+    expect(await one()).toMatchObject({ billId: bill.id, billAuto: false, marksNext: true, oldPrice: 25 });
+    expect(tx.needsLook(await one())).toBe(true);
+    await tx.setPrice(big.id, true);
+    expect((await one()).oldPrice).toBeNull();
+    expect(await sam(`/households/home/bills/${bill.id}`, {})).toMatchObject({ amount: "30.00" });
+    await tx.setBill(big.id, null);
+    expect(await one()).toMatchObject({ billId: null, marksNext: false, suggestedBill: null });
 
     await tx.deleteRule(rule.id);
     expect(await tx.listRules()).toEqual([]);

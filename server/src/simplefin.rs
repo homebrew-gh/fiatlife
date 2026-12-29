@@ -243,6 +243,15 @@ fn apply(tx: &Transaction<'_>, ctx: &JobCtx, household: &str, user: &str, accoun
         }
     }
     transactions::store(tx, st, household, user, &by_key, asked)?;
+    // A bill that can't be marked is no reason to lose what the bank sent.
+    tx.execute_batch("SAVEPOINT bills")?;
+    match crate::spending::mark_and_settle(tx, st, &caller, &h) {
+        Ok(()) => tx.execute_batch("RELEASE bills")?,
+        Err(e) => {
+            tx.execute_batch("ROLLBACK TO bills; RELEASE bills")?;
+            tracing::warn!("bills weren't marked paid from their charges: {e}");
+        }
+    }
     Ok(())
 }
 

@@ -496,4 +496,23 @@ CREATE TABLE draft_paystubs (
 );
 CREATE INDEX draft_paystubs_sha ON draft_paystubs(sha256);
 ",
+}, Migration {
+    id: "fiatlife_0009",
+    // Bills marked paid from their charges (SCHEMA §2.18): what a person's yes taught, and what each
+    // charge did to its bill, so it can be undone.
+    sql: "
+CREATE TABLE bill_merchants (
+  bill_id          TEXT NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+  merchant         TEXT NOT NULL,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  owner_user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  auto             INTEGER NOT NULL CHECK (auto IN (0, 1)),
+  since            TEXT NOT NULL,
+  PRIMARY KEY (bill_id, merchant, owner_user_id)
+);
+ALTER TABLE bank_transactions ADD COLUMN bill_auto INTEGER NOT NULL DEFAULT 0 CHECK (bill_auto IN (0, 1));
+ALTER TABLE bank_transactions ADD COLUMN payment_made INTEGER NOT NULL DEFAULT 0 CHECK (payment_made IN (0, 1));
+ALTER TABLE bank_transactions ADD COLUMN paid_before TEXT;
+ALTER TABLE bank_transactions ADD COLUMN price_kept INTEGER NOT NULL DEFAULT 0 CHECK (price_kept IN (0, 1));
+",
 }];

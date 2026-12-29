@@ -3301,7 +3301,7 @@
     "/api/v1/households/{slug}/transactions/{id}/bill": {
       "post": {
         "operationId": "post_households_slug_transactions_id_bill",
-        "summary": "Say which bill a transaction paid (recording the payment), or that it paid none",
+        "summary": "Say which bill a transaction paid (recording the payment), or that it paid none (taking back a payment recorded because of it)",
         "x-access": "token:write",
         "parameters": [
           {
@@ -3347,6 +3347,31 @@
           },
           {
             "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/transactions/{id}/price": {
+      "post": {
+        "operationId": "post_households_slug_transactions_id_price",
+        "summary": "Make what a transaction paid its bill's price, or keep the price",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {

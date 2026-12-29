@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Panel } from "../ui";
 import { useBillsData } from "../../lib/billsData";
 import { formatUsd } from "../../lib/format";
-import { categorize, HIDDEN, saveRule, setBill, split, SPLIT, type Part, type Txn } from "../../lib/transactions";
+import { categorize, HIDDEN, saveRule, setBill, setPrice, split, SPLIT, type Part, type Txn } from "../../lib/transactions";
+import { BillQuestion } from "./BillQuestion";
 import { CategorySelect } from "./CategorySelect";
 import { LinkSection } from "./LinkSection";
 
@@ -54,7 +55,6 @@ export function TransactionPanel({ txn, alike, cypherlog, onSaved, onClose }: { 
   const saveParts = () => act(() => split(txn.id, parts!.map((p): Part => ({ category: p.category, amount: Number(p.amount) }))), true);
   const change = (i: number, to: Partial<{ category: string; amount: string }>) => setParts(parts!.map((p, k) => (k === i ? { ...p, ...to } : p)));
 
-  const bill = txn.billId ? bills.find((b) => b.bill.id === txn.billId)?.bill : null;
   const toBill = (id: string | null) => act(async () => { await setBill(txn.id, id); await reloadBills(); });
   const total = alike.reduce((s, t) => s - t.amount, 0);
 
@@ -66,21 +66,7 @@ export function TransactionPanel({ txn, alike, cypherlog, onSaved, onClose }: { 
     >
       {txn.description && txn.description !== txn.name ? <p className="text-sm text-muted break-words">{txn.description}</p> : null}
 
-      {txn.suggestedBill ? (
-        <div className="notice-panel p-3 space-y-2 text-sm">
-          <p>This looks like your {txn.suggestedBill.name} payment.</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-primary text-sm py-1.5" disabled={busy} onClick={() => void toBill(txn.suggestedBill!.id)}>Mark the bill paid</button>
-            <button type="button" className="btn-ghost text-sm py-1.5" disabled={busy} onClick={() => void toBill(null)}>It isn't</button>
-          </div>
-        </div>
-      ) : null}
-      {bill ? (
-        <p className="text-sm">
-          Paid your {bill.name} bill.{" "}
-          <button type="button" className="text-accent hover:underline" disabled={busy} onClick={() => void toBill(null)}>It didn't</button>
-        </p>
-      ) : null}
+      <BillQuestion txn={txn} bills={bills.map((b) => b.bill)} busy={busy} onBill={(id) => void toBill(id)} onPrice={(update) => void act(async () => { await setPrice(txn.id, update); await reloadBills(); })} />
 
       {parts ? (
         <div className="space-y-2">

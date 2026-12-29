@@ -27,7 +27,14 @@ export type Txn = {
   source: Source | null;
   splits: Part[] | null;
   billId: string | null;
-  suggestedBill: { id: string; name: string } | null;
+  /** Whether FiatLife marked that bill paid by itself. */
+  billAuto: boolean;
+  /** Whether later charges like this one mark the bill paid by themselves. */
+  marksNext: boolean;
+  /** The bill's price, when this payment says it has changed. */
+  oldPrice: number | null;
+  /** The bill it looks like, and any others it could be. */
+  suggestedBill: { id: string; name: string; amount: number; others: { id: string; name: string }[] } | null;
   links: { business: TxnLink | null; project: TxnLink | null };
 };
 
@@ -58,7 +65,8 @@ type RawLink = { ref: string; name: string | null; url: string | null; source: "
 type Raw = {
   links?: { business?: RawLink; project?: RawLink };
   id: string; account_id: string; account_name: string | null; account_visibility?: string; date: string; pending: boolean; amount: string; description: string; payee: string; merchant: string;
-  category: string | null; source: Source | null; splits: { category: string; amount: string }[] | null; bill_id: string | null; suggested_bill: { id: string; name: string } | null;
+  category: string | null; source: Source | null; splits: { category: string; amount: string }[] | null; bill_id: string | null; bill_auto: boolean; bill_marks_next: boolean; old_price: string | null;
+  suggested_bill: { id: string; name: string; amount: string; others: { id: string; name: string }[] } | null;
 };
 
 const parseLink = (l?: RawLink): TxnLink | null => (l ? { ref: l.ref, name: l.name, url: l.url, automatic: l.source === "rule" } : null);
@@ -79,13 +87,16 @@ export function parseTxn(t: Raw): Txn {
     source: t.source,
     splits: t.splits?.map((p) => ({ category: p.category, amount: Number(p.amount) })) ?? null,
     billId: t.bill_id,
-    suggestedBill: t.suggested_bill,
+    billAuto: t.bill_auto,
+    marksNext: t.bill_marks_next,
+    oldPrice: t.old_price == null ? null : Number(t.old_price),
+    suggestedBill: t.suggested_bill && { ...t.suggested_bill, amount: Number(t.suggested_bill.amount) },
     links: { business: parseLink(t.links?.business), project: parseLink(t.links?.project) },
   };
 }
 
-/** Whether someone has to look at it: no category, or a bill it may have paid. */
-export const needsLook = (t: Txn) => t.category == null || t.suggestedBill != null;
+/** Whether someone has to look at it: no category, a bill it may have paid, or a bill's new price. */
+export const needsLook = (t: Txn) => t.category == null || t.suggestedBill != null || t.oldPrice != null;
 
 /** What a transaction adds to each category: a purchase counts up, a refund down. */
 export function parts(t: Txn): Part[] {
@@ -162,6 +173,8 @@ export const categorize = (ids: string[], category: string | null) =>
 export const split = (id: string, list: Part[]) =>
   send<Raw>(householdPath(`/transactions/${id}/split`), { json: { splits: list.map((p) => ({ category: p.category, amount: p.amount.toFixed(2) })) } });
 export const setBill = (id: string, billId: string | null) => send<Raw>(householdPath(`/transactions/${id}/bill`), { json: { bill_id: billId } });
+/** What it came to is the bill's price now, or (false) the price stays as it was. */
+export const setPrice = (id: string, update: boolean) => send<Raw>(householdPath(`/transactions/${id}/price`), { json: { update } });
 
 export type Rule = { id: string; merchant: string; category: string; made_by: string; label: string | null; count: number };
 export const listRules = async () => (await send<{ rules: Rule[] }>(householdPath("/transaction-rules"))).rules;

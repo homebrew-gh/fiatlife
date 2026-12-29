@@ -5,6 +5,7 @@ import { BarChart } from "../../components/charts/BarChart";
 import { SortingPanels } from "../../components/spending/SortingPanel";
 import { TransactionPanel } from "../../components/spending/TransactionPanel";
 import { DataTable, ErrorBanner, PageHeader, Panel, SegmentedControl } from "../../components/ui";
+import { useBillsData } from "../../lib/billsData";
 import { useBudgetData } from "../../lib/budgetData";
 import { SAVINGS_CATEGORY_KEY, VARIABLE_CATEGORIES } from "../../lib/budget";
 import { isConnected } from "../../lib/cypherlog";
@@ -62,6 +63,8 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
   const { from, to } = periodDays(period, now);
   const { list, error } = useTransactions(from, to, person, version);
   const names = useMemo(() => categoryNames(people), [people]);
+  const { bills } = useBillsData();
+  const billNames = useMemo(() => new Map(bills.map((b) => [b.bill.id, b.bill.name])), [bills]);
 
   const [look, setLook] = useState(false);
   const [category, setCategory] = useState("");
@@ -188,7 +191,7 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
           {shown.length ? (
             <>
               <DataTable label="Transactions" columns={[{ label: "Date" }, { label: "Name" }, { label: "Category", wide: true }, { label: "Account", wide: true }, { label: "Amount", num: true }]}>
-                {shown.slice(0, rows).map((t) => <Line key={t.id} t={t} names={names} open={t.id === open} onOpen={() => pick(t)} />)}
+                {shown.slice(0, rows).map((t) => <Line key={t.id} t={t} names={names} bill={t.billId ? billNames.get(t.billId) : undefined} open={t.id === open} onOpen={() => pick(t)} />)}
               </DataTable>
               <div className="flex flex-wrap justify-between gap-3 text-sm text-muted">
                 <span>{Math.min(rows, shown.length)} of {shown.length}, {formatUsd(sum)} in all</span>
@@ -203,7 +206,7 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
             <TransactionPanel txn={chosen} cypherlog={cypherlog} alike={all.filter((t) => t.merchant === chosen.merchant)} onSaved={saved} onClose={() => show(null)} />
           ) : waiting > 0 ? (
             <Panel title={`${waiting} to look at`}>
-              <p className="text-sm text-muted">They have no category yet, or look like a bill's payment.</p>
+              <p className="text-sm text-muted">They have no category yet, look like a bill's payment, or came to more or less than the bill.</p>
               <button type="button" className="btn-primary text-sm self-start" onClick={() => pick(all.find(needsLook)!)}>Start with the newest</button>
             </Panel>
           ) : null}
@@ -219,14 +222,19 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
   );
 }
 
-function Line({ t, names, open, onOpen }: { t: Txn; names: Map<string, string>; open: boolean; onOpen: () => void }) {
+function Line({ t, names, bill, open, onOpen }: { t: Txn; /** The bill it paid. */ bill?: string; names: Map<string, string>; open: boolean; onOpen: () => void }) {
   const aside = t.category === TRANSFER || t.category === INCOME || t.category === HIDDEN;
   const sorted = t.suggestedBill ? (
     <span className="tag-look">{t.suggestedBill.name}?</span>
+  ) : t.oldPrice != null ? (
+    <span className="tag-look">{bill ?? "Bill"}: new price?</span>
   ) : t.category == null ? (
     <span className="tag-look">Pick a category</span>
   ) : (
-    <span className={aside ? "text-muted" : undefined}>{names.get(t.category) ?? t.category}</span>
+    <span className={aside ? "text-muted" : undefined}>
+      {names.get(t.category) ?? t.category}
+      {bill ? <span className="block text-xs text-muted">{bill}{t.billAuto ? ", paid automatically" : ""}</span> : null}
+    </span>
   );
   return (
     <tr className={clsx("cursor-pointer hover:bg-surfaceVariant", open && "bg-surfaceVariant")} onClick={onOpen}>

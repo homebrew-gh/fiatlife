@@ -1,5 +1,6 @@
 package com.fiatlife.app.ui.screens.spending
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -10,8 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -32,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.fiatlife.app.domain.model.BillName
 import com.fiatlife.app.domain.model.CategoryGroup
 import com.fiatlife.app.domain.model.HIDDEN_CATEGORY
 import com.fiatlife.app.domain.model.LinkRole
@@ -72,6 +77,7 @@ fun SortingSheet(txn: Txn, state: TransactionsState, viewModel: TransactionsView
             onSplit = { viewModel.split(txn, it) },
             onJoin = { viewModel.joinAgain(txn) },
             onBill = { viewModel.setBill(txn, it) },
+            onPrice = { viewModel.setPrice(txn, it) },
             targets = viewModel::targets,
             onLink = { role, ref, always -> viewModel.link(txn, role, ref, always) }
         )
@@ -87,6 +93,7 @@ internal fun SortingPanel(
     onSplit: (List<TxnPart>) -> Unit,
     onJoin: () -> Unit,
     onBill: (String?) -> Unit,
+    onPrice: (Boolean) -> Unit = {},
     targets: suspend (LinkRole, String) -> LinkTargets? = { _, _ -> null },
     onLink: (LinkRole, String?, Boolean) -> Unit = { _, _, _ -> }
 ) {
@@ -108,7 +115,7 @@ internal fun SortingPanel(
             Text(signed(txn.amount), style = MaterialTheme.typography.titleLarge)
         }
 
-        BillQuestion(txn, state, onBill)
+        BillQuestion(txn, state, onBill, onPrice)
 
         when (val p = parts) {
             null -> Sorting(txn, groups, state.busy, onCategory, onLeaveOut, onStartSplit = { category -> parts = listOf(DraftPart(category), DraftPart()) })
@@ -119,26 +126,82 @@ internal fun SortingPanel(
     }
 }
 
+/** The bill a charge paid, or may have: yes, no, another one, and its new price. Mirrors web `BillQuestion.tsx`. */
 @Composable
-private fun BillQuestion(txn: Txn, state: TransactionsState, onBill: (String?) -> Unit) {
+private fun BillQuestion(txn: Txn, state: TransactionsState, onBill: (String?) -> Unit, onPrice: (Boolean) -> Unit) {
+    var picking by remember(txn) { mutableStateOf(false) }
     val suggested = txn.suggestedBillId
-    if (suggested != null) {
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("This looks like your ${txn.suggestedBillName} payment.", style = MaterialTheme.typography.bodyLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onBill(suggested) }, enabled = !state.busy) { Text("Mark the bill paid") }
-                    TextButton(onClick = { onBill(null) }, enabled = !state.busy) { Text("It isn't", color = MaterialTheme.colorScheme.onTertiaryContainer) }
-                }
+    if (txn.billId != null) {
+        val name = state.bills[txn.billId]
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val paid = when {
+                txn.billAuto -> name?.let { "Marked your $it bill paid automatically." } ?: "Marked a bill paid automatically."
+                else -> (name?.let { "Paid your $it bill." } ?: "Paid a bill.") + if (txn.marksNext) " The next charges like this will mark it paid automatically." else ""
+            }
+            Text(paid, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onBill(null) }, enabled = !state.busy) { Text(if (txn.billAuto) "Undo" else "It didn't") }
+        }
+        txn.oldPrice?.let { old ->
+            val now = Math.abs(txn.amount).formatCurrency()
+            Notice("This was $now, but the bill says ${old.formatCurrency()}. Is $now the new price?") {
+                Button(onClick = { onPrice(true) }, enabled = !state.busy) { Text("Update the bill") }
+                Quieter("Keep ${old.formatCurrency()}", !state.busy) { onPrice(false) }
             }
         }
-    } else if (txn.billId != null) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(state.bills[txn.billId]?.let { "Paid your $it bill." } ?: "Paid a bill.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { onBill(null) }, enabled = !state.busy) { Text("It didn't") }
+    } else if (suggested != null) {
+        val several = txn.otherBills.isNotEmpty()
+        val asked = when {
+            several -> "This could be the payment of more than one bill. Which did it pay?"
+            txn.atAnotherPrice -> "This looks like your ${txn.suggestedBillName} payment, but that bill is ${txn.suggestedBillAmount?.formatCurrency()}."
+            else -> "This looks like your ${txn.suggestedBillName} payment."
         }
+        Notice(asked) {
+            if (several) {
+                (listOf(BillName(suggested, txn.suggestedBillName.orEmpty())) + txn.otherBills).forEach { b ->
+                    Button(onClick = { onBill(b.id) }, enabled = !state.busy) { Text(b.name) }
+                }
+            } else {
+                Button(onClick = { onBill(suggested) }, enabled = !state.busy) { Text("Mark the bill paid") }
+            }
+            Quieter(if (several) "None of these" else "It isn't", !state.busy) { onBill(null) }
+            Quieter("Another bill", !state.busy) { picking = true }
+        }
+    } else if (txn.canPayBill && state.payable.isNotEmpty()) {
+        TextButton(onClick = { picking = true }, enabled = !state.busy) { Text("It paid a bill") }
+    }
+    if (picking) {
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            title = { Text("Which bill did it pay?") },
+            text = {
+                LazyColumn {
+                    items(state.payable, key = { it.id }) { b ->
+                        Text(
+                            b.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.fillMaxWidth().clickable { picking = false; onBill(b.id) }.padding(vertical = 14.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } }
+        )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Notice(text: String, actions: @Composable () -> Unit) =
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+        }
+    }
+
+@Composable
+private fun Quieter(text: String, enabled: Boolean, onClick: () -> Unit) =
+    TextButton(onClick = onClick, enabled = enabled) { Text(text, color = MaterialTheme.colorScheme.onTertiaryContainer) }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

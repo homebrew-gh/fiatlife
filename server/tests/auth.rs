@@ -45,6 +45,7 @@ const OWN: &[(&str, &str)] = &[
     ("DELETE /api/v1/households/{slug}/transaction-rules/{id}", "draft"),
     ("POST /api/v1/households/{slug}/transactions/{id}/split", "write"),
     ("POST /api/v1/households/{slug}/transactions/{id}/bill", "write"),
+    ("POST /api/v1/households/{slug}/transactions/{id}/price", "write"),
     ("POST /api/v1/households/{slug}/transactions/batches/{id}/undo", "write"),
 ];
 
