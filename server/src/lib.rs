@@ -28,6 +28,7 @@ pub mod rules;
 pub mod schema;
 pub mod simplefin;
 pub mod spending;
+pub mod statements;
 pub mod transactions;
 pub mod types;
 
@@ -50,6 +51,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
         nomoxcel::register(t);
         files::register(t);
         paystubs::register(t);
+        statements::register(t);
         import::register(t);
         simplefin::register(t, n.clone());
     }));
@@ -67,7 +69,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
     a.checks = vec![Arc::new(check::due_dates), Arc::new(check::sharing)];
     // A child's card opens its parent's page (SCHEMA §4).
     a.card_url = Some(Arc::new(|_slug, rt, rec| match rt.name {
-        "bill_payment" => format!("/bills/{}", rec.str("bill_id").unwrap_or("")),
+        "bill_payment" | "bill_statement" => format!("/bills/{}", rec.str("bill_id").unwrap_or("")),
         "pay_change" | "paycheck" => format!("/paycheck-settings/{}", rec.str("paycheck_settings_id").unwrap_or("")),
         _ => format!("/{}/{}", rt.plural, rec.id),
     }));

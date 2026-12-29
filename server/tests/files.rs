@@ -26,6 +26,7 @@ async fn files_have_the_roles_their_type_allows() {
             let ok = match *t {
                 "bill" | "credit_account" => ["attachment", "statement"].contains(&role),
                 "paycheck" => role == "paystub",
+                "bill_statement" => role == "statement",
                 _ => false,
             };
             assert_eq!(r.code(), if ok { 200 } else { 400 }, "{t} {role}: {}", r.json);

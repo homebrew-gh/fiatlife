@@ -12,6 +12,7 @@ pub const LIST_FILTERS: &[(&str, &str, &[&str])] = &[
     ("company", "companies", &["include_archived"]),
     ("bill", "bills", &["company_id", "subcategory", "credit_account_id", "is_cancelled", "origin"]),
     ("bill_payment", "bill-payments", &["bill_id"]),
+    ("bill_statement", "bill-statements", &["bill_id"]),
     ("credit_account", "credit-accounts", &["account_type"]),
     ("bank_account", "bank-accounts", &["account_type"]),
     ("btc_wallet", "btc-wallets", &["retirement"]),
@@ -51,7 +52,7 @@ pub fn tools() -> Vec<McpTool> {
     vec![
         tool(
             "list_records",
-            "List records of one type (company, bill, bill_payment, credit_account, bank_account, btc_wallet, cash_holding, goal, monthly_budget, paycheck_settings, pay_change, paycheck), with that type's filters and owner (me, a user id, or all).",
+            "List records of one type (company, bill, bill_payment, bill_statement, credit_account, bank_account, btc_wallet, cash_holding, goal, monthly_budget, paycheck_settings, pay_change, paycheck), with that type's filters and owner (me, a user id, or all).",
             json!({
                 "household": s("household slug"),
                 "type": s("record type"),
@@ -232,6 +233,29 @@ pub fn tools() -> Vec<McpTool> {
                 let mut b = a.clone();
                 b.remove("household");
                 Ok((Method::POST, format!("/api/v1/households/{}/paycheck-drafts", enc(arg(a, "household")?)), Some(Value::Object(b))))
+            }),
+        ),
+        tool(
+            "submit_bill_statement",
+            "Enter one month's bill from its statement, such as an electric, gas or water bill, for the person to review and add. First find the bill with list_records (type bill) and give its bill_id; if none fits, leave bill_id out and give biller and kind, and the person adds the bill. Copy the figures as printed and never guess one you can't read. If nothing is owed this time, don't submit it: tell the person. Usage (kWh, gallons, therms) isn't kept in FiatLife, so leave it out. The answer says whether that due date is already added or waiting (tell the person), and where to send the statement file itself.",
+            json!({
+                "household": s("household slug"),
+                "bill_id": s("the bill this is a statement of"),
+                "biller": s("who it is from, as printed. Needed without a bill_id"),
+                "kind": s("without a bill_id, what it is for: ELECTRIC, GAS_HEATING, WATER_SEWER, TRASH, INTERNET, PHONE or OTHER"),
+                "amount": s("the total amount due now, with any earlier balance it includes, e.g. 142.18"),
+                "due_date": s("the day it is due, or the day autopay takes it, YYYY-MM-DD"),
+                "period_start": s("first day of the billing period, YYYY-MM-DD"),
+                "period_end": s("last day of the billing period, YYYY-MM-DD"),
+                "note": s("kept with the statement, e.g. that it includes an earlier balance"),
+                "message": s("shown to the person while they review it: anything you weren't sure of"),
+                "draft_id": s("to correct a statement you submitted that is still waiting; it replaces every field, and keeps the attached file"),
+            }),
+            &["household", "amount", "due_date"],
+            Arc::new(|a| {
+                let mut b = a.clone();
+                b.remove("household");
+                Ok((Method::POST, format!("/api/v1/households/{}/statement-drafts", enc(arg(a, "household")?)), Some(Value::Object(b))))
             }),
         ),
     ]

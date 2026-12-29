@@ -13,3 +13,13 @@ export async function downloadFile(sha256: string): Promise<Blob> {
   if (!path) throw new ApiError(404, "This file wasn't in the import, or its record isn't saved yet.");
   return sendForBlob(path);
 }
+
+/** Hand a file to the browser to save or open. */
+export function saveFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}

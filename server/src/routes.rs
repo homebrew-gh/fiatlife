@@ -57,11 +57,18 @@ pub fn owner_of(q: &HashMap<String, String>, caller: &Caller) -> ApiResult<Owner
 #[allow(clippy::too_many_arguments)]
 pub fn pay(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, bill: &Record, date: &str, amount: &str, version: i64, covers: Option<&str>) -> ApiResult<String> {
     let (rt, prt) = (st.app.record("bill").expect("bill"), st.app.record("bill_payment").expect("bill_payment"));
-    // The edit first: it refuses a reader and a stale version before anything is written.
     let covers = covers.filter(|_| bill.str("renewal_date").is_some());
-    let last = bill.str("last_paid_date").max(Some(date)).max(covers);
-    let edit = json!({"is_paid": true, "last_paid_date": last}).as_object().cloned().unwrap_or_default();
-    records::edit(tx, st, caller, h, rt, bill, edit, version)?;
+    // For a date before the statement the bill is on: that one is still to pay.
+    let older = match (covers, bill.str("renewal_date")) {
+        (Some(c), Some(on)) => c < on && crate::statements::exists(tx, &bill.id, on)?,
+        _ => false,
+    };
+    if !older {
+        // The edit first: it refuses a reader and a stale version before anything is written.
+        let last = bill.str("last_paid_date").max(Some(date)).max(covers);
+        let edit = json!({"is_paid": true, "last_paid_date": last}).as_object().cloned().unwrap_or_default();
+        records::edit(tx, st, caller, h, rt, bill, edit, version)?;
+    }
     let pay = json!({"bill_id": bill.id, "paid_date": date, "amount": amount}).as_object().cloned().unwrap_or_default();
     Ok(match records::create(tx, st, caller, h, prt, pay)? {
         records::Created::New(p) | records::Created::Existing(p) => p.id,

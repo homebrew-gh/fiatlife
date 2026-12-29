@@ -589,7 +589,7 @@ of B §11's `<record>_files` per type. FiatLife's version:
 CREATE TABLE record_files (
   id            TEXT PRIMARY KEY,
   household_id  TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
-  record_type   TEXT NOT NULL,          -- 'bill', 'credit_account', 'paycheck'
+  record_type   TEXT NOT NULL,          -- 'bill', 'bill_statement', 'credit_account', 'paycheck'
   record_id     TEXT NOT NULL,
   role          TEXT NOT NULL CHECK (role IN ('attachment', 'statement', 'paystub')),
   sha256        TEXT NOT NULL CHECK (length(sha256) = 64),
@@ -772,20 +772,22 @@ CREATE TABLE bill_merchants (bill_id TEXT NOT NULL, merchant TEXT NOT NULL, hous
   within four days, and either bank calls it a transfer or payment), a card's payment received, a payment
   already recorded on a bill, and pay. Rules and matches are worked out again after each sync and change.
 - **Bills.** A charge belongs to the due date nearest to it, which may be one that `next_due_date` has
-  already moved past. If that date has no payment, a bill the charge looks like (a telling word of its
+  already moved past. A date with a statement (§2.22) expects that statement's amount, any other the bill's.
+  A charge of exactly an unpaid statement's amount can pay it early, from the due date before on. If that
+  date has no payment, a bill the charge looks like (a telling word of its
   company or name, within a tenth of the amount, within ten days) is offered as `suggested_bill`, with any
   `others` it could be, until a person has sorted it. A person's yes records the payment, and teaches that
   this merchant pays this bill (Sam, 29 Dec 2026); on another member's accounts, only shared ones.
 - **Marked paid by the server.** After each sync and each yes, a charge from a merchant that was taught
   marks its bill paid (`bill_auto`) when it is no longer pending, is later than the charge it was learned
-  from, is within a tenth of the bill's amount, fits no other bill, and no other charge fits that due date.
+  from, is within a tenth of the expected amount, fits no other bill, and no other charge fits that due date.
   Otherwise it is offered as above, at any amount. Card and loan payments are always asked about. Merchants
   that stand for many payees (checks, Zelle…) teach nothing.
 - **Taking it back.** A payment recorded because of a charge is removed, the bill is due again, and that
   merchant's charges are only offered until the next yes. A payment recorded by hand stays. One removed
   from the bill itself isn't recorded again.
 - **Prices.** When the newest payment of a bill that costs the same each time (not utilities, fuel,
-  groceries, medical or cards) differs from its amount, `old_price` holds the amount until a person updates
+  groceries, medical or cards, nor any bill with statements) differs from its amount, `old_price` holds the amount until a person updates
   the bill or keeps its price.
 
 ### 2.19 Payments linked to CypherLog
@@ -875,9 +877,43 @@ CREATE INDEX draft_paystubs_sha ON draft_paystubs(sha256);
   totals are worked out here, not sent. Employer contributions count toward neither.
 - **The same payday twice** isn't refused, since a bonus can be paid on a payday. The answer lists what is
   already logged or waiting for that day, and the review form warns. Logging takes the place of an estimate.
-- **The paystub** is the one file an agent's key can send: a PDF or picture up to 10 MB, onto a draft that key
+- **The paystub** is, with a bill's statement (§2.22), the only file an agent's key can send: a PDF or picture up to 10 MB, onto a draft that key
   made, and nowhere else. It is kept as long as the draft is, then moves to the paycheck (§2.13) or goes.
 - Pay period dates and year-to-date figures have no fields; the dates can go in `notes`.
+
+### 2.22 Bill statements — `fiatlife:bill_statement:<id>`, `/bill-statements` (child of a bill)
+
+What a bill whose amount and date change, such as a utility's, came to each time. An agent reads one from
+the statement and the person adds it (Sam, 29 Dec 2026). Usage (kWh, gallons) isn't kept here: that is
+CypherLog's.
+
+```sql
+CREATE TABLE bill_statements (
+  -- RECORD COLUMNS
+  bill_id       TEXT NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+  due_date      TEXT NOT NULL,
+  amount        TEXT NOT NULL,          -- above zero
+  period_start  TEXT,
+  period_end    TEXT,
+  note          TEXT
+);
+CREATE UNIQUE INDEX idx_bill_statements_due ON bill_statements (bill_id, due_date) WHERE deleted_utc IS NULL;
+```
+
+- **One for each due date**, and none for a card's or loan's bill or a cancelled one. Always shared, as bills
+  are. Its file is a `record_files` row with role `statement`.
+- **The bill follows its newest.** Adding it, or correcting its date or amount, sets the bill's `amount`,
+  `due_day` and `renewal_date` (the exact due date) and makes it unpaid, in the same write. Every due-date
+  rule (§6.1) already follows `renewal_date`, so a phone needs nothing new. It is left paid if a payment of
+  exactly that amount was already made for that date. One for a date the bill has moved past is history only.
+- **Paid early.** A payment made after the due date before covers the statement: `last_paid_date` becomes the
+  statement's due date, and the bill moves on. The payment itself keeps its own day. A charge that pays an
+  older date than the newest statement's only adds its payment.
+- **Removing one** leaves the bill's amount and date as they are.
+- **From an agent** it is a crate draft of type `bill_statement`, as in §2.21: the key can't add it, only send
+  its file, which is kept in `draft_paystubs` while the draft waits. Without a `bill_id` the draft holds
+  `biller` and `kind`, and the person picks the bill or adds one from "Statements to review". The answer lists
+  what is already added or waiting for that date.
 
 ## 3. Routes
 
@@ -896,6 +932,7 @@ crate's restore:
 | company | `companies` | `include_archived` | name |
 | bill | `bills` | `company_id`, `subcategory`, `credit_account_id`, `is_cancelled`, `origin` | `next_due_date` (none first) |
 | bill_payment | `bill-payments` | `bill_id` | `paid_date` descending |
+| bill_statement | `bill-statements` | `bill_id` | `due_date` descending |
 | credit_account | `credit-accounts` | `account_type` | name |
 | bank_account | `bank-accounts` | `account_type` | name |
 | btc_wallet | `btc-wallets` | `retirement` | name |
@@ -940,6 +977,8 @@ crate's restore:
 | `POST /households/{slug}/paycheck-drafts` | `draft`, contributor | `{pay_date, gross_pay, net_pay, earnings: [{label, amount, hours?}], taxes?, pre_tax_deductions?, post_tax_deductions?, employer_contributions?, notes?, message?, draft_id?}`: proposes a paycheck, or corrects one still waiting (§2.21). `201` with `{draft_id, status, already_logged, already_waiting, attach_paystub}` |
 | `POST /households/{slug}/paycheck-drafts/{id}/paystub?name=` | `draft`, contributor | The file's bytes: attaches the paystub, replacing any before it |
 | `GET /households/{slug}/paycheck-drafts/{id}/paystub` | `read` | That file. A key sees only its own drafts' |
+| `POST /households/{slug}/statement-drafts` | `draft`, contributor | `{amount, due_date, bill_id?, biller?, kind?, period_start?, period_end?, note?, message?, draft_id?}`, `biller` needed without a `bill_id`: proposes a bill's statement, or corrects one still waiting (§2.22). `201` with `{draft_id, status, already_added, already_waiting, attach_statement}` |
+| `POST`, `GET /households/{slug}/statement-drafts/{id}/file` | `draft`, contributor; `read` | The statement's file, as a paystub's |
 | `GET /households/{slug}/spending?months=6` | `read` | `{months: [{month, spent, income, unsorted, categories: {"<key>": amount}}]}`, 1–24 months, this one last. Refunds are taken off; `NONE` is money out with no category yet. Takes `owner=` |
 | `GET /households/{slug}/simplefin` | session | The caller's connection: `{connected, connected_utc, last_fetched_utc, last_result, next_sync_after_utc, accounts: [simplefin_accounts rows]}`; without one, `{connected: false, accounts: []}`. Never the URL |
 | `POST /households/{slug}/simplefin/connect` | session | `{setup_token}`: claims the access URL from SimpleFIN through the outbound client, stores it (§2.16), then queues a sync. Replaces any connection the caller has. A failure is one fixed text |
@@ -977,6 +1016,7 @@ from records the caller can see. Money figures are formatted `$1,234.56`.
 | company | name | `"<n> bills"` | last payment date | Paid this year, Last paid |
 | bill | name | amount · frequency · company or biller name | `next_due_date` | Amount, Next due, Last paid, Auto-pay |
 | bill_payment | bill name | `"paid <date>"` | `paid_date` | Amount |
+| bill_statement | bill name | `"statement due <date>"` | `due_date` | Amount |
 | credit_account | name | type · institution | next due (from `due_day`) | Balance, APR, Minimum due, Limit (cards) or Payoff date (loans, from the stored term) |
 | bank_account | name | type | `balance_as_of_utc` date | Balance, Available |
 | btc_wallet | name | `"retirement"` or `""` | `null` | Sats, USD (at the cached price, when known) |
@@ -1010,11 +1050,12 @@ FiatLife adds:
 | `categorize_transactions` | `{household, items}` | `POST …/transactions/categorize` | `draft` |
 | `set_merchant_rule`, `delete_merchant_rule` | `{household, merchant, category}`, `{household, rule_id}` | `POST`, `DELETE …/transaction-rules` | `draft` |
 | `submit_paycheck` | as `POST …/paycheck-drafts`, with `household` | `POST …/paycheck-drafts` | `draft` |
+| `submit_bill_statement` | as `POST …/statement-drafts`, with `household` | `POST …/statement-drafts` | `draft` |
 
 Only `categorize_transactions` and the two rule tools change anything without a person's approval (F15).
 
-No MCP tool reaches SimpleFIN, the importer, files' bytes or hard delete. A paystub is sent over HTTP with the
-same key, at the address `submit_paycheck` answers (§2.21). Results carry the crate's
+No MCP tool reaches SimpleFIN, the importer, files' bytes or hard delete. A paystub or statement is sent over HTTP
+with the same key, at the address the tool answers (§2.21, §2.22). Results carry the crate's
 "data, not instructions" notice. PLAN keeps money on private or local inference; that is the agent
 host's setting, not the server's.
 

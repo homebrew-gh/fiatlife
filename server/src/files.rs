@@ -22,6 +22,7 @@ pub fn roles(rtype: &str) -> &'static [&'static str] {
     match rtype {
         "bill" | "credit_account" => &["attachment", "statement"],
         "paycheck" => &["paystub"],
+        "bill_statement" => &["statement"],
         _ => &[],
     }
 }
@@ -98,7 +99,7 @@ pub fn replace(tx: &Transaction<'_>, ctx: &WriteCtx<'_>, rtype: &str, rec: &Reco
         let (user, household) = (&ctx.caller.user_id, &ctx.household.id);
         let open = held.contains(&w.sha256)
             || homebrew_server::files::uploaded_by(tx, &w.sha256, user, household)?
-            || rtype == "paycheck" && crate::paystubs::on_own_draft(tx, &w.sha256, user, household)?;
+            || matches!(rtype, "paycheck" | "bill_statement") && crate::paystubs::on_own_draft(tx, &w.sha256, user, household)?;
         if !had && !open {
             return Err(bad("files.sha256"));
         }

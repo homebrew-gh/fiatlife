@@ -85,7 +85,7 @@ export function BillStatementAttachments({
         </p>
       ) : null}
       {statements.length === 0 ? (
-        <p className="text-sm text-muted">No statements attached.</p>
+        <p className="text-sm text-muted">No files added by hand.</p>
       ) : (
         <ul className="space-y-2">
           {statements.map((stmt) => (

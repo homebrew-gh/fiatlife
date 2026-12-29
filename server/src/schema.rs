@@ -515,4 +515,20 @@ ALTER TABLE bank_transactions ADD COLUMN payment_made INTEGER NOT NULL DEFAULT 0
 ALTER TABLE bank_transactions ADD COLUMN paid_before TEXT;
 ALTER TABLE bank_transactions ADD COLUMN price_kept INTEGER NOT NULL DEFAULT 0 CHECK (price_kept IN (0, 1));
 ",
+}, Migration {
+    id: "fiatlife_0010",
+    // What a bill came to each time, from its statements (SCHEMA §2.22).
+    sql: concat!(
+        "CREATE TABLE bill_statements (", record_columns!(), "
+  bill_id       TEXT NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+  due_date      TEXT NOT NULL,
+  amount        TEXT NOT NULL,
+  period_start  TEXT,
+  period_end    TEXT,
+  note          TEXT
+);
+", record_indexes!("bill_statements"), "
+CREATE UNIQUE INDEX idx_bill_statements_due ON bill_statements (bill_id, due_date) WHERE deleted_utc IS NULL;
+"
+    ),
 }];

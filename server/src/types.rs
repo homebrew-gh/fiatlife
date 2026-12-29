@@ -1,4 +1,4 @@
-//! The 12 record types (SCHEMA.md §2) and their rules (§1.3, §1.6, §2).
+//! The 13 record types (SCHEMA.md §2) and their rules (§1.3, §1.6, §2).
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -139,6 +139,22 @@ pub fn record_types() -> Vec<RecordType> {
         .hooks(Hooks { t: "bill_payment" })
         .child_of("bill_id", "bill")
         .order_by("paid_date", true),
+        RecordType::new(
+            "bill_statement",
+            "bill-statements",
+            "bill_statements",
+            vec![
+                req("bill_id", Kind::Ref("bill")),
+                req("due_date", Kind::Date),
+                req("amount", Kind::Money),
+                f("period_start", Kind::Date),
+                f("period_end", Kind::Date),
+                f("note", LONG),
+            ],
+        )
+        .hooks(Hooks { t: "bill_statement" })
+        .child_of("bill_id", "bill")
+        .order_by("due_date", true),
         RecordType::new(
             "credit_account",
             "credit-accounts",
@@ -388,6 +404,7 @@ impl RecordHooks for Hooks {
                     return Err(invalid("covered_amount"));
                 }
             }
+            "bill_statement" => crate::statements::validate(m)?,
             "goal" => {
                 let c = s(m, "color").unwrap_or("");
                 if !(c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
@@ -457,6 +474,9 @@ impl RecordHooks for Hooks {
                         m.insert("person_user_id".into(), Value::Null);
                     }
                 }
+                if let Some(b) = ctx.before {
+                    crate::statements::paid_early(tx, b, m)?;
+                }
                 let (pays, added) = match ctx.before {
                     Some(b) => (payments(tx, &b.id)?, home_date(ctx.state, &b.created_utc)),
                     None => (vec![], ctx.today.clone()),
@@ -464,6 +484,7 @@ impl RecordHooks for Hooks {
                 let due = rules::next_due(m, &pays, &added, &bill_today(ctx.state, m, ctx.state.clock.now()));
                 m.insert("next_due_date".into(), json!(due));
             }
+            "bill_statement" => crate::statements::check(tx, ctx, m)?,
             _ => {}
         }
         Ok(())
@@ -480,6 +501,7 @@ impl RecordHooks for Hooks {
             "bill_payment" => {
                 recompute_due(tx, ctx.state, rec.str("bill_id").unwrap_or(""))?;
             }
+            "bill_statement" => crate::statements::apply(tx, ctx, rec)?,
             // Restores and imports don't pass through `derive` with the payments in place.
             "bill" => {
                 recompute_due(tx, ctx.state, &rec.id)?;
@@ -654,7 +676,7 @@ pub fn person_of(tx: &Transaction<'_>, bill: &Record) -> rusqlite::Result<Option
 }
 
 /// `(paid_date, amount)` of a bill's live payments. They are always shared, as their bill is.
-fn payments(tx: &Transaction<'_>, bill_id: &str) -> rusqlite::Result<Vec<(String, String)>> {
+pub fn payments(tx: &Transaction<'_>, bill_id: &str) -> rusqlite::Result<Vec<(String, String)>> {
     let mut st = tx.prepare("SELECT paid_date, amount FROM bill_payments WHERE bill_id = ?1 AND deleted_utc IS NULL")?;
     let rows = st.query_map([bill_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect();
     rows

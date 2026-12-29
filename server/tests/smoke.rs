@@ -10,7 +10,7 @@ async fn every_type_round_trips() {
     let w = &world();
     let ts = &w.ts;
     let made = make_all(ts, b(&w.owner), "home", "household", 1).await;
-    assert_eq!(made.len(), 12);
+    assert_eq!(made.len(), 13);
     for (t, i) in &made {
         let u = url("home", t, i);
         let r = ts.get(&u, b(&w.member)).await;

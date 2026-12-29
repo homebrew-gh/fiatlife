@@ -31,6 +31,9 @@ async fn TestListsPageCompletely() {
             if *t == "company" {
                 body["name"] = json!(format!("Same {n}"));
             }
+            if *t == "bill_statement" {
+                body["due_date"] = json!(fiatlife::rules::shift_days("2024-04-16", -(n as i64)).unwrap());
+            }
             if !CHILDREN.contains(t) {
                 body["visibility"] = json!("household");
             }

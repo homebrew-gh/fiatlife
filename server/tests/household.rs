@@ -77,7 +77,7 @@ async fn TestInvHouseholdViewsAddUp() {
             n += 1;
         }
     }
-    assert_eq!(n, 24, "[B19]");
+    assert_eq!(n, 26, "[B19]");
     // A bill is its tagged person's.
     let r = ts.get("/api/v1/households/home/bills?owner=me", b(&w.member)).await;
     assert!(r.json["bills"].as_array().unwrap().iter().any(|x| x["name"] == "tagged"));

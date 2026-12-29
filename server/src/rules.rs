@@ -231,6 +231,19 @@ pub fn nearest_due(b: &Map<String, Value>, next: &str, date: &str) -> Option<(St
     Some((fmt_date(near), Some(gap)))
 }
 
+/// Whether a payment on `date` can be an early one for `due`: before it, and after the date before it.
+pub fn pays_early(b: &Map<String, Value>, due: &str, date: &str) -> bool {
+    let (Some(due), Some(date)) = (parse_date(due), parse_date(date)) else { return false };
+    let day = b.get("due_day").and_then(Value::as_i64).unwrap_or(1).clamp(1, 31) as u8;
+    let (unit, n) = recurrence(b);
+    date < due && (!flag(b, "is_recurring", true) || step(due, unit, -n, day).is_some_and(|before| date > before))
+}
+
+/// Whether a due day gives this date in its month.
+pub fn falls_on(date: &str, day: i64) -> bool {
+    parse_date(date).is_some_and(|d| month_day(d, 0, day.clamp(1, 31) as u8) == Some(d))
+}
+
 // ---- Money ----
 
 /// One dollar in the units sums are kept in (10⁻⁸; SCHEMA §1.2 allows 8 places).

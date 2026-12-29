@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { BillSheet, type BillSheetInput } from "../components/BillSheet";
 import { BillHouseholdBadges } from "../components/bills/BillHousehold";
 import { BillStatementAttachments } from "../components/bills/BillStatementAttachments";
+import { BillAmounts } from "../components/bills/BillAmounts";
 import { PayBillDialog } from "../components/bills/PayBillDialog";
 import {
   UpdateBalanceSheet,
@@ -264,6 +265,8 @@ export function BillDetailRoute() {
           </dl>
         </section>
       ) : null}
+
+      <BillAmounts billId={bill.id} name={bill.name} />
 
       <section className="card p-4">
         <BillStatementAttachments
