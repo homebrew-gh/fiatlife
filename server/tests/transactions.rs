@@ -261,7 +261,7 @@ async fn TestInvAgentSortsOnlyWhatNobodyChose() {
     assert_eq!(ts.delete(&format!("{P}/transaction-rules/{}", rid("morning coffee")), bot).await.code(), 204);
     assert_eq!(got(&x.find("COFFEE 11").await), ("", ""));
     // Nothing else a key with these scopes can reach writes.
-    for (p, body) in [(format!("transactions/{}/split", id(&c1)), json!({"splits": []})), (format!("transactions/{}/bill", id(&c1)), json!({"bill_id": null}))] {
+    for (p, body) in [(format!("transactions/{}/split", id(&c1)), json!({"splits": []})), (format!("transactions/{}/bill", id(&c1)), json!({"bill_id": null})), (format!("transactions/{}/price", id(&c1)), json!({"update": false}))] {
         assert_eq!(ts.post(&format!("{P}/{p}"), bot, &body).await.code(), 403, "[F18]");
     }
     let reader = ts.mint(o, "mcp", &["read"], &["*"], &["private", "household"]).1;
@@ -293,7 +293,7 @@ async fn TestInvTransactionsFollowTheirAccount() {
     }
     assert!(views(b(o)).await.contains("7731"), "[B19]");
     // Hidden reads as missing, to change as to see.
-    for (path, body) in [("split", json!({"splits": []})), ("bill", json!({"bill_id": null}))] {
+    for (path, body) in [("split", json!({"splits": []})), ("bill", json!({"bill_id": null})), ("price", json!({"update": false}))] {
         let missing = homebrew_server::util::new_id();
         let (a, z) = (ts.post(&format!("{P}/transactions/{}/{path}", id(&hidden)), b(m), &body).await, ts.post(&format!("{P}/transactions/{missing}/{path}"), b(m), &body).await);
         assert_eq!((a.code(), a.body), (404, z.body), "[B1] {path}");
@@ -378,4 +378,178 @@ async fn spending_splits_and_bills() {
     for bad in [json!({}), json!({"items": []}), json!({"items": [{"id": "x"}]}), json!({"items": [{"id": big["id"], "category": "NOPE"}]}), json!({"items": [{"id": big["id"], "category": "PERSONAL_SPENDING:nobody"}]})] {
         assert_eq!(ts.post(&format!("{P}/transactions/categorize"), b(o), &bad).await.code(), 400, "{bad}");
     }
+}
+
+impl X {
+    async fn pays(&self, t: &Value, bill: Value) -> Value {
+        let r = self.w.ts.post(&format!("{P}/transactions/{}/bill", id(t)), b(&self.w.owner), &json!({"bill_id": bill})).await;
+        assert_eq!(r.code(), 200, "{}", r.json);
+        r.json
+    }
+    async fn bill(&self, bill: &Value) -> Value {
+        self.w.ts.get(&url("home", "bill", &id(bill)), b(&self.w.owner)).await.json
+    }
+    /// A monthly bill due on the day it was `n` days ago.
+    async fn monthly(&self, name: &str, amount: &str, n: i64) -> Value {
+        let day: i64 = self.date(n)[8..].parse().unwrap();
+        self.w.ts.create(b(&self.w.owner), "home", "bills", json!({"name": name, "amount": amount, "subcategory": "STREAMING", "due_day": day})).await
+    }
+    fn days(&self, n: u64) {
+        self.w.ts.advance(n * DAY as u64);
+        // Still signed in, a month on.
+        let now = self.w.ts.state.now();
+        self.w.ts.sql(|c| c.execute("UPDATE auth_tokens SET expires_utc = '2999-01-01T00:00:00Z', last_used_utc = ?1", [&now]).unwrap());
+    }
+    fn payments(&self) -> i64 {
+        self.w.ts.count("SELECT count(*) FROM bill_payments WHERE deleted_utc IS NULL")
+    }
+}
+
+/// Days from today to the same day last month, so a charge lands on its due day.
+fn month_before(x: &X) -> u64 {
+    let today = x.w.ts.state.today();
+    let next = fiatlife::rules::add_months(&today, 1).unwrap();
+    fiatlife::rules::days_between(&today, &next).unwrap() as u64
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_yes_marks_the_next_ones_paid() {
+    let x = X::new();
+    let (o, ts) = (&x.w.owner, &x.w.ts);
+    x.account(o, "credit-accounts", "visa", json!({"account_type": "CREDIT_CARD"})).await;
+    let bill = x.monthly("Disney+", "13.99", 0).await;
+    x.net.transactions(&[("visa", x.ago(0), vec![x.t("1", 0, "-13.99", "DISNEYPLUS 888-905-7888"), x.t("2", 0, "-13.99", "OTHER SHOP")])]);
+    x.connect(o).await;
+    let t = x.find("DISNEY").await;
+    assert_eq!((&t["suggested_bill"]["id"], x.payments()), (&bill["id"], 0), "asked the first time: {t}");
+    let t = x.pays(&t, bill["id"].clone()).await;
+    assert_eq!((&t["bill_auto"], &t["bill_marks_next"]), (&json!(false), &json!(true)));
+    let paid = x.bill(&bill).await;
+
+    // Next month it is charged two days late. It waits while pending, then marks the bill by itself.
+    let month = month_before(&x);
+    x.days(month + 2);
+    let mut late = x.t("3", 0, "-13.99", "DISNEYPLUS 888-905-7888");
+    late["pending"] = json!(true);
+    x.sync(o, &[("visa", x.ago(0), vec![late])]).await;
+    let list = x.list(b(o), "?merchant=disneyplus").await;
+    assert_eq!((&list[0]["bill_id"], &list[0]["suggested_bill"]["id"], x.payments()), (&Value::Null, &bill["id"], 1), "{list:?}");
+    x.sync(o, &[("visa", x.ago(0), vec![x.t("3", 0, "-14.99", "DISNEYPLUS 888-905-7888")])]).await;
+    let t = x.list(b(o), "?merchant=disneyplus").await[0].clone();
+    assert_eq!((&t["bill_id"], &t["bill_auto"], &t["old_price"], got(&t)), (&bill["id"], &json!(true), &json!("13.99"), ("SUBSCRIPTION", "match")), "{t}");
+    let now = x.bill(&bill).await;
+    assert_eq!((&now["last_paid_date"], x.payments()), (&json!(x.date(0)), 2));
+    assert!(now["next_due_date"].as_str() > paid["next_due_date"].as_str().filter(|d| *d <= x.date(0).as_str()));
+    let by: String = ts.sql(|c| c.query_row("SELECT created_by FROM bill_payments ORDER BY paid_date DESC LIMIT 1", [], |r| r.get(0)).unwrap());
+    assert_eq!(by, "job:simplefin_sync", "the record says nobody clicked");
+
+    // The new price, once a person agrees.
+    let price = format!("{P}/transactions/{}/price", id(&t));
+    assert_eq!(ts.post(&price, b(o), &json!({})).await.code(), 400);
+    let r = ts.post(&price, b(o), &json!({"update": true})).await;
+    assert_eq!((r.code(), &r.json["old_price"], &x.bill(&bill).await["amount"]), (200, &Value::Null, &json!("14.99")));
+
+    // Undone: the payment goes, the bill is due again, and the next is asked about.
+    let t = x.pays(&t, Value::Null).await;
+    assert_eq!((&t["bill_id"], &t["suggested_bill"], x.payments()), (&Value::Null, &Value::Null, 1));
+    let now = x.bill(&bill).await;
+    assert_eq!((&now["is_paid"], &now["next_due_date"]), (&json!(false), &json!(x.date(2))), "{now}");
+    x.sync(o, &[("visa", x.ago(0), vec![])]).await;
+    assert_eq!(x.payments(), 1, "an undone one isn't marked again");
+    x.days(month_before(&x));
+    x.sync(o, &[("visa", x.ago(0), vec![x.t("4", 0, "-14.99", "DISNEYPLUS 888-905-7888")])]).await;
+    let t = x.list(b(o), "?merchant=disneyplus").await[0].clone();
+    assert_eq!((&t["bill_id"], &t["suggested_bill"]["id"], x.payments()), (&Value::Null, &bill["id"], 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_charge_in_doubt_is_asked_about() {
+    let x = X::new();
+    let (o, ts) = (&x.w.owner, &x.w.ts);
+    x.account(o, "credit-accounts", "visa", json!({"account_type": "CREDIT_CARD"})).await;
+    let (cloud, music) = (x.monthly("iCloud", "9.99", 0).await, x.monthly("Tunes", "9.99", 0).await);
+    let apple = |x: &X, i: &str, amount: &str| x.t(i, 0, amount, "APPLE.COM/BILL");
+    x.net.transactions(&[("visa", x.ago(0), vec![apple(&x, "1", "-9.99"), x.t("2", 0, "-9.99", "TUNES")])]);
+    x.connect(o).await;
+    // Its name says nothing: a person picks the bill.
+    let t = x.find("APPLE").await;
+    assert_eq!(t["suggested_bill"], Value::Null);
+    x.pays(&t, cloud["id"].clone()).await;
+    x.pays(&x.find("TUNES").await, music["id"].clone()).await;
+
+    // A much higher price is asked about, not marked.
+    x.days(month_before(&x));
+    x.sync(o, &[("visa", x.ago(0), vec![apple(&x, "3", "-14.99")])]).await;
+    let t = x.find("APPLE").await;
+    assert_eq!((&t["suggested_bill"]["id"], &t["suggested_bill"]["amount"], x.payments()), (&cloud["id"], &json!("9.99"), 2), "{t}");
+    // A yes teaches the new price only when asked to.
+    let t = x.pays(&t, cloud["id"].clone()).await;
+    assert_eq!(t["old_price"], "9.99");
+    let r = ts.post(&format!("{P}/transactions/{}/price", id(&t)), b(o), &json!({"update": false})).await;
+    assert_eq!((&r.json["old_price"], &x.bill(&cloud).await["amount"]), (&Value::Null, &json!("9.99")));
+
+    // Two charges that both fit: which one is the bill's isn't for the server to say.
+    x.days(month_before(&x));
+    x.sync(o, &[("visa", x.ago(0), vec![apple(&x, "4", "-9.99"), apple(&x, "5", "-10.49")])]).await;
+    assert_eq!(x.payments(), 3);
+    // One of them settled by a person, the other fits nothing any more.
+    let l = x.list(b(o), "?merchant=apple.com%20bill").await;
+    let mine = l.iter().find(|t| t["amount"] == "-9.99" && t["bill_id"].is_null()).unwrap();
+    x.pays(mine, cloud["id"].clone()).await;
+    let l = x.list(b(o), "?merchant=apple.com%20bill").await;
+    assert!(l.iter().all(|t| t["suggested_bill"].is_null()), "{l:?}");
+
+    // Two bills one charge could be for: both are named.
+    x.pays(&x.list(b(o), "?merchant=apple.com%20bill").await.iter().find(|t| t["amount"] == "-10.49").unwrap().clone(), music["id"].clone()).await;
+    let n = x.payments();
+    x.days(month_before(&x));
+    x.sync(o, &[("visa", x.ago(0), vec![apple(&x, "6", "-9.99")])]).await;
+    let t = x.list(b(o), "?merchant=apple.com%20bill").await[0].clone();
+    assert_eq!((t["suggested_bill"]["others"].as_array().map(Vec::len), x.payments()), (Some(1), n), "{t}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_payment_recorded_by_hand_stands() {
+    let x = X::new();
+    let (o, ts) = (&x.w.owner, &x.w.ts);
+    x.account(o, "credit-accounts", "visa", json!({"account_type": "CREDIT_CARD"})).await;
+    let bill = x.monthly("Netflix", "15.49", 0).await;
+    x.net.transactions(&[("visa", x.ago(0), vec![x.t("1", 0, "-15.49", "NETFLIX.COM")])]);
+    x.connect(o).await;
+    x.pays(&x.find("NETFLIX").await, bill["id"].clone()).await;
+    x.days(month_before(&x));
+    // Marked by hand first: the charge joins that payment, and saying it isn't leaves it alone.
+    ts.create(b(o), "home", "bill-payments", json!({"bill_id": bill["id"], "paid_date": x.date(0), "amount": "15.49"})).await;
+    x.sync(o, &[("visa", x.ago(0), vec![x.t("2", 0, "-15.49", "NETFLIX.COM")])]).await;
+    let t = x.find("NETFLIX").await;
+    assert_eq!((&t["bill_id"], &t["bill_auto"], x.payments()), (&bill["id"], &json!(false), 2));
+    x.pays(&t, Value::Null).await;
+    assert_eq!(x.payments(), 2);
+    // A payment the server made, deleted from the bill's own page, doesn't come back.
+    x.days(month_before(&x));
+    let t = x.find("NETFLIX").await;
+    x.pays(&t, bill["id"].clone()).await;
+    x.sync(o, &[("visa", x.ago(0), vec![x.t("3", 0, "-15.49", "NETFLIX.COM")])]).await;
+    let t = x.find("NETFLIX").await;
+    assert_eq!((&t["bill_auto"], x.payments()), (&json!(true), 3));
+    ts.delete(&url("home", "bill_payment", t["payment_id"].as_str().unwrap()), b(o)).await;
+    x.sync(o, &[("visa", x.ago(0), vec![])]).await;
+    assert_eq!((x.payments(), &x.find("NETFLIX").await["bill_id"]), (2, &Value::Null));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_private_account_taught_stays_there() {
+    let x = X::new();
+    let (o, m) = (&x.w.owner, &x.w.member);
+    x.account(o, "credit-accounts", "visa", json!({"account_type": "CREDIT_CARD", "visibility": "private"})).await;
+    x.account(m, "credit-accounts", "amex", json!({"account_type": "CREDIT_CARD", "visibility": "private"})).await;
+    let bill = x.monthly("Films", "15", 0).await;
+    x.net.transactions(&[("visa", x.ago(0), vec![x.t("1", 0, "-15", "STREAMCO")]), ("amex", x.ago(0), vec![])]);
+    x.connect(o).await;
+    x.pays(&x.find("STREAMCO").await, bill["id"].clone()).await;
+    x.connect(m).await;
+    x.days(month_before(&x));
+    x.sync(m, &[("amex", x.ago(0), vec![x.t("2", 0, "-15", "STREAMCO")])]).await;
+    let l = x.list(b(m), "").await;
+    assert_eq!((l.len(), &l[0]["bill_id"], &l[0]["suggested_bill"]), (1, &Value::Null, &Value::Null), "{l:?}");
 }

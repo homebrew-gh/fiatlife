@@ -43,6 +43,8 @@ data class DashboardState(
     val pastDue: List<PastDueRow> = emptyList(),
     /** Transactions that look like a bill's payment. */
     val looksPaid: List<Txn> = emptyList(),
+    /** Payments that came to another price than their bill's, with the bill's name. */
+    val newPrices: List<Pair<String, Txn>> = emptyList(),
     /** Transactions without a category, of this month and last. */
     val unsorted: Int = 0,
     /** Null until bank transactions come in. */
@@ -253,6 +255,7 @@ private fun buildDashboardState(
         monthlyLoggedPaycheckCount = monthlyProjection?.loggedPaycheckCount ?: 0,
         pastDue = pastDue.map { PastDueRow(it.id, it.name, linkedAmountDue(it), it.lastDueDateMillis()) },
         looksPaid = looksPaid,
+        newPrices = transactions.filter { it.oldPrice != null }.map { t -> (allBills.firstOrNull { it.id == t.billId }?.name ?: t.name) to t },
         unsorted = transactions.count { it.category == null && it.suggestedBillId == null },
         pace = if (purchases?.hasAny == true) spendingSoFar(transactions, now) else null,
         housingMonthly = inputs.credit.sumOf { it.housingPitiMonthly() },

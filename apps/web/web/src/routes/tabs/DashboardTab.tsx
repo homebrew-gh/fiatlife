@@ -107,6 +107,16 @@ export function DashboardTab() {
   if (paid.length > 0) {
     looks.push({ to: "/app/spending", title: paid.length === 1 ? `${paid[0]!.suggestedBill!.name} looks paid` : `${paid.length} bills look paid`, detail: "Check the payment in Spending, then mark it." });
   }
+  const prices = purchases?.filter((t) => t.oldPrice != null) ?? [];
+  if (prices.length > 0) {
+    const [t] = prices;
+    const name = bills.find((b) => b.bill.id === t!.billId)?.bill.name ?? t!.name;
+    looks.push({
+      to: "/app/spending",
+      title: prices.length === 1 ? `${name} has a new price` : `${prices.length} bills have a new price`,
+      detail: prices.length === 1 ? `${formatUsd(Math.abs(t!.amount))}, was ${formatUsd(t!.oldPrice!)}. Update the bill in Spending.` : "Update the bills in Spending.",
+    });
+  }
   const unsorted = purchases?.filter((t) => t.category == null).length ?? 0;
   if (unsorted > 0) {
     looks.push({ to: "/app/spending", title: `${unsorted} transaction${unsorted === 1 ? " needs" : "s need"} a category`, detail: "From this month and last." });

@@ -52,11 +52,14 @@ pub fn owner_of(q: &HashMap<String, String>, caller: &Caller) -> ApiResult<Owner
     q.get("owner").map_or(Ok(Owner::All), |v| Owner::parse(v, caller))
 }
 
-/// Add a payment to a bill and mark it paid; the payment's id.
-pub fn pay(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, bill: &Record, date: &str, amount: &str, version: i64) -> ApiResult<String> {
+/// Add a payment to a bill and mark it paid; the payment's id. `covers` is the due date it is for,
+/// when that is known: a renewal paid a day early is still that renewal's.
+#[allow(clippy::too_many_arguments)]
+pub fn pay(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, bill: &Record, date: &str, amount: &str, version: i64, covers: Option<&str>) -> ApiResult<String> {
     let (rt, prt) = (st.app.record("bill").expect("bill"), st.app.record("bill_payment").expect("bill_payment"));
     // The edit first: it refuses a reader and a stale version before anything is written.
-    let last = bill.str("last_paid_date").max(Some(date));
+    let covers = covers.filter(|_| bill.str("renewal_date").is_some());
+    let last = bill.str("last_paid_date").max(Some(date)).max(covers);
     let edit = json!({"is_paid": true, "last_paid_date": last}).as_object().cloned().unwrap_or_default();
     records::edit(tx, st, caller, h, rt, bill, edit, version)?;
     let pay = json!({"bill_id": bill.id, "paid_date": date, "amount": amount}).as_object().cloned().unwrap_or_default();
@@ -86,7 +89,7 @@ async fn pay_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, P
             let h = household_tx(tx, &caller, &slug)?;
             let rt = st.app.record("bill").expect("bill");
             let bill = records::visible_in(tx, &caller, &h, rt, &id)?;
-            pay(tx, &st, &caller, &h, &bill, &date, &amount, version)?;
+            pay(tx, &st, &caller, &h, &bill, &date, &amount, version, None)?;
             let now = records::load(tx, rt, &bill.id)?.ok_or(ApiError::NotFound)?;
             Ok(records::to_json(tx, &st, &caller, rt, &now, &h.slug)?)
         })

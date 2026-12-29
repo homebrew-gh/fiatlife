@@ -10,6 +10,7 @@ import com.fiatlife.app.data.server.HouseholdView
 import com.fiatlife.app.data.server.Syncer
 import com.fiatlife.app.data.server.Unreachable
 import com.fiatlife.app.data.server.explain
+import com.fiatlife.app.domain.model.BillName
 import com.fiatlife.app.domain.model.HIDDEN_CATEGORY
 import com.fiatlife.app.domain.model.LinkRole
 import com.fiatlife.app.domain.model.LinkTargets
@@ -49,6 +50,8 @@ data class TransactionsState(
     val open: Txn? = null,
     /** Names of bills, for a transaction that paid one. */
     val bills: Map<String, String> = emptyMap(),
+    /** Bills to pick from, for a payment that names none. */
+    val payable: List<BillName> = emptyList(),
     /** Whether CypherLog is connected, so its businesses and projects can be linked. */
     val cypherLog: Boolean = false,
     val busy: Boolean = false,
@@ -87,6 +90,7 @@ class TransactionsViewModel @Inject constructor(
             earlier = (more.keys.minOrNull() ?: YearMonth.now().minusMonths(1)).minusMonths(1),
             open = shown.firstOrNull { it.id == w.open },
             bills = allBills.associate { it.id to it.name },
+            payable = allBills.filterNot { it.isCancelled }.map { BillName(it.id, it.name) }.sortedBy { it.name.lowercase() },
             cypherLog = copy?.cypherLog == true,
             busy = w.busy,
             problem = w.problem
@@ -126,8 +130,15 @@ class TransactionsViewModel @Inject constructor(
         bank.setBill(t.id, bill)
         again(t)
         syncer.run()
-        // What it paid is settled. Without a bill it still needs a category, so it stays open.
-        if (bill != null) moveOn(t)
+        // What it paid is settled, unless it came to another price. Without a bill it still needs a category, so it stays open.
+        if (bill != null && state.value.list.firstOrNull { it.id == t.id }?.oldPrice == null) moveOn(t)
+    }
+
+    /** Whether the bill it paid costs that much from now on. */
+    fun setPrice(t: Txn, update: Boolean) = act {
+        bank.setPrice(t.id, update)
+        again(t)
+        syncer.run()
     }
 
     fun link(t: Txn, role: LinkRole, ref: String?, always: Boolean) = act(::linkProblem) { bank.link(t, role, ref, always); again(t) }

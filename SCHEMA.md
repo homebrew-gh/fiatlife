@@ -745,6 +745,10 @@ CREATE TABLE bank_transactions (
   bill_id          TEXT,
   payment_id       TEXT,                     -- the bill_payment this money is
   not_a_bill       INTEGER NOT NULL DEFAULT 0,
+  bill_auto        INTEGER NOT NULL DEFAULT 0, -- the server tied it by itself
+  payment_made     INTEGER NOT NULL DEFAULT 0, -- the payment was recorded because of it
+  paid_before      TEXT,                     -- the bill's last_paid_date before that
+  price_kept       INTEGER NOT NULL DEFAULT 0, -- a person said this amount isn't the new price
   created_utc      TEXT NOT NULL,
   UNIQUE (account_id, external_id)
 );
@@ -754,6 +758,8 @@ CREATE TABLE transaction_accounts (account_id TEXT PRIMARY KEY, household_id TEX
 CREATE TABLE merchant_rules (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, merchant TEXT NOT NULL, category TEXT NOT NULL, made_by TEXT NOT NULL, created_utc TEXT NOT NULL, UNIQUE (household_id, owner_user_id, merchant));
 -- One agent's work, until it has been quiet for an hour.
 CREATE TABLE category_batches (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, user_id TEXT NOT NULL, made_by TEXT NOT NULL, created_utc TEXT NOT NULL, last_utc TEXT NOT NULL);
+-- Charges from this merchant pay this bill: what a person's yes taught.
+CREATE TABLE bill_merchants (bill_id TEXT NOT NULL, merchant TEXT NOT NULL, household_id TEXT NOT NULL, owner_user_id TEXT NOT NULL, auto INTEGER NOT NULL, since TEXT NOT NULL, PRIMARY KEY (bill_id, merchant, owner_user_id));
 ```
 
 - **Who sees one:** whoever can see its account now, as in §2.17. A hard-deleted account takes its
@@ -765,9 +771,22 @@ CREATE TABLE category_batches (id TEXT PRIMARY KEY, household_id TEXT NOT NULL, 
   server can tell: money moving in a loan or investment account, both sides of a transfer (the same amount
   within four days, and either bank calls it a transfer or payment), a card's payment received, a payment
   already recorded on a bill, and pay. Rules and matches are worked out again after each sync and change.
-- **Bills.** An unpaid bill that a transaction looks like (a telling word of its company or name, within a
-  tenth of the amount, within ten days of the due date) is offered as `suggested_bill`, until a person has sorted it. Only a person ties
-  it, which records the payment.
+- **Bills.** A charge belongs to the due date nearest to it, which may be one that `next_due_date` has
+  already moved past. If that date has no payment, a bill the charge looks like (a telling word of its
+  company or name, within a tenth of the amount, within ten days) is offered as `suggested_bill`, with any
+  `others` it could be, until a person has sorted it. A person's yes records the payment, and teaches that
+  this merchant pays this bill (Sam, 29 Dec 2026); on another member's accounts, only shared ones.
+- **Marked paid by the server.** After each sync and each yes, a charge from a merchant that was taught
+  marks its bill paid (`bill_auto`) when it is no longer pending, is later than the charge it was learned
+  from, is within a tenth of the bill's amount, fits no other bill, and no other charge fits that due date.
+  Otherwise it is offered as above, at any amount. Card and loan payments are always asked about. Merchants
+  that stand for many payees (checks, Zelle…) teach nothing.
+- **Taking it back.** A payment recorded because of a charge is removed, the bill is due again, and that
+  merchant's charges are only offered until the next yes. A payment recorded by hand stays. One removed
+  from the bill itself isn't recorded again.
+- **Prices.** When the newest payment of a bill that costs the same each time (not utilities, fuel,
+  groceries, medical or cards) differs from its amount, `old_price` holds the amount until a person updates
+  the bill or keeps its price.
 
 ### 2.19 Payments linked to CypherLog
 
@@ -904,10 +923,11 @@ crate's restore:
 | `GET /households/{slug}/net-worth` | `read` | From records the caller can see only: `{cash, physical_cash, invested, bitcoin_sats, bitcoin_usd, btc_price: {usd, as_of_utc, source} \| null, home_value, mortgage_debt, other_debt, assets, debt, total, by_person: {"<user id>": {…same fields}, "joint": {…}}}`; takes `owner=` (§1.6), money as strings, the same sums as `netWorth.ts` and Android's net-worth code today (shared vectors, F5) |
 | `GET /households/{slug}/net-worth/history?days=90` | `read` | The last `days` days (1–1830), today last, starting no earlier than the first saved day (§2.17): `{"days": [{date, …the net-worth figures without by_person}], "accounts": [{ref, id, type, name, values: [one per day: money, sats for a wallet, or null before its first row]}]}`. Takes `owner=` (§1.6). The last day equals `/net-worth`; past days use that day's bitcoin price |
 | `GET /households/{slug}/companies/{id}/history` | `read` | The company's bills and payments the caller can see, newest first, with totals: what `companyHistory.ts` computes today |
-| `GET /households/{slug}/transactions` | `read` | Newest first: `{transactions: [{id, account_id, account_type, account_name, owner_user_id, date, pending, amount, description, payee, memo, merchant, category, source, splits, set_by, set_utc, rule_id, bill_id, payment_id, suggested_bill: {id, name} \| null, account_visibility, links}], count, next_cursor}`. `links` is `{business?, project?}`, each `{ref, name \| null, url \| null, source}` (§2.19), and left out for an agent's key. Filters: `id`, `from`, `to`, `category` (`NONE`: still needs one), `source`, `merchant`, `account_id`, `q`, `owner`; `limit` 1–500 (100) |
+| `GET /households/{slug}/transactions` | `read` | Newest first: `{transactions: [{id, account_id, account_type, account_name, owner_user_id, date, pending, amount, description, payee, memo, merchant, category, source, splits, set_by, set_utc, rule_id, bill_id, payment_id, suggested_bill: {id, name, amount, others: [{id, name}]} \| null, bill_auto, bill_marks_next, old_price, account_visibility, links}], count, next_cursor}`. `links` is `{business?, project?}`, each `{ref, name \| null, url \| null, source}` (§2.19), and left out for an agent's key. Filters: `id`, `from`, `to`, `category` (`NONE`: still needs one), `source`, `merchant`, `account_id`, `q`, `owner`; `limit` 1–500 (100) |
 | `POST /households/{slug}/transactions/categorize` | `draft`, contributor | `{items: [{id, category \| null}]}`, at most 500: `{changed, skipped: [{id, reason}]}`. An agent's key skips what a person chose or a rule covers (F15) |
 | `POST /households/{slug}/transactions/{id}/split` | `write`, contributor | `{splits: [{category, amount}]}`, adding up to it; none joins it again |
-| `POST /households/{slug}/transactions/{id}/bill` | `write`, contributor | `{bill_id}`: ties it to a payment already recorded for that amount that week, or records one as `/pay` does. `null`: it paid no bill |
+| `POST /households/{slug}/transactions/{id}/bill` | `write`, contributor | `{bill_id}`: ties it to a payment already recorded for that amount that week, or records one as `/pay` does, and later charges like it mark the bill paid (§2.18). `null`: it paid no bill, and a payment recorded because of it is removed |
+| `POST /households/{slug}/transactions/{id}/price` | `write`, contributor | `{update}`: `true` makes what it came to the bill's amount, `false` keeps the amount and stops asking about this one. `409` when it paid no bill |
 | `GET /households/{slug}/transactions/batches` | `read` | What the caller's own agents sorted, run by run: `{batches: [{id, made_by, label, created_utc, last_utc, count}]}` |
 | `POST /households/{slug}/transactions/batches/{id}/undo` | `write`, contributor | Takes back a run, where nobody has changed it since |
 | `GET`, `POST /households/{slug}/transaction-rules`, `DELETE …/{id}` | `read`; `draft`, contributor | The caller's own rules: `{id, merchant, category, made_by, label, created_utc, count}`. `POST {merchant, category}` makes one or changes its category. An agent's key gets `403` on a person's rule |

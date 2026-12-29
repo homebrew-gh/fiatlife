@@ -314,6 +314,9 @@ private fun looks(
     (state.looksPaid.size - LOOKS_OF_A_KIND).takeIf { it > 0 }?.let {
         add(Look(Icons.Filled.Check, false, if (it == 1) "1 more bill looks paid" else "$it more bills look paid", "See them under Spending") { openTransactions(null) })
     }
+    state.newPrices.take(LOOKS_OF_A_KIND).forEach { (bill, t) ->
+        add(Look(Icons.Filled.AttachMoney, false, "$bill has a new price", "${abs(t.amount).formatCurrency()}, was ${t.oldPrice!!.formatCurrency()}. Update it?") { openTransactions(t.id) })
+    }
     if (state.unsorted > 0) {
         val title = if (state.unsorted == 1) "1 transaction needs a category" else "${state.unsorted} transactions need a category"
         add(Look(Icons.AutoMirrored.Filled.Label, false, title, "From this month and last") { openTransactions(null) })

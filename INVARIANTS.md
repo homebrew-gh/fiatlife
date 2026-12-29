@@ -248,10 +248,14 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   renumbers everything, and what a person chose stays with it. Nothing is kept from an account nobody linked.
 - An agent's key (`draft`, never `write`) sets a category only where no person or rule has, changes only
   rules an agent made, and touches nothing else. Each run can be undone by its person, and only them.
-- The server never records a bill payment on its own; it ties one already recorded to its money.
+- The server records a bill payment on its own only for a merchant a person has said pays that bill, and
+  only when nothing is in doubt (SCHEMA §2.18): not while pending, not at another price, not when another
+  bill or another charge fits. One undone or deleted isn't recorded again. What was learned on a private
+  account reaches nobody else's (Sam, 29 Dec 2026).
 - Tests: `TestInvTransactionsSavedOnce`, `TestInvAgentSortsOnlyWhatNobodyChose`,
   `TestInvTransactionsFollowTheirAccount`, `what_the_server_can_tell_by_itself`,
-  `spending_splits_and_bills` (`server/tests/transactions.rs`).
+  `spending_splits_and_bills`, `a_yes_marks_the_next_ones_paid`, `a_charge_in_doubt_is_asked_about`,
+  `a_payment_recorded_by_hand_stands`, `what_a_private_account_taught_stays_there` (`server/tests/transactions.rs`).
 
 ### F19. A payment linked to CypherLog reveals nothing its viewer couldn't already see
 - Another app's key gets linked payments only, each on an account its person can see now. A payment on

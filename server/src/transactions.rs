@@ -10,10 +10,14 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, OptionalExtension, Transaction};
 
+use homebrew_server::accounts::Household;
+use homebrew_server::auth::Caller;
 use homebrew_server::clock::{fmt_utc, parse_utc};
-use homebrew_server::State;
+use homebrew_server::records::{self, Record};
+use homebrew_server::{ApiError, ApiResult, State};
 
-use crate::rules::{self, money, shift_days, UNIT};
+use crate::routes::pay;
+use crate::rules::{self, fmt_money, money, UNIT};
 use crate::simplefin::{Account, Entry};
 use crate::types::bill_category;
 
@@ -236,6 +240,7 @@ struct Tx {
     bill: Option<String>,
     payment: Option<String>,
     not_a_bill: bool,
+    auto: bool,
 }
 
 struct Rule {
@@ -262,13 +267,14 @@ const MOVED: &[&str] = &["transfer", "xfer", "payment", "pymt", "pmt", "autopay"
 const PAY: &[&str] = &["payroll", "direct dep", "dir dep", "salary", "interest paid", "interest payment", "interest earned"];
 
 /// Whether a bill's payment could look like this: a telling word of its company or name is there.
+/// Banks run words together ("DISNEYPLUS"), so a longer word may also begin one of theirs.
 pub fn names_match(names: &[String], words: &str) -> bool {
     const PLAIN: &[&str] = &[
         "bill", "bills", "payment", "card", "cards", "credit", "bank", "insurance", "loan", "service", "services", "monthly", "electric", "electricity", "water", "internet", "phone", "mobile", "mortgage",
         "rent", "home", "energy", "company", "auto", "city", "county", "student", "trash", "sewer", "house", "online", "subscription", "membership",
     ];
     let seen: HashSet<&str> = words.split(|c: char| !c.is_alphanumeric()).collect();
-    names.iter().any(|n| n.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w.len() >= 3 && !PLAIN.contains(&w) && seen.contains(w)))
+    names.iter().any(|n| n.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w.len() >= 3 && !PLAIN.contains(&w) && (seen.contains(w) || (w.chars().count() >= 5 && seen.iter().any(|s| s.starts_with(w))))))
 }
 
 /// Work out again every category nobody chose, and tie payments already recorded to the money
@@ -287,7 +293,7 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
         }
     }
     let mut list: Vec<Tx> = tx
-        .prepare("SELECT id, account_id, date, amount, merchant, description || ' ' || payee || ' ' || memo, category, source, rule_id, bill_id, payment_id, not_a_bill FROM bank_transactions WHERE household_id = ?1 ORDER BY date, id")?
+        .prepare("SELECT id, account_id, date, amount, merchant, description || ' ' || payee || ' ' || memo, category, source, rule_id, bill_id, payment_id, not_a_bill, bill_auto FROM bank_transactions WHERE household_id = ?1 ORDER BY date, id")?
         .query_map([household], |r| {
             Ok(Tx {
                 id: r.get(0)?,
@@ -302,6 +308,7 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
                 bill: r.get(9)?,
                 payment: r.get(10)?,
                 not_a_bill: r.get(11)?,
+                auto: r.get(12)?,
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -315,6 +322,7 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
         by_merchant.entry(r.merchant.clone()).or_default().push(r);
     }
     let bills = bills(tx, household)?;
+    let learned = learned(tx, household)?;
     let payments: Vec<Payment> = tx
         .prepare("SELECT id, bill_id, paid_date, amount FROM bill_payments WHERE household_id = ?1 AND deleted_utc IS NULL ORDER BY paid_date, id")?
         .query_map([household], |r| Ok(Payment { id: r.get(0)?, bill: r.get(1)?, date: r.get(2)?, amount: money(&r.get::<_, String>(3)?).unwrap_or(0) }))?
@@ -332,9 +340,11 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
         // The payment was removed, or its bill was: it is a plain transaction again.
         let kept = t.payment.as_deref().is_some_and(|p| live.contains(p)) && t.bill.as_deref().is_some_and(|b| bills.contains_key(b));
         let (mut bill, mut payment) = if kept { (t.bill.clone(), t.payment.clone()) } else { (None, None) };
-        if !kept && !t.not_a_bill && t.amount < 0 {
+        // Someone removed a payment the server made: it isn't made again.
+        let refused = !kept && t.auto && t.bill.as_deref().is_some_and(|b| bills.contains_key(b));
+        if !kept && !t.not_a_bill && !refused && t.amount < 0 {
             let found = payments.iter().find(|p| {
-                p.amount == -t.amount && !used.contains(&p.id) && rules::days_between(&p.date, &t.date).is_some_and(|d| d.abs() <= 5) && bills.get(&p.bill).is_some_and(|b| names_match(&b.names, &t.words))
+                p.amount == -t.amount && !used.contains(&p.id) && rules::days_between(&p.date, &t.date).is_some_and(|d| d.abs() <= 5) && bills.get(&p.bill).is_some_and(|b| names_match(&b.names, &t.words) || known(&learned, &p.bill, &t.merchant, &place.owner, place.shared).is_some())
             });
             if let Some(p) = found {
                 used.insert(p.id.clone());
@@ -342,7 +352,10 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
             }
         }
         if (&bill, &payment) != (&t.bill, &t.payment) {
-            tx.execute("UPDATE bank_transactions SET bill_id = ?2, payment_id = ?3 WHERE id = ?1", params![t.id, bill, payment])?;
+            tx.execute(
+                "UPDATE bank_transactions SET bill_id = ?2, payment_id = ?3, not_a_bill = max(not_a_bill, ?4), bill_auto = 0, payment_made = 0, paid_before = NULL, price_kept = 0 WHERE id = ?1",
+                params![t.id, bill, payment, refused],
+            )?;
         }
         if t.source.as_deref() == Some("person") {
             continue;
@@ -423,50 +436,309 @@ fn bills(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<HashMap<Stri
     rows.collect()
 }
 
-/// An unpaid bill one of these names points at, for a transaction of `amount` on `date`.
-pub struct Open {
-    pub id: String,
-    pub name: String,
-    names: Vec<String>,
-    amount: i128,
-    varies: bool,
-    due: String,
+/// What a yes taught: charges from this merchant pay this bill.
+pub struct Learned {
+    bill: String,
+    merchant: String,
+    owner: String,
+    /// Whether they mark it paid, or are only offered: someone took one back.
+    auto: bool,
+    /// The day of the charge it was learned from. Only later ones are marked.
+    since: String,
 }
 
-/// Bills with a due date, for [`suggest`]. Every bill is shared, so any member may be told of one.
-pub fn open_bills(tx: &Transaction<'_>, st: &State, household: &str) -> rusqlite::Result<Vec<Open>> {
+fn learned(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<Vec<Learned>> {
+    tx.prepare("SELECT bill_id, merchant, owner_user_id, auto, since FROM bill_merchants WHERE household_id = ?1 ORDER BY auto DESC, bill_id, merchant, owner_user_id")?
+        .query_map([household], |r| Ok(Learned { bill: r.get(0)?, merchant: r.get(1)?, owner: r.get(2)?, auto: r.get(3)?, since: r.get(4)? }))?
+        .collect()
+}
+
+/// What is known of this merchant for a bill, on an account of `owner`. As with merchant rules,
+/// what one person taught reaches another's shared accounts only.
+fn known<'l>(learned: &'l [Learned], bill: &str, merchant: &str, owner: &str, shared: bool) -> Option<&'l Learned> {
+    learned.iter().find(|l| l.bill == bill && l.merchant == merchant && (shared || l.owner == owner))
+}
+
+/// Names that stand for many payees teach nothing about the next charge.
+fn many_payees(merchant: &str) -> bool {
+    const MANY: &[&str] = &["check", "zelle", "venmo", "cash app", "paypal", "atm", "withdrawal", "deposit", "transfer", "online", "ach"];
+    merchant.is_empty() || MANY.iter().any(|m| merchant.strip_prefix(m).is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric())))
+}
+
+/// Remember that this merchant's charges pay this bill, from the day of this one on.
+pub fn learn(tx: &Transaction<'_>, household: &str, user: &str, bill: &str, merchant: &str, date: &str) -> rusqlite::Result<()> {
+    if many_payees(merchant) {
+        return Ok(());
+    }
+    tx.execute(
+        "INSERT INTO bill_merchants (bill_id, merchant, household_id, owner_user_id, auto, since) VALUES (?1, ?2, ?3, ?4, 1, ?5)
+         ON CONFLICT(bill_id, merchant, owner_user_id) DO UPDATE SET auto = 1, since = max(since, excluded.since)",
+        params![bill, merchant, household, user, date],
+    )?;
+    Ok(())
+}
+
+/// A bill a charge could pay.
+struct Open {
+    id: String,
+    name: String,
+    names: Vec<String>,
+    amount: i128,
+    /// A card's payment, which can be any amount. Never marked paid without asking.
+    varies: bool,
+    /// The same each time, so another amount is a new price.
+    steady: bool,
+    fields: serde_json::Map<String, serde_json::Value>,
+    due: String,
+    /// The days it was paid.
+    paid: Vec<String>,
+    /// The newest payment.
+    latest: Option<String>,
+    /// Prices a person said not to keep.
+    kept: Vec<i128>,
+}
+
+/// Bills with a due date and what is known of their merchants. Every bill is shared, so any member
+/// may be told of one.
+pub struct Bills {
+    open: Vec<Open>,
+    learned: Vec<Learned>,
+}
+
+/// A charge, as far as finding its bill goes.
+pub struct Charge<'a> {
+    pub date: &'a str,
+    pub amount: i128,
+    pub merchant: &'a str,
+    pub words: &'a str,
+    pub owner: &'a str,
+    pub shared: bool,
+}
+
+/// One bill a charge could pay, for which due date.
+struct Fit<'b> {
+    bill: &'b Open,
+    known: Option<&'b Learned>,
+    due: String,
+    /// The amount is right too.
+    close: bool,
+}
+
+/// What to ask about a charge: the likeliest bill, and the others it could be.
+pub struct Guess<'b> {
+    pub id: &'b str,
+    pub name: &'b str,
+    pub amount: i128,
+    pub others: Vec<(&'b str, &'b str)>,
+}
+
+pub fn open_bills(tx: &Transaction<'_>, st: &State, household: &str) -> rusqlite::Result<Bills> {
     let names = bills(tx, household)?;
     let rt = st.app.record("bill").expect("bill");
     let ids: Vec<String> = tx
         .prepare("SELECT id FROM bills WHERE household_id = ?1 AND deleted_utc IS NULL AND is_cancelled = 0 AND next_due_date IS NOT NULL ORDER BY next_due_date, id")?
         .query_map([household], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
-    let mut out = vec![];
+    let mut paid: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let mut rows = tx.prepare("SELECT bill_id, paid_date, id FROM bill_payments WHERE household_id = ?1 AND deleted_utc IS NULL ORDER BY paid_date, created_utc, id")?;
+    for r in rows.query_map([household], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?)))? {
+        let (bill, date, id) = r?;
+        paid.entry(bill).or_default().push((date, id));
+    }
+    let mut kept: HashMap<String, Vec<i128>> = HashMap::new();
+    let mut rows = tx.prepare("SELECT bill_id, amount FROM bank_transactions WHERE household_id = ?1 AND price_kept = 1 AND bill_id IS NOT NULL")?;
+    for r in rows.query_map([household], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (bill, amount) = r?;
+        kept.entry(bill).or_default().push(-money(&amount).unwrap_or(0));
+    }
+    let mut open = vec![];
     for id in ids {
-        let Some(b) = homebrew_server::records::load(tx, rt, &id)? else { continue };
-        out.push(Open {
+        let Some(b) = records::load(tx, rt, &id)? else { continue };
+        let mine = paid.remove(&id).unwrap_or_default();
+        let varies = rules::is_credit(&b.fields);
+        let usage = matches!(b.str("subcategory"), Some("ELECTRIC" | "GAS_HEATING" | "WATER_SEWER" | "TRASH" | "GAS_FUEL" | "GROCERIES" | "MEDICAL" | "CREDIT_CARD"));
+        open.push(Open {
             name: b.str("name").unwrap_or("").into(),
             names: names.get(&id).map(|n| n.names.clone()).unwrap_or_default(),
             amount: rules::amount_due(&b.fields),
-            varies: b.fields.get("credit_card_details").is_some_and(serde_json::Value::is_object),
+            varies,
+            steady: !varies && !usage,
             due: b.str("next_due_date").unwrap_or("").into(),
+            latest: mine.last().map(|p| p.1.clone()),
+            paid: mine.into_iter().map(|p| p.0).chain(b.str("last_paid_date").map(str::to_string)).collect(),
+            kept: kept.remove(&id).unwrap_or_default(),
+            fields: b.fields,
             id,
         });
     }
-    Ok(out)
+    Ok(Bills { open, learned: learned(tx, household)? })
 }
 
-/// The bill this looks like a payment of: its name, an amount within a tenth (a card's can be
-/// anything), and within ten days of when it is due.
-pub fn suggest<'b>(open: &'b [Open], date: &str, amount: i128, words: &str) -> Option<&'b Open> {
-    if amount >= 0 {
-        return None;
+impl Bills {
+    /// The bills this charge could pay: its merchant is known to, or it has the bill's name and
+    /// about its amount (a tenth either way; a card's can be anything). It is near a due date that
+    /// has no payment yet: within ten days, or for a known merchant anywhere nearest to it.
+    fn fits(&self, t: &Charge<'_>) -> Vec<Fit<'_>> {
+        if t.amount >= 0 {
+            return vec![];
+        }
+        let words = t.words.to_lowercase();
+        let mut out: Vec<Fit<'_>> = self
+            .open
+            .iter()
+            .filter_map(|b| {
+                let known = known(&self.learned, &b.id, t.merchant, t.owner, t.shared);
+                let close = b.varies || (b.amount + t.amount).abs() * 10 <= b.amount;
+                if known.is_none() && !(close && names_match(&b.names, &words)) {
+                    return None;
+                }
+                let (due, gap) = rules::nearest_due(&b.fields, &b.due, t.date)?;
+                let away = rules::days_between(&due, t.date)?.abs();
+                let half = gap.map(|g| (g + 1) / 2);
+                let reach = match (known, half) {
+                    (Some(_), Some(h)) => h,
+                    (_, h) => h.unwrap_or(10).min(10),
+                };
+                if away > reach || b.settled(&due) {
+                    return None;
+                }
+                Some(Fit { bill: b, known, due, close })
+            })
+            .collect();
+        // Bills whose price is right come before a known merchant's at some other price.
+        if out.iter().any(|f| f.close) {
+            out.retain(|f| f.close);
+        }
+        out.sort_by_key(|f| (f.known.is_none(), (f.bill.amount + t.amount).abs()));
+        out
     }
-    let words = words.to_lowercase();
-    open.iter().find(|b| {
-        let near = shift_days(&b.due, -10).is_some_and(|d| d.as_str() <= date) && shift_days(&b.due, 10).is_some_and(|d| date <= d.as_str());
-        near && (b.varies || (b.amount + amount).abs() * 10 <= b.amount) && names_match(&b.names, &words)
-    })
+
+    /// What to ask a person about this charge, if anything.
+    pub fn guess(&self, t: &Charge<'_>) -> Option<Guess<'_>> {
+        let fits = self.fits(t);
+        let first = fits.first()?;
+        Some(Guess { id: &first.bill.id, name: &first.bill.name, amount: first.bill.amount, others: fits[1..].iter().map(|f| (f.bill.id.as_str(), f.bill.name.as_str())).collect() })
+    }
+
+    /// The price a bill has here, when its newest payment says it is another now.
+    pub fn old_price(&self, bill: &str, payment: &str, paid: i128) -> Option<i128> {
+        let b = self.open.iter().find(|b| b.id == bill)?;
+        (b.steady && b.latest.as_deref() == Some(payment) && b.amount != paid && !b.kept.contains(&paid)).then_some(b.amount)
+    }
+
+    /// Whether later charges like this one mark this bill paid by themselves.
+    pub fn marks(&self, bill: &str, t: &Charge<'_>) -> bool {
+        known(&self.learned, bill, t.merchant, t.owner, t.shared).is_some_and(|l| l.auto) && self.open.iter().any(|b| b.id == bill && !b.varies)
+    }
+
+    /// The due date of this bill that a charge on `date` is for.
+    pub fn due(&self, bill: &str, date: &str) -> Option<String> {
+        let b = self.open.iter().find(|b| b.id == bill)?;
+        rules::nearest_due(&b.fields, &b.due, date).map(|d| d.0)
+    }
+}
+
+impl Open {
+    /// Whether the due date has a payment: one nearer to it than to any other.
+    fn settled(&self, due: &str) -> bool {
+        self.paid.iter().any(|p| rules::nearest_due(&self.fields, &self.due, p).is_some_and(|(d, _)| d == due))
+    }
+}
+
+/// Mark bills paid from charges like ones a person has said yes to. Only when nothing is in doubt:
+/// the charge is final and later than the one it was learned from, its amount is within a tenth,
+/// no other bill fits it, and no other charge fits that bill. Everything else is left to ask about.
+/// How many were marked; [`settle`] gives them their category.
+pub fn mark_paid(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, places: &HashMap<String, Record>, from: &str) -> ApiResult<usize> {
+    struct Row {
+        id: String,
+        account: String,
+        date: String,
+        amount: String,
+        merchant: String,
+        words: String,
+        pending: bool,
+    }
+    if !h.role.writes() || !learned(tx, &h.id)?.iter().any(|l| l.auto) {
+        return Ok(0);
+    }
+    let mut rows: Vec<Row> = tx
+        .prepare(
+            "SELECT id, account_id, date, amount, merchant, description || ' ' || payee || ' ' || memo, pending FROM bank_transactions
+              WHERE household_id = ?1 AND date >= ?2 AND bill_id IS NULL AND not_a_bill = 0 AND amount LIKE '-%' ORDER BY date, id",
+        )?
+        .query_map([&h.id, from], |r| Ok(Row { id: r.get(0)?, account: r.get(1)?, date: r.get(2)?, amount: r.get(3)?, merchant: r.get(4)?, words: r.get(5)?, pending: r.get(6)? }))?
+        .collect::<Result<_, _>>()?;
+    rows.retain(|r| places.contains_key(&r.account));
+    let mut n = 0;
+    loop {
+        let bills = open_bills(tx, st, &h.id)?;
+        let fits: Vec<Vec<Fit<'_>>> = rows
+            .iter()
+            .map(|r| {
+                let p = &places[&r.account];
+                bills.fits(&Charge { date: &r.date, amount: money(&r.amount).unwrap_or(0), merchant: &r.merchant, words: &r.words, owner: &p.owner_user_id, shared: p.visibility == "household" })
+            })
+            .collect();
+        let sure = fits.iter().enumerate().find_map(|(i, f)| {
+            let [f] = f.as_slice() else { return None };
+            let taught = f.known.filter(|k| k.auto && rows[i].date > k.since)?;
+            let alone = !fits.iter().enumerate().any(|(j, o)| j != i && o.iter().any(|o| o.close && o.bill.id == f.bill.id && o.due == f.due));
+            (f.close && !f.bill.varies && !rows[i].pending && alone).then(|| (i, taught.bill.clone(), f.due.clone()))
+        });
+        let Some((i, bill, due)) = sure else { return Ok(n) };
+        let row = rows.remove(i);
+        let bill = records::load(tx, st.app.record("bill").expect("bill"), &bill)?.ok_or(ApiError::NotFound)?;
+        tie(tx, st, caller, h, &row.id, &row.date, money(&row.amount).unwrap_or(0), &bill, Some(&due), true)?;
+        n += 1;
+    }
+}
+
+/// This charge paid this bill: join it to a payment already recorded for it, or record one.
+#[allow(clippy::too_many_arguments)]
+pub fn tie(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, id: &str, date: &str, amount: i128, bill: &Record, due: Option<&str>, auto: bool) -> ApiResult<()> {
+    let (payment, made) = match loose_payment(tx, &bill.id, date, -amount)? {
+        Some(p) => (p, false),
+        None => (pay(tx, st, caller, h, bill, date, &fmt_money(-amount), bill.version, due)?, true),
+    };
+    tx.execute(
+        "UPDATE bank_transactions SET bill_id = ?2, payment_id = ?3, not_a_bill = 0, bill_auto = ?4, payment_made = ?5, paid_before = ?6, price_kept = 0 WHERE id = ?1",
+        params![id, bill.id, payment, auto, made, bill.str("last_paid_date").filter(|_| made)],
+    )?;
+    Ok(())
+}
+
+/// This charge didn't pay the bill it is tied to. A payment recorded because of it goes, and the
+/// bill is due again; one recorded by hand stays. Charges like it are asked about from now on.
+pub fn untie(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, id: &str) -> ApiResult<()> {
+    type Row = (Option<String>, Option<String>, bool, Option<String>, String);
+    let (bill, payment, made, before, merchant): Row =
+        tx.query_row("SELECT bill_id, payment_id, payment_made, paid_before, merchant FROM bank_transactions WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+    let Some(bill) = bill else { return Ok(()) };
+    tx.execute("UPDATE bill_merchants SET auto = 0 WHERE bill_id = ?1 AND merchant = ?2", [&bill, &merchant])?;
+    let clear = "UPDATE bank_transactions SET bill_id = NULL, payment_id = NULL, bill_auto = 0, payment_made = 0, paid_before = NULL, price_kept = 0 WHERE id = ?1";
+    tx.execute(clear, [id])?;
+    let (rt, prt) = (st.app.record("bill").expect("bill"), st.app.record("bill_payment").expect("bill_payment"));
+    let live = |r: Option<Record>| r.filter(|r| r.deleted_utc.is_none());
+    let (Some(p), Some(b)) = (live(payment.filter(|_| made).map(|p| records::load(tx, prt, &p)).transpose()?.flatten()), live(records::load(tx, rt, &bill)?)) else { return Ok(()) };
+    let date = p.str("paid_date").unwrap_or("").to_string();
+    let due = rules::nearest_due(&b.fields, b.str("next_due_date").unwrap_or(""), &date).map(|d| d.0);
+    // Whoever may say it paid may say it didn't, so this isn't held to who may delete the bill's
+    // other payments. The feed carries it as any other removal.
+    let seq = homebrew_server::db::next_change_seq(tx)?;
+    tx.execute("UPDATE bill_payments SET deleted_utc = ?2, change_seq = ?3, updated_by = ?4 WHERE id = ?1 AND deleted_utc IS NULL", params![p.id, st.now(), seq, caller.provenance()])?;
+    let last: Option<String> = tx.query_row("SELECT max(paid_date) FROM bill_payments WHERE bill_id = ?1 AND deleted_utc IS NULL", [&bill], |r| r.get(0))?;
+    if last.as_deref() > Some(date.as_str()) {
+        crate::types::recompute_due(tx, st, &bill)?;
+        return Ok(());
+    }
+    let last = last.max(before);
+    // An earlier payment moves the due date on once its period ends (SCHEMA §6.1), which would hide
+    // that this one is unpaid. The payments themselves still say when it was last paid.
+    let last = if b.str("renewal_date").is_none() && due.as_deref().is_some_and(|d| d <= st.today().as_str()) { None } else { last };
+    let edit = serde_json::json!({"is_paid": last.is_some(), "last_paid_date": last}).as_object().cloned().unwrap_or_default();
+    records::edit(tx, st, caller, h, rt, &b, edit, b.version)?;
+    Ok(())
 }
 
 /// A payment of this bill that no transaction stands for yet, for the same amount and week.
@@ -527,9 +799,21 @@ mod tests {
     }
 
     #[test]
+    fn a_name_for_many_payees_teaches_nothing() {
+        for m in ["check", "zelle to sam", "paypal", ""] {
+            assert!(many_payees(m), "{m}");
+        }
+        for m in ["netflix.com", "checkers", "achieve card"] {
+            assert!(!many_payees(m), "{m}");
+        }
+    }
+
+    #[test]
     fn a_bill_is_known_by_its_telling_words() {
         let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(names_match(&names(&["Electric", "Duke Energy"]), "duke-energy web pymt"));
+        assert!(names_match(&names(&["Disney+"]), "disneyplus 888-905-7888"));
+        assert!(!names_match(&names(&["Max"]), "maxwell shoes"));
         assert!(!names_match(&names(&["Electric", "Reliant Energy"]), "duke energy web pymt"));
         assert!(!names_match(&names(&["Credit card payment"]), "chase credit card payment"));
     }

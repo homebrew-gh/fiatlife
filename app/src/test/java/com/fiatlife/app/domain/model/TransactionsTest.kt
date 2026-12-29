@@ -41,6 +41,8 @@ class TransactionsTest {
         assertEquals("b", nextToLookAt(list, "a")?.id)
         assertNull(nextToLookAt(list.takeLast(1), "d"))
         assertTrue(txn("e", "2026-12-01", -1.0, "DINING").copy(suggestedBillId = "x").needsLook)
+        assertTrue(txn("e", "2026-12-01", -1.0, "DINING").copy(billId = "x", oldPrice = 2.0).needsLook)
+        assertEquals(listOf(false, true), listOf(11.0, 12.0).map { txn("e", "2026-12-01", -it, null).copy(suggestedBillId = "x", suggestedBillAmount = 10.0).atAnotherPrice })
     }
 
     @Test fun `days come newest first, and a broken date is left out`() {

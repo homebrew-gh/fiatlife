@@ -171,6 +171,7 @@ const EXCLUDED: &[(&str, &str)] = &[
     ("/api/v1/households/{slug}/import/runs/{id}", "the caller's own import runs; TestImportNeedsOwnerSession compares a hidden one with a missing one"),
     ("/api/v1/households/{slug}/transactions/{id}/split", "not a record; TestInvTransactionsFollowTheirAccount compares a hidden one with a missing one"),
     ("/api/v1/households/{slug}/transactions/{id}/bill", "not a record; TestInvTransactionsFollowTheirAccount compares a hidden one with a missing one"),
+    ("/api/v1/households/{slug}/transactions/{id}/price", "not a record; TestInvTransactionsFollowTheirAccount compares a hidden one with a missing one"),
     ("/api/v1/households/{slug}/transactions/batches/{id}/undo", "the caller's own agents' runs; TestInvTransactionsFollowTheirAccount compares a hidden one with a missing one"),
     ("/api/v1/households/{slug}/transactions/{id}/links/{role}", "not a record; TestInvLinkedPaymentsHidePrivateAccounts compares a hidden one with a missing one"),
     ("/api/v1/households/{slug}/link-rules/{id}", "the caller's own rules; TestInvLinkRulesNeverOverrideAPerson tries another person's"),
