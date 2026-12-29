@@ -29,7 +29,7 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 
 | Rule | What FiatLife's test adds | Planned tests | Milestone |
 |---|---|---|---|
-| B1 Hidden is the same as missing | Every route in `openapi.json` and every MCP tool, for each of the 12 record types, answers byte-identically for a missing ID, another household's record, another member's private record, a soft-deleted record (non-owner), a hidden parent's child, and a record a token's visibilities exclude. Also the SimpleFIN and import routes for another person. Callers: other member, reader, other household's member, admin, `mcp`/`api`/`peer_app` tokens | `TestInvHiddenEqualsMissingSweep`, `TestInvSweepCoversEveryRouteAndType` | M1 |
+| B1 Hidden is the same as missing | Every route in `openapi.json` and every MCP tool, for each of the 13 record types, answers byte-identically for a missing ID, another household's record, another member's private record, a soft-deleted record (non-owner), a hidden parent's child, and a record a token's visibilities exclude. Also the SimpleFIN and import routes for another person. Callers: other member, reader, other household's member, admin, `mcp`/`api`/`peer_app` tokens | `TestInvHiddenEqualsMissingSweep`, `TestInvSweepCoversEveryRouteAndType` | M1 |
 | B2 Derived data follows its source | Cards, `/bills/due`, `/net-worth` and its history, `/companies/{id}/history`, search hits, `linked_from`, list filters and the feed never count, sum, date or name a record the caller can't see | `TestInvDerivedFollowsSource` | M1 |
 | B3 Import IDs never cross owners | `external_id` (`client:…`, `nostr:…`) per (household, creator) on every table; another person's identical value is no match and no oracle. Includes the importer: Sam importing a zip whose event ids another member already imported writes Sam's own rows and learns nothing | `TestInvExternalIDNoCrossOwner`, `TestInvImportIDsPerPerson` | M1, M2 |
 | B4 Unknown fields survive | Unknown fields on create or edit, and unknown payload fields from the import, come back unchanged after edits, visibility changes, cascades, drafts and export | `TestInvUnknownFieldsSurvive` | M1, M2 |
@@ -209,7 +209,7 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
 - The other person's private records never appear in any view, total, breakdown or count for the
   caller; asking for `owner=<other>` when they shared nothing looks the same as when they own
   nothing, and a user id outside the household looks the same again.
-- Every bill and bill payment is `household`, whatever path wrote it (create, edit, draft approve, import, bulk share); `person_user_id` names a member of the bill's household or is NULL.
+- Every bill, bill payment and bill statement is `household`, whatever path wrote it (create, edit, draft approve, import, bulk share); `person_user_id` names a member of the bill's household or is NULL.
 - Every bill total counts the amount less its covered part (`full`: nothing; `partial`: `amount − covered_amount`), while lists still show the bill with its full amount.
 - A bill naming a private account, card or company shows a caller who can't see it only
   `{"private": true}`, on every route, the feed, drafts, search, cards, export and MCP; that caller
@@ -279,6 +279,18 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   `a_shared_wallet_shows_shared_coins_only`, `a_failed_link_or_reading_changes_nothing`
   (`server/tests/nomoxcel.rs`).
 
+### F21. A bill follows its newest statement, once a person has added it
+- What an agent submits changes nothing until its person adds it, and an agent's key can't. The draft and its
+  file answer as missing to every other key and person, and knowing the file's hash opens it to nobody else.
+- A bill has one statement for each due date. The newest sets its amount and date; an older one, or one
+  removed, changes nothing.
+- A statement paid early, by hand or by its charge, stays paid. One left unpaid stays due on its own date.
+  Taking the payment back makes it due again.
+- Tests: `an_agent_enters_a_bill_and_a_person_adds_it`, `a_bill_the_agent_cant_find_waits_for_the_person`,
+  `the_bill_follows_its_newest_statement_until_it_is_paid`, `a_statement_entered_after_it_was_paid_is_paid`,
+  `the_charge_for_a_statement_marks_it_paid`, `TestInvStatementsStayWithTheirDraft`
+  (`server/tests/statements.rs`), and `apps/web/web/tests/billStatements.test.ts`.
+
 ## Test data
 
 All import tests build their zips in code, never from real data:
@@ -338,5 +350,6 @@ A rule with no passing test keeps its milestone "In review".
 | F18 | `TestInvTransactionsSavedOnce`, `TestInvAgentSortsOnlyWhatNobodyChose`, `TestInvTransactionsFollowTheirAccount`, `what_the_server_can_tell_by_itself`, `spending_splits_and_bills` (transactions) | Passing (21 Dec 2026) |
 | F19 | `TestInvLinkedPaymentsHidePrivateAccounts`, `TestInvCypherLogKeyReadsLinkedPaymentsOnly`, `TestInvLinkRulesNeverOverrideAPerson`, `without_cypherlog_everything_else_works`, `a_payment_has_one_business_and_one_project` (links) | Passing (22 Dec 2026) |
 | F20 | `a_linked_wallet_follows_nomoxcel_and_counts_once`, `the_last_total_stays_when_nomoxcel_is_away`, `a_shared_wallet_shows_shared_coins_only`, `a_failed_link_or_reading_changes_nothing` (nomoxcel) | Passing (24 Dec 2026) |
+| F21 | `an_agent_enters_a_bill_and_a_person_adds_it`, `a_bill_the_agent_cant_find_waits_for_the_person`, `the_bill_follows_its_newest_statement_until_it_is_paid`, `a_statement_entered_after_it_was_paid_is_paid`, `the_charge_for_a_statement_marks_it_paid`, `TestInvStatementsStayWithTheirDraft` (statements) | Passing (29 Dec 2026) |
 
 Tests are in `server/tests/<file>.rs`. Rules not listed have no FiatLife test yet.

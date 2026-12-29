@@ -98,6 +98,7 @@ fn edit_fields(t: &str) -> Value {
     match t {
         "bill" => json!({"due_day": 3, "name": "Electric (edited)"}),
         "bill_payment" => json!({"paid_date": "2024-07-01"}),
+        "bill_statement" => json!({"note": "read again"}),
         "monthly_budget" => json!({"period_month": "2024-07"}),
         _ => json!({"extra_kept": "edited"}),
     }

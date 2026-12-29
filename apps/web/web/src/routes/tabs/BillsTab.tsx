@@ -5,6 +5,7 @@ import { BillSheet, type BillSheetInput } from "../../components/BillSheet";
 import { BillHouseholdBadges } from "../../components/bills/BillHousehold";
 import { PastDueAutopayDialog } from "../../components/bills/PastDueAutopayDialog";
 import { PayBillDialog } from "../../components/bills/PayBillDialog";
+import { StatementsToReview } from "../../components/bills/StatementsToReview";
 import { BarChart } from "../../components/charts/BarChart";
 import { SplitBar } from "../../components/charts/SplitBar";
 import { UpdateBalanceSheet } from "../../components/debt/UpdateBalanceSheet";
@@ -127,6 +128,7 @@ export function BillsTab() {
         actions={<button type="button" className="btn-primary text-sm" onClick={() => setSheet("new")}>Add bill</button>}
       />
       {data.error ? <ErrorBanner message={data.error} /> : null}
+      <StatementsToReview />
       {data.loading ? <p className="text-muted text-sm">Loading bills…</p> : null}
       {!data.loading && active.length === 0 ? (
         <EmptyState title="No bills yet" description="Add one here. A card or loan added in Accounts brings its own payment." action={<button type="button" className="btn-primary" onClick={() => setSheet("new")}>Add your first bill</button>} />

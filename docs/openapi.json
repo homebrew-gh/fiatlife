@@ -572,6 +572,215 @@
         ]
       }
     },
+    "/api/v1/households/{slug}/bill-statements": {
+      "get": {
+        "operationId": "get_households_slug_bill_statements",
+        "summary": "List bill statements, with the type's filters and paging",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_households_slug_bill_statements",
+        "summary": "Create a bill statement (a repeated external_id returns the existing one)",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/bill-statements/{id}": {
+      "delete": {
+        "operationId": "delete_households_slug_bill_statements_id",
+        "summary": "Delete a bill statement: soft by default, ?hard=true removes it for good (people only)",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "get": {
+        "operationId": "get_households_slug_bill_statements_id",
+        "summary": "Read a bill statement",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "patch_households_slug_bill_statements_id",
+        "summary": "Edit a bill statement; expected_version must match, else 409",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/bill-statements/{id}/files/{file_id}": {
+      "get": {
+        "operationId": "get_households_slug_bill_statements_id_files_file_id",
+        "summary": "Download a file attached to a bill statement",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/bill-statements/{id}/links": {
+      "delete": {
+        "operationId": "delete_households_slug_bill_statements_id_links",
+        "summary": "Remove a link from a bill statement",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_households_slug_bill_statements_id_links",
+        "summary": "Link a bill statement to another record",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/bill-statements/{id}/restore": {
+      "post": {
+        "operationId": "post_households_slug_bill_statements_id_restore",
+        "summary": "Restore a soft-deleted bill statement",
+        "x-access": "token:write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/households/{slug}/bills": {
       "get": {
         "operationId": "get_households_slug_bills",
@@ -3156,6 +3365,71 @@
         "parameters": [
           {
             "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/statement-drafts": {
+      "post": {
+        "operationId": "post_households_slug_statement_drafts",
+        "summary": "Propose a bill's statement (amount, due date, billing period), or correct one (draft_id)",
+        "x-access": "token:draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/statement-drafts/{id}/file": {
+      "get": {
+        "operationId": "get_households_slug_statement_drafts_id_file",
+        "summary": "The file attached to a statement waiting for review",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "post_households_slug_statement_drafts_id_file",
+        "summary": "Attach the statement to one waiting for review (PDF or picture, ?name)",
+        "x-access": "token:draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {

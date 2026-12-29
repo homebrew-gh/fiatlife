@@ -496,6 +496,8 @@ struct Open {
     latest: Option<String>,
     /// Prices a person said not to keep.
     kept: Vec<i128>,
+    /// What its statements say: the due date each is for, and the amount.
+    statements: Vec<(String, i128)>,
 }
 
 /// Bills with a due date and what is known of their merchants. Every bill is shared, so any member
@@ -520,7 +522,9 @@ struct Fit<'b> {
     bill: &'b Open,
     known: Option<&'b Learned>,
     due: String,
-    /// The amount is right too.
+    /// What it should come to: its statement's amount, else the bill's.
+    amount: i128,
+    /// The charge is for about that.
     close: bool,
 }
 
@@ -551,10 +555,17 @@ pub fn open_bills(tx: &Transaction<'_>, st: &State, household: &str) -> rusqlite
         let (bill, amount) = r?;
         kept.entry(bill).or_default().push(-money(&amount).unwrap_or(0));
     }
+    let mut statements: HashMap<String, Vec<(String, i128)>> = HashMap::new();
+    let mut rows = tx.prepare("SELECT bill_id, due_date, amount FROM bill_statements WHERE household_id = ?1 AND deleted_utc IS NULL ORDER BY due_date DESC")?;
+    for r in rows.query_map([household], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get::<_, String>(2)?)))? {
+        let (bill, due, amount) = r?;
+        statements.entry(bill).or_default().push((due, money(&amount).unwrap_or(0)));
+    }
     let mut open = vec![];
     for id in ids {
         let Some(b) = records::load(tx, rt, &id)? else { continue };
         let mine = paid.remove(&id).unwrap_or_default();
+        let statements = statements.remove(&id).unwrap_or_default();
         let varies = rules::is_credit(&b.fields);
         let usage = matches!(b.str("subcategory"), Some("ELECTRIC" | "GAS_HEATING" | "WATER_SEWER" | "TRASH" | "GAS_FUEL" | "GROCERIES" | "MEDICAL" | "CREDIT_CARD"));
         open.push(Open {
@@ -562,11 +573,12 @@ pub fn open_bills(tx: &Transaction<'_>, st: &State, household: &str) -> rusqlite
             names: names.get(&id).map(|n| n.names.clone()).unwrap_or_default(),
             amount: rules::amount_due(&b.fields),
             varies,
-            steady: !varies && !usage,
+            steady: !varies && !usage && statements.is_empty(),
             due: b.str("next_due_date").unwrap_or("").into(),
             latest: mine.last().map(|p| p.1.clone()),
             paid: mine.into_iter().map(|p| p.0).chain(b.str("last_paid_date").map(str::to_string)).collect(),
             kept: kept.remove(&id).unwrap_or_default(),
+            statements,
             fields: b.fields,
             id,
         });
@@ -588,11 +600,7 @@ impl Bills {
             .iter()
             .filter_map(|b| {
                 let known = known(&self.learned, &b.id, t.merchant, t.owner, t.shared);
-                let close = b.varies || (b.amount + t.amount).abs() * 10 <= b.amount;
-                if known.is_none() && !(close && names_match(&b.names, &words)) {
-                    return None;
-                }
-                let (due, gap) = rules::nearest_due(&b.fields, &b.due, t.date)?;
+                let (mut due, gap) = rules::nearest_due(&b.fields, &b.due, t.date)?;
                 let away = rules::days_between(&due, t.date)?.abs();
                 let half = gap.map(|g| (g + 1) / 2);
                 let reach = match (known, half) {
@@ -600,16 +608,21 @@ impl Bills {
                     (_, h) => h.unwrap_or(10).min(10),
                 };
                 if away > reach || b.settled(&due) {
+                    due = b.early(t)?;
+                }
+                let amount = b.amount_for(&due);
+                let close = b.varies || (amount + t.amount).abs() * 10 <= amount;
+                if known.is_none() && !(close && names_match(&b.names, &words)) {
                     return None;
                 }
-                Some(Fit { bill: b, known, due, close })
+                Some(Fit { bill: b, known, due, amount, close })
             })
             .collect();
         // Bills whose price is right come before a known merchant's at some other price.
         if out.iter().any(|f| f.close) {
             out.retain(|f| f.close);
         }
-        out.sort_by_key(|f| (f.known.is_none(), (f.bill.amount + t.amount).abs()));
+        out.sort_by_key(|f| (f.known.is_none(), (f.amount + t.amount).abs()));
         out
     }
 
@@ -617,7 +630,7 @@ impl Bills {
     pub fn guess(&self, t: &Charge<'_>) -> Option<Guess<'_>> {
         let fits = self.fits(t);
         let first = fits.first()?;
-        Some(Guess { id: &first.bill.id, name: &first.bill.name, amount: first.bill.amount, others: fits[1..].iter().map(|f| (f.bill.id.as_str(), f.bill.name.as_str())).collect() })
+        Some(Guess { id: &first.bill.id, name: &first.bill.name, amount: first.amount, others: fits[1..].iter().map(|f| (f.bill.id.as_str(), f.bill.name.as_str())).collect() })
     }
 
     /// The price a bill has here, when its newest payment says it is another now.
@@ -639,6 +652,17 @@ impl Bills {
 }
 
 impl Open {
+    /// What it should come to for a due date: that date's statement says, else the bill does. A
+    /// statement's own date can be some days from where the bill's schedule puts it.
+    fn amount_for(&self, due: &str) -> i128 {
+        self.statements.iter().find(|(d, _)| rules::nearest_due(&self.fields, &self.due, d).is_some_and(|(n, _)| n == due)).map_or(self.amount, |s| s.1)
+    }
+
+    /// The due date of a statement not paid yet that this charge pays early: it is for just its amount.
+    fn early(&self, t: &Charge<'_>) -> Option<String> {
+        self.statements.iter().filter(|(d, a)| *a == -t.amount && rules::pays_early(&self.fields, d, t.date)).find_map(|(d, _)| rules::nearest_due(&self.fields, &self.due, d).map(|n| n.0).filter(|n| !self.settled(n)))
+    }
+
     /// Whether the due date has a payment: one nearer to it than to any other.
     fn settled(&self, due: &str) -> bool {
         self.paid.iter().any(|p| rules::nearest_due(&self.fields, &self.due, p).is_some_and(|(d, _)| d == due))
@@ -736,7 +760,12 @@ pub fn untie(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, i
     // An earlier payment moves the due date on once its period ends (SCHEMA §6.1), which would hide
     // that this one is unpaid. The payments themselves still say when it was last paid.
     let last = if b.str("renewal_date").is_none() && due.as_deref().is_some_and(|d| d <= st.today().as_str()) { None } else { last };
-    let edit = serde_json::json!({"is_paid": last.is_some(), "last_paid_date": last}).as_object().cloned().unwrap_or_default();
+    // A bill that waits on a statement is due for it again.
+    let waits = match b.str("renewal_date") {
+        Some(d) => crate::statements::exists(tx, &bill, d)?,
+        None => false,
+    };
+    let edit = serde_json::json!({"is_paid": last.is_some() && !waits, "last_paid_date": last}).as_object().cloned().unwrap_or_default();
     records::edit(tx, st, caller, h, rt, &b, edit, b.version)?;
     Ok(())
 }

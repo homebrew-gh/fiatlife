@@ -202,6 +202,7 @@
  "rows": {
   "bank_accounts": 1,
   "bill_payments": 3,
+  "bill_statements": 0,
   "bills": 4,
   "btc_wallets": 1,
   "cash_holdings": 1,
@@ -216,6 +217,7 @@
  "expected_in_app": {
   "bank_accounts": 1,
   "bill_payments": 3,
+  "bill_statements": 0,
   "bills": 4,
   "btc_wallets": 1,
   "cash_holdings": 1,

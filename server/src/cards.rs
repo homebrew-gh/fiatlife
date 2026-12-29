@@ -101,6 +101,15 @@ pub fn card(tx: &Transaction<'_>, st: &State, caller: &Caller, t: &str, rec: &Re
             c.date = g("paid_date");
             c.figures = vec![fig("Amount", dash(usd("amount")))];
         }
+        "bill_statement" => {
+            c.title = match rec.str("bill_id") {
+                Some(id) => visible_record(tx, st, caller, "bill", id)?.and_then(|r| r.str("name").map(str::to_string)).unwrap_or_default(),
+                None => String::new(),
+            };
+            c.summary = g("due_date").map(|d| format!("statement due {d}"));
+            c.date = g("due_date");
+            c.figures = vec![fig("Amount", dash(usd("amount")))];
+        }
         "credit_account" => {
             c.summary = join(&[words(rec.str("account_type")), g("institution")]);
             c.date = rules::account_due(rec.fields.get("due_day").and_then(Value::as_i64).unwrap_or(1), &today);

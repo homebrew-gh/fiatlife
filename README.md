@@ -19,7 +19,7 @@ You sign in with a username and password. A Nostr key works too, if you link one
 ## What it does
 
 - **Paycheck:** take-home pay from hourly or salaried pay, with federal, state and local tax, FICA, deductions, direct deposits and a log of real paychecks.
-- **Bills:** what is due and when, payments, statements, company history, and bills someone else covers in full or in part.
+- **Bills:** what is due and when, payments, statements (which an agent you give a key can fill in for you to check), company history, and bills someone else covers in full or in part.
 - **Spending and budget:** bank transactions through SimpleFIN, sorted by rules, by hand or by an agent you give a key, against one household budget.
 - **Accounts and debt:** bank accounts, cash, bitcoin, cards and loans, with a payoff planner and net worth over time.
 - **Goals:** targets, progress and what to set aside each month.

@@ -45,9 +45,9 @@ pub fn due_dates(st: &State, c: &Connection) -> rusqlite::Result<Vec<String>> {
 
 pub fn sharing(_st: &State, c: &Connection) -> rusqlite::Result<Vec<String>> {
     let mut out = vec![];
-    for t in ["bills", "bill_payments"] {
+    for t in ["bills", "bill_payments", "bill_statements"] {
         for id in ids(c, &format!("SELECT id FROM {t} WHERE visibility <> 'household'"))? {
-            out.push(format!("{t} {id}: a bill or payment that isn't shared"));
+            out.push(format!("{t} {id}: a bill, payment or statement that isn't shared"));
         }
     }
     for t in JOINT {

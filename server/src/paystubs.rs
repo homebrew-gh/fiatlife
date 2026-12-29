@@ -21,7 +21,7 @@ use crate::rules::{self, fmt_money, money, UNIT};
 use crate::types::{visible_rows, yes_no, Owner};
 
 const MAX_LINES: usize = 100;
-const MAX_PAYSTUB: usize = 10 * 1024 * 1024;
+pub const MAX_PAYSTUB: usize = 10 * 1024 * 1024;
 const PAYSTUB_TYPES: &[&str] = &["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic"];
 
 pub fn register(t: &mut RouteTable) {
@@ -33,7 +33,7 @@ pub fn register(t: &mut RouteTable) {
     t.add(Method::GET, "/households/{slug}/paycheck-drafts/{id}/paystub", Access::Token(Scope::Read), view_route);
 }
 
-fn text(v: Option<&Value>, field: &str, max: usize) -> ApiResult<Option<String>> {
+pub fn text(v: Option<&Value>, field: &str, max: usize) -> ApiResult<Option<String>> {
     match v {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) if s.chars().count() <= max && !s.chars().any(|c| c.is_control() && c != '\n') => Ok(Some(s.trim().to_string()).filter(|s| !s.is_empty())),
@@ -42,7 +42,7 @@ fn text(v: Option<&Value>, field: &str, max: usize) -> ApiResult<Option<String>>
 }
 
 /// An amount in whole cents, sent as a number or a string.
-fn cents(v: Option<&Value>, field: &str) -> ApiResult<i128> {
+pub fn cents(v: Option<&Value>, field: &str) -> ApiResult<i128> {
     let s = match v {
         Some(Value::String(s)) => s.trim().to_string(),
         Some(Value::Number(n)) => n.to_string(),
@@ -127,13 +127,13 @@ fn paycheck(m: &Map<String, Value>) -> ApiResult<Map<String, Value>> {
     Ok(content.as_object().cloned().unwrap_or_default())
 }
 
-/// The content of a new paycheck's draft this caller may handle: a person's own, or a key's own.
-fn own_draft(tx: &Transaction<'_>, caller: &Caller, h: &Household, id: &str) -> ApiResult<Map<String, Value>> {
+/// The content of a new record's draft this caller may handle: a person's own, or a key's own.
+pub fn own_draft(tx: &Transaction<'_>, caller: &Caller, h: &Household, rtype: &str, id: &str) -> ApiResult<Map<String, Value>> {
     let row: Option<(String, Option<String>)> = tx
         .query_row(
             "SELECT content_json, drafted_by_token_id FROM drafts
-             WHERE id = ?1 AND user_id = ?2 AND household_id = ?3 AND record_type = 'paycheck' AND target_id IS NULL",
-            params![id, caller.user_id, h.id],
+             WHERE id = ?1 AND user_id = ?2 AND household_id = ?3 AND record_type = ?4 AND target_id IS NULL",
+            params![id, caller.user_id, h.id, rtype],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
@@ -144,8 +144,21 @@ fn own_draft(tx: &Transaction<'_>, caller: &Caller, h: &Household, id: &str) -> 
     Ok(serde_json::from_str(&content).unwrap_or_default())
 }
 
-fn save(tx: &Transaction<'_>, st: &State, id: &str, content: &Map<String, Value>) -> rusqlite::Result<usize> {
+pub fn save(tx: &Transaction<'_>, st: &State, id: &str, content: &Map<String, Value>) -> rusqlite::Result<usize> {
     tx.execute("UPDATE drafts SET content_json = ?2, updated_utc = ?3 WHERE id = ?1", params![id, json!(content).to_string(), st.now()])
+}
+
+/// A new draft; its id.
+pub fn add(tx: &Transaction<'_>, st: &State, caller: &Caller, h: &Household, rtype: &str, content: &Map<String, Value>, message: Option<&str>) -> rusqlite::Result<String> {
+    let (id, now) = (new_id(), st.now());
+    let by = caller.is_agent().then(|| caller.provenance());
+    let token = by.as_ref().and(caller.token_id.clone());
+    tx.execute(
+        "INSERT INTO drafts (id, user_id, household_id, record_type, content_json, drafted_by, drafted_by_token_id, note, created_utc, updated_utc)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        params![id, caller.user_id, h.id, rtype, json!(content).to_string(), by, token, message, now],
+    )?;
+    Ok(id)
 }
 
 /// Propose a paycheck, or correct one still waiting (`draft_id`).
@@ -169,7 +182,7 @@ async fn submit_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>
             content.insert("paycheck_settings_id".into(), json!(settings.id));
             let id = match again {
                 Some(id) => {
-                    if let Some(files) = own_draft(tx, &caller, &h, &id)?.remove("files") {
+                    if let Some(files) = own_draft(tx, &caller, &h, "paycheck", &id)?.remove("files") {
                         content.insert("files".into(), files);
                     }
                     save(tx, &st, &id, &content)?;
@@ -178,17 +191,7 @@ async fn submit_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>
                     }
                     id
                 }
-                None => {
-                    let (id, now) = (new_id(), st.now());
-                    let by = caller.is_agent().then(|| caller.provenance());
-                    let token = by.as_ref().and(caller.token_id.clone());
-                    tx.execute(
-                        "INSERT INTO drafts (id, user_id, household_id, record_type, content_json, drafted_by, drafted_by_token_id, note, created_utc, updated_utc)
-                         VALUES (?1, ?2, ?3, 'paycheck', ?4, ?5, ?6, ?7, ?8, ?8)",
-                        params![id, caller.user_id, h.id, json!(content).to_string(), by, token, message, now],
-                    )?;
-                    id
-                }
+                None => add(tx, &st, &caller, &h, "paycheck", &content, message.as_deref())?,
             };
             let date = content["pay_date"].as_str().unwrap_or("").to_string();
             let same_day = vec![SqlValue::Text(settings.id.clone()), SqlValue::Text(date.clone())];
@@ -217,15 +220,34 @@ async fn submit_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>
     Ok((StatusCode::CREATED, Json(v)).into_response())
 }
 
+/// The file an agent read, on its draft of a record that keeps it under `role`.
+pub struct Source {
+    pub rtype: &'static str,
+    pub role: &'static str,
+    /// Its name when none is given.
+    pub name: &'static str,
+}
+const PAYSTUB: Source = Source { rtype: "paycheck", role: "paystub", name: "Paystub" };
+
+type Names = std::collections::HashMap<String, String>;
+
+async fn attach_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, Path(at): Path<(String, String)>, Query(q): Query<Names>, b: Bytes) -> ApiResult<Response> {
+    attach(s, ctx, at, q, b, &PAYSTUB).await
+}
+
+async fn view_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, Path(at): Path<(String, String)>) -> ApiResult<Response> {
+    view(s, ctx, at, &PAYSTUB).await
+}
+
 /// `?name=`; the body is the file. It goes on this one draft and nowhere else; a second replaces it.
-async fn attach_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, Path((slug, id)): Path<(String, String)>, Query(q): Query<std::collections::HashMap<String, String>>, b: Bytes) -> ApiResult<Response> {
+pub async fn attach(s: State, ctx: Ctx, (slug, id): (String, String), q: Names, b: Bytes, source: &'static Source) -> ApiResult<Response> {
     let caller = ctx.caller()?.clone();
-    let name = q.get("name").map(|n| n.trim()).filter(|n| !n.is_empty()).unwrap_or("Paystub").to_string();
+    let name = q.get("name").map(|n| n.trim()).filter(|n| !n.is_empty()).unwrap_or(source.name).to_string();
     if name.chars().count() > 200 || name.chars().any(char::is_control) {
         return Err(invalid("name"));
     }
     if !homebrew_server::files::detect_type(&b).is_some_and(|t| PAYSTUB_TYPES.contains(&t)) {
-        return Err(invalid("the paystub must be a PDF or a picture"));
+        return Err(invalid(&format!("the {} must be a PDF or a picture", source.role)));
     }
     let st = s.clone();
     let v = s
@@ -235,14 +257,14 @@ async fn attach_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>
             if !h.role.writes() {
                 return Err(ApiError::Forbidden);
             }
-            let mut content = own_draft(tx, &caller, &h, &id)?;
+            let mut content = own_draft(tx, &caller, &h, source.rtype, &id)?;
             let (sha, bytes, mime) = homebrew_server::files::store(&st, tx, &b)?;
             tx.execute(
                 "INSERT INTO draft_paystubs (draft_id, sha256, name) VALUES (?1, ?2, ?3)
                  ON CONFLICT(draft_id) DO UPDATE SET sha256 = excluded.sha256, name = excluded.name",
                 params![id, sha, name],
             )?;
-            content.insert("files".into(), json!([{"role": "paystub", "sha256": sha, "name": name}]));
+            content.insert("files".into(), json!([{"role": source.role, "sha256": sha, "name": name}]));
             save(tx, &st, &id, &content)?;
             Ok(json!({"draft_id": id, "name": name, "bytes": bytes, "mime": mime}))
         })
@@ -250,13 +272,13 @@ async fn attach_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>
     Ok(Json(v).into_response())
 }
 
-async fn view_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>, Path((slug, id)): Path<(String, String)>) -> ApiResult<Response> {
+pub async fn view(s: State, ctx: Ctx, (slug, id): (String, String), source: &'static Source) -> ApiResult<Response> {
     let caller = ctx.caller()?.clone();
     let (sha, name): (String, String) = s
         .db
         .read(move |tx| -> ApiResult<_> {
             let h = household_tx(tx, &caller, &slug)?;
-            own_draft(tx, &caller, &h, &id)?;
+            own_draft(tx, &caller, &h, source.rtype, &id)?;
             tx.query_row("SELECT sha256, name FROM draft_paystubs WHERE draft_id = ?1", [&id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.ok_or(ApiError::NotFound)
         })
         .await?;

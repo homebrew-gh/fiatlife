@@ -8,7 +8,7 @@ use std::collections::HashMap;
 fn normalize(r: &Resp) -> (u16, String) {
     let mut v = r.json.clone();
     if let Some(o) = v.as_object_mut() {
-        for k in ["id", "ref", "created_utc", "updated_utc", "external_id", "name", "normalized_name"] {
+        for k in ["id", "ref", "created_utc", "updated_utc", "external_id", "name", "normalized_name", "due_date"] {
             if o.contains_key(k) {
                 o.insert(k.into(), json!("_"));
             }

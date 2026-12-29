@@ -403,7 +403,8 @@ async fn TestImportOwnershipAndProvenance() {
     let (z, _) = generated(&w.owner.keys, 2, 3, 2);
     ok(ts, &w.owner, &z.zip(), "").await;
     let mut n = 0;
-    for (t, _) in TYPES {
+    // The old app had no statements.
+    for (t, _) in TYPES.iter().filter(|(t, _)| *t != "bill_statement") {
         let tbl = fiatlife::app().record(t).unwrap().table;
         let all = ts.count(&format!("SELECT count(*) FROM {tbl}"));
         let good = ts.count(&format!("SELECT count(*) FROM {tbl} WHERE owner_user_id = '{0}' AND creator_user_id = '{0}' AND created_by = 'importer:nostr' AND updated_by = 'importer:nostr' AND visibility = 'household' AND version = 1 AND external_id LIKE 'nostr:%'", w.owner.id));

@@ -61,6 +61,7 @@ pub const TYPES: &[(&str, &str)] = &[
     ("credit_account", "credit-accounts"),
     ("bill", "bills"),
     ("bill_payment", "bill-payments"),
+    ("bill_statement", "bill-statements"),
     ("btc_wallet", "btc-wallets"),
     ("cash_holding", "cash-holdings"),
     ("goal", "goals"),
@@ -71,9 +72,9 @@ pub const TYPES: &[(&str, &str)] = &[
 ];
 
 /// Types that take their parent's owner and visibility.
-pub const CHILDREN: &[&str] = &["bill_payment", "pay_change", "paycheck"];
-/// Bills are always shared, and so are their payments and the household's budget.
-pub const ALWAYS_SHARED: &[&str] = &["bill", "bill_payment", "monthly_budget"];
+pub const CHILDREN: &[&str] = &["bill_payment", "bill_statement", "pay_change", "paycheck"];
+/// Bills are always shared, and so are their payments, their statements and the household's budget.
+pub const ALWAYS_SHARED: &[&str] = &["bill", "bill_payment", "bill_statement", "monthly_budget"];
 /// At most one live record: the budget per household, paycheck settings per person.
 pub const ONE_EACH: &[&str] = &["monthly_budget", "paycheck_settings"];
 
@@ -94,6 +95,8 @@ pub fn body_for(t: &str, parents: &std::collections::HashMap<&'static str, Strin
         "credit_account" => json!({"name": format!("Card {n}"), "account_type": "CREDIT_CARD", "institution": "Acme Bank", "account_number_last4": "4242", "apr": 0.2199, "current_balance": "400", "credit_limit": "5000", "due_day": 12}),
         "bill" => json!({"name": format!("Electric {n}"), "amount": "120.50", "subcategory": "ELECTRIC", "due_day": 15, "company_id": p("company"), "pay_from_bank_account_id": p("bank_account"), "notes": "autopay later"}),
         "bill_payment" => json!({"bill_id": p("bill"), "paid_date": "2024-04-14", "amount": "118.20", "note": "April"}),
+        // A bill has one for each due date.
+        "bill_statement" => json!({"bill_id": p("bill"), "due_date": fiatlife::rules::shift_days("2024-04-17", -(n as i64)).unwrap(), "amount": "118.20", "period_start": "2024-03-01", "period_end": "2024-03-31", "note": "meter read"}),
         "btc_wallet" => json!({"name": format!("Cold {n}"), "sats": 250000, "notes": "steel plate"}),
         "cash_holding" => json!({"name": format!("Safe {n}"), "amount": "300"}),
         "goal" => json!({"name": format!("Truck {n}"), "category": "CAR_PURCHASE", "target_amount": "10000", "current_amount": "2500", "target_date": "2027-01-01"}),
