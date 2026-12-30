@@ -5,6 +5,7 @@ import {
   parseDateInput,
   todayDateInputValue,
 } from "../../lib/dateInput";
+import { closedYearOf } from "../../lib/taxYears";
 import { formatUsd } from "../../lib/format";
 import { downloadFile, uploadFile } from "../../lib/files";
 import { ApiError } from "../../lib/api";
@@ -139,6 +140,7 @@ export function LogPaycheckSheet({
   if (!open) return null;
 
   const hasCalc = calculation.grossPay > 0;
+  const locked = closedYearOf(config, parseDateInput(payDate), editing && !review ? editing.payDate : null);
   const already = review ? sameDay(config.paycheckLog ?? [], parseDateInput(payDate) ?? 0) : null;
   const lastEntry = (config.paycheckLog ?? [])
     .filter((e) => e.id !== editing?.id)
@@ -420,6 +422,11 @@ export function LogPaycheckSheet({
             />
           </div>
 
+          {locked != null ? (
+            <p className="notice-panel p-3 text-sm">
+              {locked} is closed, so its paychecks can&apos;t be changed. Reopen it on the Paycheck page first.
+            </p>
+          ) : null}
           {error ? (
             <p className="text-sm text-error" role="alert">
               {error}
@@ -429,7 +436,7 @@ export function LogPaycheckSheet({
             <button type="button" className="btn-ghost flex-1" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn-primary flex-1" disabled={saving || attaching}>
+            <button type="submit" className="btn-primary flex-1" disabled={saving || attaching || locked != null}>
               {editing && !review ? "Update" : "Log"}
             </button>
           </div>

@@ -334,8 +334,12 @@ export class Records implements Ids {
     this.wait(kind.type, row.id, pending);
     const edit = changes(old, cols);
     if (kind.type === "bill") row = await this.pay(row, before, rec, edit);
+    // A year closes after its paychecks are saved, and opens before.
+    const closing = Array.isArray(edit.closed_years) && edit.closed_years.length > ((old.closed_years ?? []) as Json[]).length ? { closed_years: edit.closed_years } : null;
+    if (closing) delete edit.closed_years;
     if (Object.keys(edit).length) row = await this.patch(kind.type, row, edit);
     await this.saveChildren(kind.type, row, rec);
+    if (closing) await this.patch(kind.type, row, closing);
   }
 
   /** Only what this screen changed goes onto the budget as it is now, however often that moves. */

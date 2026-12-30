@@ -523,7 +523,8 @@ CREATE TABLE paycheck_settings (
   post_tax_deductions_json   TEXT NOT NULL DEFAULT '[]',
   direct_deposits_json       TEXT NOT NULL DEFAULT '[]',    -- [DirectDeposit]
   tax_overrides_json         TEXT NOT NULL DEFAULT '{}',    -- TaxOverrides
-  first_payday_of_year       TEXT                           -- firstPaydayOfYearMillis (date)
+  first_payday_of_year       TEXT,                          -- firstPaydayOfYearMillis (date)
+  closed_years_json          TEXT NOT NULL DEFAULT '[]'     -- [{year}], §2.23
 );
 ```
 
@@ -916,6 +917,38 @@ CREATE UNIQUE INDEX idx_bill_statements_due ON bill_statements (bill_id, due_dat
   `biller` and `kind`, and the person picks the bill or adds one from "Statements to review". The answer lists
   what is already added or waiting for that date.
 
+### 2.23 Closing a year, W-2s and tax returns
+
+A person closes a year once its paychecks are in, and may keep that year's W-2s and finished tax return beside
+it (Sam, 30 Dec 2026). A paycheck belongs to the year of its pay date, as on a W-2.
+
+`paycheck_settings.closed_years_json` (`closed_years`: `[{"year": 2026}]`, each year once) holds the closed
+ones. A paycheck dated in one can't be created, edited, moved in or out, restored or soft-deleted by itself:
+`400`, naming the year. Taking the year off the list reopens it. A hard delete, which no client offers, and
+deleting the whole paycheck record are not stopped.
+
+```sql
+CREATE TABLE tax_years (
+  id, household_id, user_id,
+  year          INTEGER NOT NULL,
+  shared        INTEGER NOT NULL,     -- seen by the household; its person alone otherwise
+  w2s_json      TEXT NOT NULL,        -- [{employer, wages, federal_withheld, social_security, medicare, state_withheld}]
+  return_json   TEXT,                 -- {filing_status, agi, taxable_income, total_tax, federal_withheld, refund}
+  version       INTEGER NOT NULL,
+  updated_utc   TEXT NOT NULL,
+  UNIQUE (household_id, user_id, year)
+);
+CREATE TABLE tax_files (id, tax_year_id, role, sha256, name, position);   -- role: w2, tax_return, state_return
+```
+
+- **Not a record type**, so that no agent's key, search, card, link, draft or change feed can reach one. Its
+  routes are for a signed-in person only, and it is read when the Paycheck page opens.
+- **Private** until its person shares it. Only they can change it. A year is saved whole, with
+  `expected_version` (`0` for a new one); `409` when someone's copy is stale.
+- **A joint return** is kept once, by whoever adds it, and shared.
+- `refund` is below zero when tax was owed. The figures are copied from the paper and compared by the
+  apps; the server works nothing out from them.
+
 ## 3. Routes
 
 Everything is under `/api/v1` and listed with its credential in `docs/openapi.json`, with the
@@ -978,6 +1011,9 @@ crate's restore:
 | `POST /households/{slug}/paycheck-drafts` | `draft`, contributor | `{pay_date, gross_pay, net_pay, earnings: [{label, amount, hours?}], taxes?, pre_tax_deductions?, post_tax_deductions?, employer_contributions?, notes?, message?, draft_id?}`: proposes a paycheck, or corrects one still waiting (§2.21). `201` with `{draft_id, status, already_logged, already_waiting, attach_paystub}` |
 | `POST /households/{slug}/paycheck-drafts/{id}/paystub?name=` | `draft`, contributor | The file's bytes: attaches the paystub, replacing any before it |
 | `GET /households/{slug}/paycheck-drafts/{id}/paystub` | `read` | That file. A key sees only its own drafts' |
+| `GET /households/{slug}/tax-years` | session | `{tax_years: [{id, owner_user_id, year, shared, w2s, return, files: [{id, role, sha256, name}], version, updated_utc}]}`: the caller's and the shared ones (§2.23) |
+| `PUT`, `DELETE /households/{slug}/tax-years/{year}` | session, contributor | The caller's own: `{shared, w2s, return, files: [{role, sha256, name?}], expected_version}` |
+| `GET /households/{slug}/tax-files/{id}` | session | One of those files |
 | `POST /households/{slug}/statement-drafts` | `draft`, contributor | `{amount, due_date, bill_id?, biller?, kind?, period_start?, period_end?, note?, message?, draft_id?}`, `biller` needed without a `bill_id`: proposes a bill's statement, or corrects one still waiting (§2.22). `201` with `{draft_id, status, already_added, already_waiting, attach_statement}` |
 | `POST`, `GET /households/{slug}/statement-drafts/{id}/file` | `draft`, contributor; `read` | The statement's file, as a paystub's |
 | `GET /households/{slug}/spending?months=6` | `read` | `{months: [{month, spent, income, unsorted, categories: {"<key>": amount}}]}`, 1–24 months, this one last. Refunds are taken off; `NONE` is money out with no category yet. Takes `owner=` |

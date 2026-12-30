@@ -114,7 +114,7 @@ export const TYPES: Record<string, TypeMap> = {
       ...need("plain", "payType", "standardHoursPerPeriod", "overtimeHours", "overtimeMultiplier", "payFrequency", "filingStatus", "allowances", "taxOverrides"),
       ...need("money", "hourlyRate", "annualSalary"),
       ...opt("text", "state", "county"),
-      ...need("list", "preTaxDeductions", "postTaxDeductions", "directDeposits"),
+      ...need("list", "preTaxDeductions", "postTaxDeductions", "directDeposits", "closedYears"),
       ["firstPaydayOfYearMillis", "first_payday_of_year", "date", true],
     ],
   },

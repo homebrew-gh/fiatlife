@@ -99,7 +99,7 @@ object RecordTypes {
         PAYCHECK_SETTINGS to need(ColKind.TEXT, "name") +
             need(ColKind.PLAIN, "payType", "standardHoursPerPeriod", "overtimeHours", "overtimeMultiplier", "payFrequency", "filingStatus", "allowances", "taxOverrides") +
             need(ColKind.MONEY, "hourlyRate", "annualSalary") + opt(ColKind.TEXT, "state", "county") +
-            need(ColKind.LIST, "preTaxDeductions", "postTaxDeductions", "directDeposits") +
+            need(ColKind.LIST, "preTaxDeductions", "postTaxDeductions", "directDeposits", "closedYears") +
             Col("firstPaydayOfYearMillis", "first_payday_of_year", ColKind.DATE, true),
         PAY_CHANGE to need(ColKind.DATE, "effectiveDate") + opt(ColKind.PLAIN, "payType", "standardHoursPerPeriod") +
             opt(ColKind.MONEY, "hourlyRate", "annualSalary") + opt(ColKind.TEXT, "note"),

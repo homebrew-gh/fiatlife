@@ -199,4 +199,17 @@ class PaycheckTaxTest {
         assertMoney(3_200.0, PaycheckCalculator.calculate(config, first).grossPay)
         assertMoney(4 * 3_200.0 + 22 * 3_400.0, yearEndGross(config, first))
     }
+
+    @Test
+    fun lastYearIsFinishedFromJanuaryUntilClosed() {
+        val config = raisedIn2026(check(date(2026, Calendar.DECEMBER, 25), 3_200.0))
+        val january = date(2027, Calendar.JANUARY, 1)
+        assertEquals(null, config.yearToFinish(date(2026, Calendar.DECEMBER, 31)))
+        assertEquals(2026, config.yearToFinish(january))
+        val closed = config.closeYear(2026)
+        assertEquals(null, closed.yearToFinish(january))
+        assertEquals(null, closed.closedYearOf(january))
+        assertEquals(2026, closed.closedYearOf(january, date(2026, Calendar.JUNE, 5)))
+        assertEquals(2026, closed.reopenYear(2026).yearToFinish(january))
+    }
 }

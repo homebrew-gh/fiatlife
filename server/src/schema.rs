@@ -531,4 +531,33 @@ ALTER TABLE bank_transactions ADD COLUMN price_kept INTEGER NOT NULL DEFAULT 0 C
 CREATE UNIQUE INDEX idx_bill_statements_due ON bill_statements (bill_id, due_date) WHERE deleted_utc IS NULL;
 "
     ),
+}, Migration {
+    id: "fiatlife_0011",
+    // Years a person has closed, and their W-2s and tax returns (SCHEMA §2.23).
+    sql: "
+ALTER TABLE paycheck_settings ADD COLUMN closed_years_json TEXT NOT NULL DEFAULT '[]';
+
+CREATE TABLE tax_years (
+  id               TEXT PRIMARY KEY,
+  household_id     TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  user_id          TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  year             INTEGER NOT NULL,
+  shared           INTEGER NOT NULL CHECK (shared IN (0, 1)),
+  w2s_json         TEXT NOT NULL,
+  return_json      TEXT,
+  version          INTEGER NOT NULL,
+  updated_utc      TEXT NOT NULL,
+  UNIQUE (household_id, user_id, year)
+);
+
+CREATE TABLE tax_files (
+  id               TEXT PRIMARY KEY,
+  tax_year_id      TEXT NOT NULL REFERENCES tax_years(id) ON DELETE CASCADE,
+  role             TEXT NOT NULL CHECK (role IN ('w2', 'tax_return', 'state_return')),
+  sha256           TEXT NOT NULL CHECK (length(sha256) = 64),
+  name             TEXT,
+  position         INTEGER NOT NULL
+);
+CREATE INDEX tax_files_sha ON tax_files(sha256);
+",
 }];

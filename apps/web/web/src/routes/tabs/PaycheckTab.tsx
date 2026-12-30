@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { SplitBar } from "../../components/charts/SplitBar";
 import { dayName } from "../../components/networth/NetWorthChart";
 import { HouseholdPay } from "../../components/paycheck/HouseholdPay";
@@ -6,6 +6,7 @@ import { LogPaycheckSheet } from "../../components/paycheck/LogPaycheckSheet";
 import { YearOfPay } from "../../components/paycheck/PayCharts";
 import { PaychecksToReview } from "../../components/paycheck/PaychecksToReview";
 import { PaySetup } from "../../components/paycheck/PaySetup";
+import { FinishYearCard, YearEnd } from "../../components/paycheck/YearEnd";
 import { DataTable, EmptyState, ErrorBanner, PageHeader, Panel, Slider, StatList } from "../../components/ui";
 import { formatUsd } from "../../lib/format";
 import { paydaysInYear, retirementPercent, tryPay, type PayTrial } from "../../lib/payModel";
@@ -34,8 +35,10 @@ import {
 } from "../../lib/salary";
 import { useSalaryData } from "../../lib/salaryData";
 import { FILING_STATUS_LABELS, taxTableYear } from "../../lib/tax";
+import { closeYear, emptyTaxYear, isClosed, listTaxYears, reopenYear, returnFor, yearToFinish, type FinishedReturn, type TaxYear } from "../../lib/taxYears";
 import { useNow } from "../../lib/useNow";
-import { useView } from "../../lib/view";
+import { usePeople, useView } from "../../lib/view";
+import { useHousehold } from "../../server/SessionContext";
 
 export function PaycheckTab() {
   const { person, mine, othersPay } = useView();
@@ -43,6 +46,9 @@ export function PaycheckTab() {
   const alone = person == null && othersPay.every((o) => o.pay == null);
   return mine || alone ? <MyPaycheck /> : <HouseholdPay review={person == null ? <PaychecksToReview /> : null} />;
 }
+
+/** The year whose "Finish" card was hidden in this browser. */
+const HIDDEN_YEAR = "fiatlife.hiddenFinishYear";
 
 const hasRate = (c: SalaryConfig) => c.hourlyRate > 0 || (c.annualSalary ?? 0) > 0;
 
@@ -57,6 +63,22 @@ function MyPaycheck() {
   // The paycheck being logged: an existing one, or a payday to start from.
   const [logging, setLogging] = useState<{ entry?: PaycheckLogEntry; day?: number } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const { me: profile, household } = useHousehold();
+  const readOnly = household.role === "reader";
+  const people = usePeople();
+  const [taxYears, setTaxYears] = useState<TaxYear[] | null>(null);
+  const [taxError, setTaxError] = useState<string | null>(null);
+  const [hidden, setHidden] = useState(() => Number(localStorage.getItem(HIDDEN_YEAR)));
+
+  const loadTaxYears = useCallback(async () => {
+    try {
+      setTaxYears(await listTaxYears());
+      setTaxError(null);
+    } catch (e) {
+      setTaxError((e as Error).message);
+    }
+  }, []);
+  useEffect(() => void loadTaxYears(), [loadTaxYears]);
 
   const logs = useMemo(() => logsForYear(config, year), [config, year]);
   const missing = useMemo(() => missingPaydaysForYear(config, year, now), [config, year, now]);
@@ -83,7 +105,7 @@ function MyPaycheck() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await salary.reload();
+      await Promise.all([salary.reload(), loadTaxYears()]);
     } finally {
       setRefreshing(false);
     }
@@ -101,6 +123,14 @@ function MyPaycheck() {
 
   const empty = !hasRate(config) && (config.paycheckLog ?? []).length === 0;
   const hasLogs = logs.length > 0;
+  const closed = isClosed(config, year);
+  const unfinished = yearToFinish(config, now);
+  const mine = taxYears && (taxYears.find((y) => y.owner === profile.id && y.year === year) ?? emptyTaxYear(year));
+  const finished = returnFor(taxYears ?? [], profile.id, year)?.finished ?? null;
+  const setClosed = (close: boolean) => {
+    if (close && !window.confirm(`Close ${year}? Its paychecks can't be changed unless you reopen it.`)) return;
+    setConfig((c) => (close ? closeYear(c, year) : reopenYear(c, year)));
+  };
   return (
     <div className="space-y-5">
       <PageHeader
@@ -122,7 +152,20 @@ function MyPaycheck() {
       {salary.loading ? <p className="text-muted text-sm">Loading paycheck data…</p> : null}
       {salary.error ? <ErrorBanner message={salary.error} /> : null}
 
+      {taxError ? <ErrorBanner message={`Your W-2s and tax returns didn't load. ${taxError}`} /> : null}
+
       {setup ? null : <PaychecksToReview />}
+      {!salary.loading && !setup && unfinished != null && year !== unfinished && hidden !== unfinished ? (
+        <FinishYearCard
+          year={unfinished}
+          missing={missingPaydaysForYear(config, unfinished, now).length}
+          onOpen={() => setYear(unfinished)}
+          onHide={() => {
+            localStorage.setItem(HIDDEN_YEAR, String(unfinished));
+            setHidden(unfinished);
+          }}
+        />
+      ) : null}
 
       {!salary.loading && setup ? <PaySetup year={year} /> : null}
       {!salary.loading && !setup && empty ? (
@@ -139,7 +182,7 @@ function MyPaycheck() {
           <div className="grid gap-5 lg:grid-cols-12">
             <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5">
               <LatestPaycheck config={config} calculation={calculation} onOpen={(entry) => setLogging({ entry })} className="grow" />
-              <TaxReturn config={config} ytd={ytd} year={year} />
+              <TaxReturn config={config} ytd={ytd} year={year} finished={finished} />
             </div>
             {hasRate(config) ? <WhatIf config={config} now={now} className="lg:col-span-5 xl:col-span-4" /> : null}
 
@@ -148,6 +191,25 @@ function MyPaycheck() {
               <h2 className="text-lg font-semibold tabular-nums">{year}</h2>
               <button type="button" className="btn-ghost text-sm py-1 px-3" aria-label="Year after" disabled={year >= thisYear} onClick={() => setYear(year + 1)}>›</button>
             </div>
+
+            {year < thisYear && hasLogs ? (
+              <YearEnd
+                key={`end-${year}`}
+                year={year}
+                logs={logs}
+                missing={missing}
+                closed={closed}
+                mine={mine}
+                years={taxYears ?? []}
+                me={profile.id}
+                readOnly={readOnly}
+                shareWith={people.length > 1}
+                onSaved={(y) => setTaxYears((l) => [...(l ?? []).filter((x) => x.owner !== y.owner || x.year !== y.year), y])}
+                onClose={() => setClosed(true)}
+                onReopen={() => setClosed(false)}
+                className="lg:col-span-12"
+              />
+            ) : null}
 
             <Panel title={`Every paycheck in ${year}`} className="lg:col-span-7 xl:col-span-8">
               <YearOfPay logs={logs} year={year} config={config} />
@@ -178,7 +240,8 @@ function MyPaycheck() {
               key={year}
               logs={logs}
               missing={missing}
-              canGenerate={canDetectMissingPaychecks(config, year) && calculation.grossPay > 0}
+              locked={closed}
+              canGenerate={!closed && canDetectMissingPaychecks(config, year) && calculation.grossPay > 0}
               saving={salary.saving}
               onOpen={(entry) => setLogging({ entry })}
               onLog={(day) => setLogging({ day })}
@@ -300,9 +363,11 @@ function WhatIf({ config, now, className }: { config: SalaryConfig; now: number;
 
 const FIRST_ROWS = 8;
 
-function PaycheckLog({ logs, missing, canGenerate, saving, onOpen, onLog, onDelete, onGenerate, className }: {
+function PaycheckLog({ logs, missing, locked, canGenerate, saving, onOpen, onLog, onDelete, onGenerate, className }: {
   logs: PaycheckLogEntry[];
   missing: number[];
+  /** The year is closed: nothing here can be changed. */
+  locked: boolean;
   canGenerate: boolean;
   saving: boolean;
   onOpen: (e: PaycheckLogEntry) => void;
@@ -335,7 +400,7 @@ function PaycheckLog({ logs, missing, canGenerate, saving, onOpen, onLog, onDele
                 <td className="num max-sm:hidden">{formatUsd(entry.totalTaxes ?? 0)}</td>
                 <td className="num max-sm:hidden">{formatUsd((entry.totalPreTaxDeductions ?? 0) + (entry.totalPostTaxDeductions ?? 0))}</td>
                 <td className="num font-semibold">{formatUsd(entry.netPay)}</td>
-                <td className="text-right"><button type="button" className="text-sm text-muted hover:text-error" aria-label={`Delete the ${dayName(date)} paycheck`} disabled={saving} onClick={() => onDelete(entry)}>Delete</button></td>
+                <td className="text-right">{locked ? null : <button type="button" className="text-sm text-muted hover:text-error" aria-label={`Delete the ${dayName(date)} paycheck`} disabled={saving} onClick={() => onDelete(entry)}>Delete</button>}</td>
               </tr>
             ) : (
               <tr key={date}>
@@ -343,7 +408,7 @@ function PaycheckLog({ logs, missing, canGenerate, saving, onOpen, onLog, onDele
                 <td className="text-muted max-sm:hidden" />
                 <td className="text-muted text-right" >Not logged</td>
                 <td className="max-sm:hidden" /><td className="max-sm:hidden" /><td />
-                <td className="text-right"><button type="button" className="text-sm text-accent hover:underline" aria-label={`Log the ${dayName(date)} paycheck`} onClick={() => onLog(date)}>Log</button></td>
+                <td className="text-right">{locked ? null : <button type="button" className="text-sm text-accent hover:underline" aria-label={`Log the ${dayName(date)} paycheck`} onClick={() => onLog(date)}>Log</button>}</td>
               </tr>
             ),
           )}
@@ -398,8 +463,9 @@ function ComingUp({ config, now, className }: { config: SalaryConfig; now: numbe
   );
 }
 
-function TaxReturn({ config, ytd, year }: { config: SalaryConfig; ytd: YtdSummary; year: number }) {
+function TaxReturn({ config, ytd, year, finished }: { config: SalaryConfig; ytd: YtdSummary; year: number; /** The real one, once it is added. */ finished: FinishedReturn | null }) {
   const r = useMemo(() => projectFederalTaxReturn(config, ytd.annualExtrapolation, year), [config, ytd, year]);
+  if (finished) return <ReturnResult finished={finished} estimate={r} year={year} />;
   if (r.annualGross <= 0) return null;
   const table = taxTableYear(year);
   const back = r.refundOrBalance;
@@ -436,6 +502,34 @@ function TaxReturn({ config, ytd, year }: { config: SalaryConfig; ytd: YtdSummar
       <p className="text-xs text-muted">
         From your wages alone: no credits, other income or itemized deductions.{table !== year ? ` It uses ${table} brackets, as ${year}'s aren't in the app yet.` : ""}
       </p>
+    </Panel>
+  );
+}
+
+/** What the finished return says, beside what was estimated from the paychecks. */
+function ReturnResult({ finished: f, estimate: e, year }: { finished: FinishedReturn; estimate: ReturnType<typeof projectFederalTaxReturn>; year: number }) {
+  const outcome = (n: number) => `${formatUsd(Math.abs(n))} ${n >= 0 ? "refund" : "owed"}`;
+  const rows: [string, string, string][] = [
+    ["Adjusted gross income", formatUsd(f.agi), formatUsd(e.adjustedGrossIncome)],
+    ["Taxable income", formatUsd(f.taxableIncome), formatUsd(e.federalTaxableIncome)],
+    ["Total tax", formatUsd(f.totalTax), formatUsd(e.estimatedFederalTaxOwed)],
+    ["Withheld", formatUsd(f.federalWithheld), e.federalWithheld > 0 ? formatUsd(e.federalWithheld) : "Not known"],
+    ["Result", outcome(f.refund), e.federalWithheld > 0 ? outcome(e.refundOrBalance) : "Not known"],
+  ];
+  return (
+    <Panel title={`${year} federal return`} note={FILING_STATUS_LABELS[f.filingStatus]}>
+      <p className="flex flex-wrap items-baseline gap-x-3">
+        <span className="text-3xl font-semibold tabular-nums">{formatUsd(Math.abs(f.refund))}</span>
+        <span className="text-muted">{f.refund >= 0 ? "refund" : "owed"}</span>
+      </p>
+      {e.annualGross > 0 ? (
+        <>
+          <DataTable label={`${year} return and estimate`} columns={[{ label: "" }, { label: "Your return", num: true }, { label: "Estimate", num: true }]}>
+            {rows.map(([label, real, guess]) => <tr key={label}><td>{label}</td><td className="num font-semibold">{real}</td><td className="num text-muted">{guess}</td></tr>)}
+          </DataTable>
+          <p className="text-xs text-muted">The estimate is from your wages alone: no credits, other income or itemized deductions{f.filingStatus === "MARRIED_FILING_JOINTLY" ? ", and nothing of your spouse's" : ""}.</p>
+        </>
+      ) : null}
     </Panel>
   );
 }

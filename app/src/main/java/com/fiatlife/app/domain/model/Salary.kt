@@ -28,8 +28,28 @@ data class SalaryConfig(
     val payRateHistory: List<PayRateChange> = emptyList(),
     /** Logged actual paychecks for year-to-date tracking. */
     val paycheckLog: List<PaycheckLogEntry> = emptyList(),
+    /** Years whose paychecks are locked until reopened. */
+    val closedYears: List<ClosedYear> = emptyList(),
     val updatedAt: Long = 0L
 )
+
+@Serializable
+data class ClosedYear(val year: Int)
+
+fun SalaryConfig.isClosed(year: Int): Boolean = closedYears.any { it.year == year }
+
+fun SalaryConfig.closeYear(year: Int): SalaryConfig =
+    if (isClosed(year)) this else copy(closedYears = (closedYears + ClosedYear(year)).sortedBy { it.year })
+
+fun SalaryConfig.reopenYear(year: Int): SalaryConfig = copy(closedYears = closedYears.filter { it.year != year })
+
+/** The closed year a paycheck is in or would move into, which the server refuses. */
+fun SalaryConfig.closedYearOf(vararg payDates: Long?): Int? =
+    payDates.filterNotNull().map(SalarySummary::yearOf).firstOrNull(::isClosed)
+
+/** Last year, while it has paychecks and is still open. */
+fun SalaryConfig.yearToFinish(now: Long): Int? =
+    (SalarySummary.yearOf(now) - 1).takeIf { SalarySummary.logsForYear(this, it).isNotEmpty() && !isClosed(it) }
 
 /** True when tax location still needs user input for accurate withholding. */
 fun SalaryConfig.isTaxSetupIncomplete(): Boolean = state.isBlank()
