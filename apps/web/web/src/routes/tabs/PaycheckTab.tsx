@@ -126,7 +126,7 @@ function MyPaycheck() {
 
       {!salary.loading && setup ? <PaySetup year={year} /> : null}
       {!salary.loading && !setup && empty ? (
-        <EmptyState title="Set up your paycheck" description="Add your pay rate, or log a paycheck to read it from there." action={<button type="button" className="btn-primary" onClick={() => setSetup(true)}>Add your pay</button>} />
+        <EmptyState title="No pay set up yet" description="Add your pay rate to see your take-home." action={<button type="button" className="btn-primary" onClick={() => setSetup(true)}>Add your pay</button>} />
       ) : null}
       {!salary.loading && !setup && !empty ? (
         <>

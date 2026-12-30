@@ -31,10 +31,12 @@ export function SpendingTab() {
       <div className="mx-auto max-w-5xl">
         <BudgetTab
           hint={
-            <p className="notice-panel p-4 text-sm">
-              {status?.connected ? "Your bank is connected, but no account here is linked to it yet, or it hasn't sent any purchases. " : "Your purchases can come in by themselves through SimpleFIN. "}
-              <Link to="/app/settings" className="text-accent underline">{status?.connected ? "Link your accounts in Settings" : "Connect it in Settings"}</Link>.
-            </p>
+            <div className="notice-panel flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+              <p className="flex-1 min-w-[14rem]">
+                No purchases yet. {status?.connected ? "Your bank is connected, but no account here is linked to it, or it hasn't sent any." : "They come in from your bank through SimpleFIN."}
+              </p>
+              <Link to="/app/settings" className="btn-ghost text-sm">{status?.connected ? "Link your accounts" : "Connect a bank"}</Link>
+            </div>
           }
         />
       </div>
@@ -187,7 +189,14 @@ function Spending({ months, change, onBudget }: { months: SpendingMonth[]; chang
             </select>
           </div>
           {list == null && !error ? <p className="text-sm text-muted">Loading…</p> : null}
-          {list != null && shown.length === 0 ? <p className="text-sm text-muted">{look ? "Everything is sorted." : "Nothing here."}</p> : null}
+          {list != null && shown.length === 0 ? (
+            text || category || account ? (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <p className="text-muted">No transaction fits these filters.</p>
+                <button type="button" className="btn-ghost text-sm" onClick={() => { setText(""); setCategory(""); setAccount(""); setLook(false); }}>Clear filters</button>
+              </div>
+            ) : <p className="text-sm text-muted">{look ? "Everything is sorted." : "No transactions in this period."}</p>
+          ) : null}
           {shown.length ? (
             <>
               <DataTable label="Transactions" columns={[{ label: "Date" }, { label: "Name" }, { label: "Category", wide: true }, { label: "Account", wide: true }, { label: "Amount", num: true }]}>

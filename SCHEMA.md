@@ -634,7 +634,8 @@ granted CypherLog a `peer_app` token.
 
 The crate's per-person `user_preferences` (`GET/PUT /households/{slug}/preferences`) holds what
 `fiatlife/settings/app` holds today and still matters: `flags` (the app's feature-flag map),
-`schemaVersion`, and device-independent display choices. `blossomUrl` is relay-era and isn't kept
+`schemaVersion`, and device-independent display choices. The web app's Getting started card keeps its ticks in
+`flags.gettingStarted`; no such flag means it was never shown. `blossomUrl` is relay-era and isn't kept
 as a preference (the importer reads it only to report it, §8.6). Android's per-device settings
 (PIN, reminder days, theme) stay on the device.
 

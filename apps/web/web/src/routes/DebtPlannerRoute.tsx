@@ -55,7 +55,7 @@ export function DebtPlannerRoute() {
       {debt.loading ? <p className="text-sm text-muted">Loading accounts…</p> : null}
       {debt.error ? <ErrorBanner message={debt.error} /> : null}
       {!debt.loading && owing.length === 0 ? (
-        <EmptyState title="Nothing owed" description="Add a card or loan with a balance to plan paying it off." action={<Link to="/app/accounts" className="btn-primary">Open Accounts</Link>} />
+        <EmptyState title="Nothing owed" description="Add a card or loan to plan paying it off." action={<Link to="/app/accounts" state={{ add: "debt" }} className="btn-primary">Add a card or loan</Link>} />
       ) : null}
 
       {owing.length > 0 ? (

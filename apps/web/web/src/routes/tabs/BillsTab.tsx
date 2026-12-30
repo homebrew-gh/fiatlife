@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { BillSheet, type BillSheetInput } from "../../components/BillSheet";
 import { BillHouseholdBadges } from "../../components/bills/BillHousehold";
@@ -68,7 +68,12 @@ export function BillsTab() {
   const [month, setMonth] = useState(() => firstOfMonth(now));
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<BillItem | "new" | null>(null);
+  // "Add your first bill" on another screen comes here with the form open.
+  const asked = (useLocation().state as { add?: boolean } | null)?.add === true;
+  const [sheet, setSheet] = useState<BillItem | "new" | null>(asked ? "new" : null);
+  useEffect(() => {
+    if (asked) navigate(".", { replace: true, state: null });
+  }, [asked, navigate]);
   const [paying, setPaying] = useState<BillItem | null>(null);
   const [balanceOf, setBalanceOf] = useState<CreditAccount | null>(null);
   const [autopay, setAutopay] = useState<"unseen" | "open" | "dismissed">("unseen");
@@ -131,7 +136,7 @@ export function BillsTab() {
       <StatementsToReview />
       {data.loading ? <p className="text-muted text-sm">Loading bills…</p> : null}
       {!data.loading && active.length === 0 ? (
-        <EmptyState title="No bills yet" description="Add one here. A card or loan added in Accounts brings its own payment." action={<button type="button" className="btn-primary" onClick={() => setSheet("new")}>Add your first bill</button>} />
+        <EmptyState title="No bills yet" description="Add what you pay and when it's due." action={<button type="button" className="btn-primary" onClick={() => setSheet("new")}>Add your first bill</button>} />
       ) : null}
 
       {!data.loading && active.length > 0 ? (
@@ -140,6 +145,12 @@ export function BillsTab() {
             <input type="search" className="input max-w-xs" placeholder="Search bills" aria-label="Search bills" value={search} onChange={(e) => setSearch(e.target.value)} />
             <Link to="/app/bills/companies" className="text-sm text-accent hover:underline">Company history</Link>
           </div>
+          {matching.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              <p className="text-muted">No bill fits this search.</p>
+              <button type="button" className="btn-ghost text-sm" onClick={() => setSearch("")}>Clear filters</button>
+            </div>
+          ) : null}
           <div className="grid gap-5 lg:grid-cols-12 items-start">
             <Panel
               title={monthName(month, now)}

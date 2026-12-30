@@ -3,7 +3,32 @@
 Your household's bills, pay, budget, debt, goals, accounts and net worth, kept on your own StartOS
 server.
 
-## Trust this server's certificate first
+## Get started
+
+[scrappletown.com/get-started](https://scrappletown.com/get-started/) has the same steps with more detail.
+
+1. Trust this server's certificate on your computer (below).
+2. Run **Create First Account** and choose a username. StartOS makes the password. Save both in your
+   password manager, in an entry named FiatLife: the password is shown only once. FiatLife doesn't start
+   before this is done. Leave the npub empty unless you already use Nostr.
+3. Start FiatLife, open the **Web UI** at an address that begins with `https://`, and sign in.
+4. Add your first bill.
+5. Make a backup: in StartOS, open **System**, then **Backups**, and choose **Create**.
+6. Connect your phone (below).
+7. To share the household, open **Settings** in the web app and use **Invite someone**.
+
+## Connect your phone
+
+1. Install the FiatLife Android app and trust the certificate on the phone.
+2. In StartOS, open FiatLife and choose **Interfaces**.
+3. Find the `https://` address marked **Private** under your StartTunnel gateway. If you don't use
+   StartTunnel, find the `.local` one, which works only at home.
+4. Click **QR** next to it and scan the code in the app. You can also type the address.
+5. Sign in with the username and password you saved.
+
+This is a different code from WireGuard's, which StartTunnel shows and the WireGuard app scans.
+
+## Trust this server's certificate
 
 StartOS signs its own `https://` addresses. Each phone and computer has to trust this server's root
 certificate once, or FiatLife won't open cleanly at home or over StartTunnel. Steps for every device
@@ -16,14 +41,6 @@ are in [Start9's guide](https://docs.start9.com/start-os/trust-ca.html). In shor
    the extra steps in the guide.
 3. **iPhone:** download it in Safari, install the profile under Settings → General → VPN & Device
    Management, then turn it on under Settings → General → About → Certificate Trust Settings.
-
-## New here
-
-1. Before starting the service, run **Create First Account**. It shows your password once, so save it.
-   Add your **npub** if you also want to sign in with a Nostr key, or add keys later under
-   **Settings → Nostr keys**.
-2. Start the service, open the **Web UI** and sign in.
-3. Add the second person in the app under **Settings → Invite someone**.
 
 ## Coming from FiatLife 0.4
 
