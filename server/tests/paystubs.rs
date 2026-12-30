@@ -86,6 +86,31 @@ async fn an_agent_fills_in_every_field_and_a_person_logs_it() {
 }
 
 #[tokio::test]
+async fn a_bonus_check_is_told_from_a_paycheck() {
+    let w = world();
+    let ts = &w.ts;
+    let (_, key) = ts.mint(&w.owner, "mcp", &["read", "draft"], &["*"], &["private", "household"]);
+    ts.create(b(&w.owner), "home", "paycheck-settings", json!({"name": "Job"})).await;
+    let check = |label: &str, bonus: Value| {
+        json!({"household": "home", "pay_date": "2026-12-18", "gross_pay": "5000", "net_pay": "3900", "earnings": [{"label": label, "amount": "5000"}],
+               "taxes": [{"label": "Federal income tax", "amount": "1100"}], "bonus": bonus})
+    };
+    // Marked, or named by its only line. A plain paycheck is neither.
+    for (label, mark, is) in [("Award", json!(true), true), ("Annual Bonus", Value::Null, true), ("Regular", json!(false), false)] {
+        let (err, t) = mcp(ts, &key, "submit_paycheck", check(label, mark)).await;
+        assert!(!err, "{t}");
+        let r = ts.post(&format!("{P}/drafts/{}/done", answer(&t)["draft_id"].as_str().unwrap()), b(&w.owner), &json!({})).await;
+        assert_eq!((r.code(), &r.json["bonus"]), (200, &json!(is)), "{label}: {}", r.json);
+    }
+    let (_, t) = mcp(ts, &key, "submit_paycheck", check("Regular", Value::Null)).await;
+    let mut logged: Vec<bool> = answer(&t)["already_logged"].as_array().unwrap().iter().map(|l| l["bonus"].as_bool().unwrap()).collect();
+    logged.sort();
+    assert_eq!(logged, [false, true, true]);
+    let (err, t) = mcp(ts, &key, "submit_paycheck", check("Regular", json!("yes"))).await;
+    assert!(err && t.contains("bonus"), "{t}");
+}
+
+#[tokio::test]
 async fn figures_that_dont_add_up_are_refused() {
     let w = world();
     let ts = &w.ts;

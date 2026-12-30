@@ -572,7 +572,8 @@ CREATE TABLE paychecks (
   pre_tax_deductions_json      TEXT NOT NULL DEFAULT '[]',
   post_tax_deductions_json     TEXT NOT NULL DEFAULT '[]',
   employer_contributions_json  TEXT NOT NULL DEFAULT '[]',
-  auto_generated               INTEGER NOT NULL DEFAULT 0 CHECK (auto_generated IN (0, 1))
+  auto_generated               INTEGER NOT NULL DEFAULT 0 CHECK (auto_generated IN (0, 1)),
+  bonus                        INTEGER NOT NULL DEFAULT 0 CHECK (bonus IN (0, 1))
 );
 CREATE INDEX idx_paychecks_settings ON paychecks (paycheck_settings_id, pay_date DESC);
 ```
@@ -580,6 +581,13 @@ CREATE INDEX idx_paychecks_settings ON paychecks (paycheck_settings_id, pay_date
 The paystub (`attachmentHash`, `attachmentLabel`) is a `record_files` row with role `paystub`.
 Line-item amounts inside the `*_json` lists are kept as the JSON numbers they were sent as: they
 are a copy of a paystub, not something the server sums (ground rule 6).
+
+**A bonus check** (`bonus`) is a bonus paid apart from the regular paychecks, such as a yearly one (Sam,
+30 Dec 2026). It is taxed wages, so it counts in the year's totals, the tax estimate and the W-2 match. It is
+left out of everything read from regular pay: raises and the starting rate, which paydays are missing, the
+withholding and overtime expected of the paychecks to come. A paycheck whose every earnings line is a bonus
+is one without the mark, so those logged before it existed count too, closed years included. The rule is in
+three places: web `isBonusCheck`, Android `isBonusCheck`, server `paystubs::is_bonus`.
 
 ### 2.13 Files
 
@@ -879,6 +887,7 @@ CREATE INDEX draft_paystubs_sha ON draft_paystubs(sha256);
   totals are worked out here, not sent. Employer contributions count toward neither.
 - **The same payday twice** isn't refused, since a bonus can be paid on a payday. The answer lists what is
   already logged or waiting for that day, and the review form warns. Logging takes the place of an estimate.
+  A bonus check (`bonus`, §2.12) and a paycheck on one day are apart: neither warns of or replaces the other.
 - **The paystub** is, with a bill's statement (§2.22), the only file an agent's key can send: a PDF or picture up to 10 MB, onto a draft that key
   made, and nowhere else. It is kept as long as the draft is, then moves to the paycheck (§2.13) or goes.
 - Pay period dates and year-to-date figures have no fields; the dates can go in `notes`.
@@ -1044,7 +1053,7 @@ crate's restore:
 | `GET /households/{slug}/nomoxcel-wallets` | session | The caller's wallets in NoMoXcel: `{status, wallets: [{ref, name, visibility, archived, sats, shared_sats, linked_to}]}`; `linked_to` is the wallet here that follows it. `status` as above (§2.20) |
 | `PUT /households/{slug}/btc-wallets/{id}/nomoxcel` | session, the wallet's owner | `{ref \| null}`: follows that wallet's total, or none. `400` for one it can't follow, `409` when NoMoXcel can't be asked |
 | `GET /linked-payments?ref=` | `peer` | For CypherLog: `{payments: [{id, date, payee, amount, pending, url}], total, count, first_date}`, newest 500; an amount above zero was paid |
-| `POST /households/{slug}/paycheck-drafts` | `draft`, contributor | `{pay_date, gross_pay, net_pay, earnings: [{label, amount, hours?}], taxes?, pre_tax_deductions?, post_tax_deductions?, employer_contributions?, notes?, message?, draft_id?}`: proposes a paycheck, or corrects one still waiting (§2.21). `201` with `{draft_id, status, already_logged, already_waiting, attach_paystub}` |
+| `POST /households/{slug}/paycheck-drafts` | `draft`, contributor | `{pay_date, gross_pay, net_pay, earnings: [{label, amount, hours?}], taxes?, pre_tax_deductions?, post_tax_deductions?, employer_contributions?, notes?, bonus?, message?, draft_id?}`: proposes a paycheck, or corrects one still waiting (§2.21). `201` with `{draft_id, status, already_logged, already_waiting, attach_paystub}` |
 | `POST /households/{slug}/paycheck-drafts/{id}/paystub?name=` | `draft`, contributor | The file's bytes: attaches the paystub, replacing any before it |
 | `GET /households/{slug}/paycheck-drafts/{id}/paystub` | `read` | That file. A key sees only its own drafts' |
 | `GET /households/{slug}/tax-years` | session | `{tax_years: [{id, owner_user_id, year, shared, w2s, return, files: [{id, role, sha256, name}], version, updated_utc}]}`: the caller's and the shared ones (§2.23) |
@@ -1102,7 +1111,7 @@ from records the caller can see. Money figures are formatted `$1,234.56`.
 | monthly_budget | `"Budget <period_month>"` | `"<n> categories"` | `null` | Target total, Manual spent total |
 | paycheck_settings | name | pay type · pay frequency | `null` | Rate (hourly or annual) |
 | pay_change | `"Pay change"` | new rate | `effective_date` | Rate |
-| paycheck | `"Paycheck <pay_date>"` | `""` | `pay_date` | Gross, Net |
+| paycheck | `"Paycheck <pay_date>"`, or `"Bonus check <pay_date>"` | `""` | `pay_date` | Gross, Net |
 
 Cards are what other apps and agents see first, so they carry figures, never notes or account
 numbers (`account_number_last4` stays off cards).

@@ -588,4 +588,10 @@ CREATE TABLE tax_figure_drafts (
 );
 CREATE INDEX tax_figure_drafts_household ON tax_figure_drafts(household_id);
 ",
+}, Migration {
+    id: "fiatlife_0013",
+    // A bonus paid apart from the regular paychecks (SCHEMA §2.12).
+    sql: "
+ALTER TABLE paychecks ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0 CHECK (bonus IN (0, 1));
+",
 }];

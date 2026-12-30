@@ -1,4 +1,4 @@
-import { entryOvertimeHours, type PaycheckLogEntry, type SalaryConfig } from "../../lib/salary";
+import { entryOvertimeHours, isBonusCheck, type PaycheckLogEntry, type SalaryConfig } from "../../lib/salary";
 import { formatUsd } from "../../lib/format";
 import { BarChart } from "../charts/BarChart";
 import { dayName } from "../networth/NetWorthChart";
@@ -31,7 +31,7 @@ export function YearOfPay({ logs, year, config }: { logs: PaycheckLogEntry[]; ye
             name: dayName(d.payDate, true),
             tick: i === 0 || new Date(days[i - 1]!.payDate).getMonth() !== month ? new Date(d.payDate).toLocaleDateString("en-US", { month: "short" }) : undefined,
             color: overtime && hours > 0 ? "var(--fl-chart-1)" : REGULAR,
-            detail: [`${formatUsd(d.grossPay)} gross`, ...(hours > 0 ? [`${hours} overtime hours`] : [])],
+            detail: [...(isBonusCheck(d) ? ["Bonus check"] : []), `${formatUsd(d.grossPay)} gross`, ...(hours > 0 ? [`${hours} overtime hours`] : [])],
           };
         })}
       />

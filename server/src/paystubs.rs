@@ -80,8 +80,15 @@ fn lines(m: &Map<String, Value>, field: &str) -> ApiResult<(Vec<Value>, i128)> {
 }
 
 const FIELDS: &[&str] = &[
-    "pay_date", "gross_pay", "net_pay", "earnings", "taxes", "pre_tax_deductions", "post_tax_deductions", "employer_contributions", "notes", "message", "draft_id",
+    "pay_date", "gross_pay", "net_pay", "earnings", "taxes", "pre_tax_deductions", "post_tax_deductions", "employer_contributions", "notes", "bonus", "message", "draft_id",
 ];
+
+/// A bonus paid apart from the regular paychecks: marked, or with nothing but bonus lines. The
+/// clients' `isBonusCheck`.
+pub fn is_bonus(m: &Map<String, Value>) -> bool {
+    let mut lines = m.get("earnings").and_then(Value::as_array).into_iter().flatten().filter(|l| l["amount"].as_f64() != Some(0.0)).peekable();
+    yes_no(m, "bonus") || lines.peek().is_some() && lines.all(|l| l["label"].as_str().is_some_and(|s| s.to_lowercase().contains("bonus")))
+}
 
 /// The paycheck record's fields from what the agent sent. Refused unless the lines come to the gross
 /// and the net the paystub prints: that is how a misread figure shows.
@@ -104,6 +111,11 @@ fn paycheck(m: &Map<String, Value>) -> ApiResult<Map<String, Value>> {
     if left != net {
         return Err(invalid(&format!("net_pay is {}, but gross pay less the tax and deduction lines comes to {}", fmt_money(net), fmt_money(left))));
     }
+    let bonus = match m.get("bonus") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        _ => return Err(invalid("bonus")),
+    };
     // The first overtime line's hours, as the web form reads them.
     let overtime = earnings.iter().find(|l| {
         let s = l["label"].as_str().unwrap_or("").to_lowercase();
@@ -123,8 +135,11 @@ fn paycheck(m: &Map<String, Value>) -> ApiResult<Map<String, Value>> {
         "pre_tax_deductions": pre,
         "post_tax_deductions": post,
         "employer_contributions": employer,
+        "bonus": bonus,
     });
-    Ok(content.as_object().cloned().unwrap_or_default())
+    let mut content = content.as_object().cloned().unwrap_or_default();
+    content.insert("bonus".into(), json!(is_bonus(&content)));
+    Ok(content)
 }
 
 /// The content of a new record's draft this caller may handle: a person's own, or a key's own.
@@ -207,7 +222,7 @@ async fn submit_route(AxState(s): AxState<State>, Extension(ctx): Extension<Ctx>
             Ok(json!({
                 "draft_id": id,
                 "status": "waiting for the person to review and log it on FiatLife's Paycheck page",
-                "already_logged": logged.iter().map(|p| json!({"id": p.id, "net_pay": p.str("net_pay"), "estimated": yes_no(&p.fields, "auto_generated")})).collect::<Vec<_>>(),
+                "already_logged": logged.iter().map(|p| json!({"id": p.id, "net_pay": p.str("net_pay"), "estimated": yes_no(&p.fields, "auto_generated"), "bonus": is_bonus(&p.fields)})).collect::<Vec<_>>(),
                 "already_waiting": waiting,
                 "attach_paystub": {
                     "method": "POST",
