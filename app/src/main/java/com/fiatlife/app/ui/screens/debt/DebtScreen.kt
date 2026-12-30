@@ -28,7 +28,8 @@ import com.fiatlife.app.domain.model.formatPayoffDate
 import com.fiatlife.app.domain.model.suggestedEmergencyFundTarget
 import com.fiatlife.app.domain.model.suggestedMaintenanceAnnual
 import com.fiatlife.app.ui.components.CurrencyTextField
-import com.fiatlife.app.ui.components.EmptyState
+import com.fiatlife.app.ui.components.EmptyScreen
+import com.fiatlife.app.ui.navigation.WhenAskedToAdd
 import com.fiatlife.app.ui.components.MoneyText
 import com.fiatlife.app.ui.components.PercentageTextField
 import com.fiatlife.app.ui.components.formatCurrency
@@ -48,6 +49,8 @@ fun DebtScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var statementAccount by remember { mutableStateOf<CreditAccount?>(null) }
 
+    WhenAskedToAdd(navController, viewModel::showAddAccount)
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -55,7 +58,7 @@ fun DebtScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             header()
-            item {
+            if (state.accounts.isNotEmpty()) item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.extraLarge,
@@ -200,7 +203,7 @@ fun DebtScreen(
                 }
             }
 
-            item {
+            if (state.accounts.isNotEmpty()) item {
                 AppCard {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -230,11 +233,7 @@ fun DebtScreen(
 
             if (state.accounts.isEmpty()) {
                 item {
-                    EmptyState(
-                        icon = Icons.Filled.AccountBalance,
-                        title = "No debt accounts yet",
-                        subtitle = "Add credit cards and loans here. FiatLife creates a Bills reminder for each due date so you can pay without re-entering the balance."
-                    )
+                    EmptyScreen(Icons.Filled.AccountBalance, "No cards or loans yet", "Add what you owe to see when it's paid off.", "Add a card or loan", viewModel::showAddAccount)
                 }
             } else {
                 item {
@@ -283,7 +282,7 @@ fun DebtScreen(
             }
 
         }
-        FloatingActionButton(
+        if (state.accounts.isNotEmpty()) FloatingActionButton(
             onClick = { viewModel.showAddAccount() },
             modifier = Modifier
                 .align(Alignment.BottomEnd)

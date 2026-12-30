@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,7 +32,7 @@ import com.fiatlife.app.domain.model.budgetBreakdown
 import com.fiatlife.app.domain.model.savingsAmount
 import com.fiatlife.app.domain.model.savingsRate
 import com.fiatlife.app.ui.components.CurrencyTextField
-import com.fiatlife.app.ui.components.EmptyState
+import com.fiatlife.app.ui.components.EmptyScreen
 import com.fiatlife.app.ui.components.ProgressBar
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.theme.LossRed
@@ -66,21 +67,18 @@ fun BudgetScreen(
     val summary = state.summary
     var chartMetric by remember { mutableStateOf(BudgetMetric.ACTUAL) }
 
+    var starting by rememberSaveable { mutableStateOf(false) }
+
+    if (!state.hasData && !starting) {
+        Box(modifier) { EmptyScreen(Icons.Filled.PieChart, "No budget yet", "Set what you want to spend each month.", "Set a target", { starting = true }) }
+        return
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        if (!state.hasData) {
-            item {
-                EmptyState(
-                    icon = Icons.Filled.PieChart,
-                    title = "No budget yet",
-                    subtitle = "Add your paycheck and bills, then set monthly targets below to start budgeting."
-                )
-            }
-        }
-
         item {
             BudgetOverviewCard(
                 takeHome = summary.takeHome,

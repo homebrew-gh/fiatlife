@@ -74,7 +74,7 @@ class Syncer(private val session: ServerSession, private val store: RecordStore,
             e.explain()
         } catch (e: ApiError) {
             Log.w(TAG, "sync stopped: ${e.message}")
-            if (e.status == 401) { session.expired(); null } else "Your server had a problem (${e.code.ifEmpty { e.status.toString() }}). Trying again later."
+            if (e.status == 401) { session.expired(account.token); null } else "Your server had a problem (${e.code.ifEmpty { e.status.toString() }}). Trying again later."
         }
         _state.update { SyncState(false, problem == null, problem, if (problem == null) System.currentTimeMillis() else it.lastSyncedMs) }
         if (problem != null && store.ledger.value.edits.any { it.value.stuck == null }) later()
