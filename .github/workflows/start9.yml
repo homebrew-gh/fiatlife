@@ -1,0 +1,31 @@
+name: Start9 package
+
+# The same checks the Release workflow starts with, so a break shows on the pull request.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "packages/start9/**"
+      - ".github/workflows/start9.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Package checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/start9
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
