@@ -239,6 +239,25 @@ class RecordStoreTest {
         assertEquals(listOf("b" to 3.0, "c" to 4.0), alex.store.all<SalaryConfig>(RecordTypes.PAYCHECK_SETTINGS).single().paycheckLog.map { it.id to it.netPay })
     }
 
+    @Test fun `a year closed or reopened offline goes in the right order with its paychecks`() = runBlocking<Unit> {
+        fun entry(i: String) = PaycheckLogEntry(i, day("2026-11-27"), 3200.0, 2000.0)
+        suspend fun Phone.pay() = store.all<SalaryConfig>(RecordTypes.PAYCHECK_SETTINGS).single()
+        suspend fun edit(change: (SalaryConfig) -> SalaryConfig) = sam.store.save(RecordTypes.PAYCHECK_SETTINGS, change(sam.pay()))
+        sam.store.save(RecordTypes.PAYCHECK_SETTINGS, SalaryConfig(hourlyRate = 40.0, paycheckLog = listOf(entry("a"), entry("b")))); sam.sync()
+
+        edit { it.copy(paycheckLog = it.paycheckLog.filter { e -> e.id == "b" } + entry("c")) }
+        edit { it.closeYear(2026) }
+        both()
+        assertTrue(sam.waiting.isEmpty())
+        assertEquals(listOf("b", "c"), alex.pay().paycheckLog.map { it.id }.sorted()); assertTrue(alex.pay().isClosed(2026))
+
+        edit { it.reopenYear(2026) }
+        edit { it.copy(paycheckLog = it.paycheckLog.filter { e -> e.id == "b" } + entry("d")) }
+        both()
+        assertTrue(sam.waiting.isEmpty())
+        assertEquals(listOf("b", "d"), alex.pay().paycheckLog.map { it.id }.sorted()); assertFalse(alex.pay().isClosed(2026))
+    }
+
     @Test fun `a receipt attached offline is sent with its bill`() = runBlocking<Unit> {
         shared()
         val sha = sam.attachments.write("%PDF-1.4 a receipt".toByteArray())

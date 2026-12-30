@@ -291,6 +291,16 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   `the_charge_for_a_statement_marks_it_paid`, `TestInvStatementsStayWithTheirDraft`
   (`server/tests/statements.rs`), and `apps/web/web/tests/billStatements.test.ts`.
 
+### F22. A closed year stays as it is, and a tax return stays with its person
+- While a year is closed, the server refuses to add, change, move, delete or bring back a paycheck in it, whoever
+  asks. Its person can reopen it. The apps save a year's paychecks before closing it, and reopen it before changing them.
+- A person's W-2s, tax return and their files are theirs. The household sees them only when that person shares
+  them, and only that person can change them. No agent's key can read, find or add them, shared or not, and
+  knowing a file's hash opens it to nobody.
+- Tests: `TestInvTaxReturnsStayPrivate`, `a_year_is_saved_changed_and_taken_away`,
+  `a_closed_years_paychecks_stay_as_they_are` (`server/tests/taxes.rs`), `apps/web/web/tests/taxYears.test.ts`,
+  and `RecordStoreTest` on the phone.
+
 ## Test data
 
 All import tests build their zips in code, never from real data:

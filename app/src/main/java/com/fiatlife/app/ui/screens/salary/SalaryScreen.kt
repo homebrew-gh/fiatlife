@@ -748,6 +748,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
         }
     }
 
+    val unfinished = state.config.yearToFinish(System.currentTimeMillis())
+    if (unfinished != null && state.summaryYear == currentYear) {
+        item { FinishYearCard(unfinished, state.config) { viewModel.setSummaryYear(unfinished) } }
+    }
+    if (state.summaryYear < currentYear && SalarySummary.logsForYear(state.config, state.summaryYear).isNotEmpty()) {
+        item { YearEndCard(state.summaryYear, state.config, viewModel::closeYear, viewModel::reopenYear) }
+    }
+
     if (ytd == null) {
         item {
             SectionCard(title = "No data yet", icon = Icons.Filled.Info) {
@@ -1132,10 +1140,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
 
     // Paycheck log
     item {
+        val closed = state.config.isClosed(state.summaryYear)
         SectionCard(
             title = "Paycheck Log",
             icon = Icons.Filled.ReceiptLong,
-            action = {
+            action = if (closed) null else ({
                 val missing = SalarySummary.missingPaydaysForYear(state.config, state.summaryYear)
                 val canDetectMissing =
                     SalarySummary.canDetectMissingPaychecks(state.config, state.summaryYear)
@@ -1150,7 +1159,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
                         else "Generate missing (${missing.size})"
                     )
                 }
-            }
+            })
         ) {
             val logs = SalarySummary.logsForYear(state.config, state.summaryYear)
             val missing = SalarySummary.missingPaydaysForYear(state.config, state.summaryYear)
@@ -1208,7 +1217,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            TextButton(onClick = { viewModel.showLogPaycheck(payDateHint = payday) }) {
+                            if (!closed) TextButton(onClick = { viewModel.showLogPaycheck(payDateHint = payday) }) {
                                 Text("Log")
                             }
                         }
@@ -1242,10 +1251,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
                             )
                         }
                         MoneyText(amount = entry.netPay, style = MaterialTheme.typography.bodyLarge)
-                        IconButton(onClick = { viewModel.showLogPaycheck(entry) }, modifier = Modifier.size(32.dp)) {
+                        if (!closed) IconButton(onClick = { viewModel.showLogPaycheck(entry) }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Filled.Edit, "Edit", modifier = Modifier.size(18.dp))
                         }
-                        IconButton(onClick = { viewModel.removeLogPaycheck(entry.id) }, modifier = Modifier.size(32.dp)) {
+                        if (!closed) IconButton(onClick = { viewModel.removeLogPaycheck(entry.id) }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Outlined.Delete, "Delete", modifier = Modifier.size(18.dp))
                         }
                     }
@@ -1616,6 +1625,8 @@ private fun LogPaycheckDialog(
     val totalPost = postTax.sumOf { it.amount }
     val net = gross - totalTaxes - totalPre - totalPost
 
+    val locked = config.closedYearOf(parseIsoDate(payDate) ?: System.currentTimeMillis(), editing?.payDate)
+
     val lastEntry = config.paycheckLog.filter { it.id != editing?.id }.maxByOrNull { it.payDate }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1690,6 +1701,13 @@ private fun LogPaycheckDialog(
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium
                 )
+                if (locked != null) {
+                    Text(
+                        "$locked is closed, so its paychecks can't be changed. Go to $locked and reopen it first.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Button(
@@ -1718,7 +1736,7 @@ private fun LogPaycheckDialog(
                                 )
                             )
                         },
-                        enabled = earnings.isNotEmpty()
+                        enabled = earnings.isNotEmpty() && locked == null
                     ) { Text(if (editing == null) "Log" else "Update") }
                 }
             }

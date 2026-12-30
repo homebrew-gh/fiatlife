@@ -34,7 +34,7 @@ const GOAL_CATEGORIES: &[&str] = &[
 ];
 const PAY_TYPES: &[&str] = &["HOURLY", "SALARY"];
 const PAY_FREQUENCIES: &[&str] = &["WEEKLY", "BIWEEKLY", "SEMIMONTHLY", "MONTHLY"];
-const FILING: &[&str] = &["SINGLE", "MARRIED_FILING_JOINTLY", "MARRIED_FILING_SEPARATELY", "HEAD_OF_HOUSEHOLD"];
+pub const FILING: &[&str] = &["SINGLE", "MARRIED_FILING_JOINTLY", "MARRIED_FILING_SEPARATELY", "HEAD_OF_HOUSEHOLD"];
 
 const SHORT: Kind = Kind::Text(200);
 const LONG: Kind = Kind::LongText(20_000);
@@ -309,6 +309,7 @@ pub fn record_types() -> Vec<RecordType> {
                 list("direct_deposits", "direct_deposits_json"),
                 def("tax_overrides", Kind::JsonObject, json!({})).column("tax_overrides_json"),
                 f("first_payday_of_year", Kind::Date),
+                list("closed_years", "closed_years_json"),
             ],
         )
         .hooks(Hooks { t: "paycheck_settings" }),
@@ -405,6 +406,7 @@ impl RecordHooks for Hooks {
                 }
             }
             "bill_statement" => crate::statements::validate(m)?,
+            "paycheck_settings" => crate::taxes::check_closed(m)?,
             "goal" => {
                 let c = s(m, "color").unwrap_or("");
                 if !(c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())) {
@@ -496,6 +498,9 @@ impl RecordHooks for Hooks {
         }
         if self.t == "btc_wallet" {
             crate::nomoxcel::after_write(tx, ctx, rec)?;
+        }
+        if self.t == "paycheck" {
+            crate::taxes::check_open(tx, ctx.before, rec)?;
         }
         match self.t {
             "bill_payment" => {

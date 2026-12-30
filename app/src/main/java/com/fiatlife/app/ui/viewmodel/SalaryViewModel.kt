@@ -187,6 +187,17 @@ class SalaryViewModel @Inject constructor(
         flushPersist()
     }
 
+    /** Lock a finished year's paychecks. The server holds to it too. */
+    fun closeYear(year: Int) {
+        updateConfig { it.closeYear(year) }
+        flushPersist()
+    }
+
+    fun reopenYear(year: Int) {
+        updateConfig { it.reopenYear(year) }
+        flushPersist()
+    }
+
     fun addRaise() {
         updateConfig { config ->
             config.copy(

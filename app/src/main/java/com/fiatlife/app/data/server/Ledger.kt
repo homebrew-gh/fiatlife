@@ -405,10 +405,19 @@ data class Ledger(
 
     // ---- What to send ----
 
-    /** Edits ready to go: new records first (in an order their links allow), deletions last. */
+    /**
+     * Edits ready to go: new records first (in an order their links allow), deletions last. Around those,
+     * a year that was reopened goes before its paychecks, and one that was closed goes after them.
+     */
     fun ready(): List<Key> = edits.filter { it.value.stuck == null && it.key != PREFERENCES_KEY }.entries
-        .sortedWith(compareBy({ if (it.value.deleted) 3 else if (it.value.create) 0 else 1 }, { ORDER.indexOf(it.key.type) }, { it.value.at }))
+        .sortedWith(compareBy({ closing(it.value) ?: if (it.value.deleted) 3 else if (it.value.create) 0 else 1 }, { ORDER.indexOf(it.key.type) }, { it.value.at }))
         .map { it.key }
+
+    private fun closing(e: Edit): Int? {
+        fun closed(cols: Map<String, JsonElement>) = (cols["closed_years"] as? JsonArray)?.size ?: 0
+        if (e.create || e.deleted || "closed_years" !in e.want) return null
+        return if (closed(e.want) > closed(e.base)) 4 else -1
+    }
 
     /**
      * The columns to put on the wire. A link to a record the server doesn't have yet waits for it.

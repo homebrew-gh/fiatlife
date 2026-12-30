@@ -236,6 +236,8 @@ export type SalaryConfig = {
   /** Effective-dated raises; rate in effect = latest change on/before a date. */
   payRateHistory?: PayRateChange[];
   paycheckLog?: PaycheckLogEntry[];
+  /** Years whose paychecks are locked until reopened (lib/taxYears). */
+  closedYears?: { year: number }[];
   updatedAt: number;
 };
 
@@ -471,6 +473,7 @@ export function defaultSalaryConfig(): SalaryConfig {
     taxOverrides: {},
     payRateHistory: [],
     paycheckLog: [],
+    closedYears: [],
     updatedAt: 0,
   };
 }
@@ -2247,6 +2250,7 @@ export function normalizeSalaryConfig(
     taxOverrides: { ...base.taxOverrides, ...raw.taxOverrides },
     payRateHistory: raw.payRateHistory ?? base.payRateHistory,
     paycheckLog: raw.paycheckLog ?? base.paycheckLog,
+    closedYears: raw.closedYears ?? base.closedYears,
     payFrequency: (raw.payFrequency as PayFrequency) ?? base.payFrequency,
     filingStatus: (raw.filingStatus as FilingStatus) ?? base.filingStatus,
   };
