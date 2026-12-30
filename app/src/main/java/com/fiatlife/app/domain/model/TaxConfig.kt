@@ -38,6 +38,7 @@ object FederalTaxTables {
     /**
      * 2025: IRS Rev. Proc. 2024-40 brackets; standard deduction as raised by the
      * One Big Beautiful Bill Act (P.L. 119-21). 2026: IRS Rev. Proc. 2025-32.
+     * 2027: IRS Rev. Proc. 2026-35.
      * Social Security wage bases from SSA.
      */
     private val YEARS: Map<Int, TaxYear> = mapOf(
@@ -70,6 +71,21 @@ object FederalTaxTables {
                 FilingStatus.HEAD_OF_HOUSEHOLD to 24_150.0
             ),
             socialSecurityWageBase = 184_500.0
+        ),
+        2027 to TaxYear(
+            bracketTops = mapOf(
+                FilingStatus.SINGLE to listOf(12_800.0, 52_025.0, 109_125.0, 208_325.0, 264_550.0, 661_375.0),
+                FilingStatus.MARRIED_FILING_JOINTLY to listOf(25_600.0, 104_050.0, 218_250.0, 416_650.0, 529_100.0, 793_650.0),
+                FilingStatus.MARRIED_FILING_SEPARATELY to listOf(12_800.0, 52_025.0, 109_125.0, 208_325.0, 264_550.0, 396_825.0),
+                FilingStatus.HEAD_OF_HOUSEHOLD to listOf(18_250.0, 69_650.0, 109_100.0, 208_300.0, 264_550.0, 661_350.0)
+            ),
+            standardDeduction = mapOf(
+                FilingStatus.SINGLE to 16_600.0,
+                FilingStatus.MARRIED_FILING_JOINTLY to 33_200.0,
+                FilingStatus.MARRIED_FILING_SEPARATELY to 16_600.0,
+                FilingStatus.HEAD_OF_HOUSEHOLD to 24_925.0
+            ),
+            socialSecurityWageBase = 192_300.0
         )
     )
 

@@ -592,6 +592,20 @@ object SalarySummary {
         val total: Int get() = future + unlogged
     }
 
+    private class RemainingPaydays(val future: List<Long>, val unlogged: List<Long>)
+
+    /** The days of the paychecks still to be received in [year], when paydays can be worked out. */
+    private fun remainingPaydays(config: SalaryConfig, year: Int, asOf: Long): RemainingPaydays? {
+        if (!canDetectMissingPaychecks(config, year)) return null
+        val anchor = resolvePaydayAnchor(config, year, asOf) ?: return null
+        val from = maxOf(yearStart(year), addDays(startOfDay(asOf), 1))
+        return RemainingPaydays(
+            future = if (from > yearEnd(year)) emptyList()
+            else enumeratePaydays(anchor, config.payFrequency, from, yearEnd(year)),
+            unlogged = missingPaydaysForYear(config, year, asOf)
+        )
+    }
+
     /**
      * Paychecks still to be received in [year]: scheduled paydays after [asOf] plus
      * past paydays that were never logged (they still arrive, just not in the log).
@@ -601,14 +615,8 @@ object SalarySummary {
         year: Int,
         asOf: Long = System.currentTimeMillis()
     ): RemainingPaychecks {
-        val anchor = if (canDetectMissingPaychecks(config, year)) {
-            resolvePaydayAnchor(config, year, asOf)
-        } else null
-        if (anchor != null) {
-            val from = maxOf(yearStart(year), addDays(startOfDay(asOf), 1))
-            val future = if (from > yearEnd(year)) 0
-            else enumeratePaydays(anchor, config.payFrequency, from, yearEnd(year)).size
-            return RemainingPaychecks(future, missingPaydaysForYear(config, year, asOf).size)
+        remainingPaydays(config, year, asOf)?.let {
+            return RemainingPaychecks(it.future.size, it.unlogged.size)
         }
         val scheduledYtd = scheduledPaychecksYtd(config, year, asOf)
         return RemainingPaychecks(
@@ -814,6 +822,9 @@ object SalarySummary {
         val postTaxDeductions: List<YtdBreakdownLine>
     )
 
+    /** Paychecks to come at one pay rate, added up. */
+    private class Forward(val gross: Double, val lines: ForwardBreakdown)
+
     private fun forwardBreakdownFromCalc(
         calc: PaycheckCalculation,
         overtimeHours: Double,
@@ -847,7 +858,7 @@ object SalarySummary {
     }
 
     /**
-     * YTD actuals plus latest pay rate for remaining scheduled paychecks.
+     * YTD actuals plus the pay rate in effect for each remaining scheduled paycheck.
      * OT averages over logged paychecks and projects forward when enabled.
      */
     fun extrapolateAnnualFromLogs(
@@ -868,27 +879,17 @@ object SalarySummary {
         val remaining = remainingPaychecks.total
         val n = logs.size
         val latest = logs.last()
-        val rate = effectiveRateAt(config, latest.payDate)
         val ytdNet = logs.sumOf { it.netPay }
         val ytdOTHours = logs.sumOf { entryOvertimeHours(it) }
         val avgOTPerPaycheck = if (n > 0) ytdOTHours / n else 0.0
         val forwardOT = if (projectOvertimeForward) avgOTPerPaycheck else 0.0
         val otMultiplier = impliedOvertimeMultiplier(logs) ?: config.overtimeMultiplier
 
-        val forwardConfig = config.copy(
-            payType = rate.payType,
-            hourlyRate = rate.hourlyRate,
-            annualSalary = rate.annualSalary,
-            standardHoursPerPeriod = rate.standardHoursPerPeriod,
-            overtimeHours = forwardOT,
-            overtimeMultiplier = otMultiplier
-        )
-        val forwardPerPaycheck = PaycheckCalculator.calculate(
-            forwardConfig,
-            minOf(maxOf(asOf, latest.payDate), yearEnd(year))
-        )
-        val modelBreakdown = forwardBreakdownFromCalc(forwardPerPaycheck, forwardOT, config)
-        val forwardGross = forwardPerPaycheck.grossPay
+        // Paychecks to come, by the rate they'll be paid at: a raise entered ahead counts from its day.
+        val paidAt = remainingPaydays(config, year, asOf)
+            ?.let { days -> (days.unlogged + days.future).map { maxOf(it, latest.payDate) } }
+            ?: List(remaining) { minOf(maxOf(asOf, latest.payDate), yearEnd(year)) }
+        val byRate = paidAt.groupBy { effectiveRateAt(config, it) }
 
         val stubs = recentStubs(logs)
         val stubEarnings = stubs.flatMap { it.earnings }
@@ -897,21 +898,46 @@ object SalarySummary {
         val regularLabel = stubEarnings.firstOrNull {
             REGULAR_LABEL.containsMatchIn(it.label) && !OVERTIME_LABEL.containsMatchIn(it.label)
         }?.label ?: "Regular"
-        fun fromStubs(
-            lines: (PaycheckLogEntry) -> List<PaycheckLineItem>,
-            fallback: List<YtdBreakdownLine>
-        ): List<YtdBreakdownLine> =
-            lineRates(stubs, lines)?.map { (label, rate) -> YtdBreakdownLine(label, rate * forwardGross) }
-                ?: fallback
-
-        val forwardEarnings = modelBreakdown.earnings.map {
-            it.copy(label = if (it.label == "Overtime") overtimeLabel else regularLabel)
+        val forward = byRate.map { (rate, days) ->
+            val one = PaycheckCalculator.calculate(
+                config.copy(
+                    payType = rate.payType,
+                    hourlyRate = rate.hourlyRate,
+                    annualSalary = rate.annualSalary,
+                    standardHoursPerPeriod = rate.standardHoursPerPeriod,
+                    payRateHistory = emptyList(),
+                    overtimeHours = forwardOT,
+                    overtimeMultiplier = otMultiplier
+                ),
+                days.first()
+            )
+            val model = forwardBreakdownFromCalc(one, forwardOT, config)
+            fun scaled(
+                lines: (PaycheckLogEntry) -> List<PaycheckLineItem>,
+                fallback: List<YtdBreakdownLine>
+            ): List<YtdBreakdownLine> = scaleBreakdownForRemaining(
+                lineRates(stubs, lines)?.map { (label, share) -> YtdBreakdownLine(label, share * one.grossPay) }
+                    ?: fallback,
+                days.size
+            )
+            Forward(
+                gross = one.grossPay * days.size,
+                lines = ForwardBreakdown(
+                    earnings = scaleBreakdownForRemaining(
+                        model.earnings.map {
+                            it.copy(label = if (it.label == "Overtime") overtimeLabel else regularLabel)
+                        },
+                        days.size
+                    ),
+                    taxes = scaled(::entryTaxes, model.taxes),
+                    preTaxDeductions = scaled(::entryPreTax, model.preTaxDeductions),
+                    postTaxDeductions = scaled(::entryPostTax, model.postTaxDeductions)
+                )
+            )
         }
-        var forwardTaxes = scaleBreakdownForRemaining(fromStubs(::entryTaxes, modelBreakdown.taxes), remaining)
-        val forwardPreTax =
-            scaleBreakdownForRemaining(fromStubs(::entryPreTax, modelBreakdown.preTaxDeductions), remaining)
-        val forwardPostTax =
-            scaleBreakdownForRemaining(fromStubs(::entryPostTax, modelBreakdown.postTaxDeductions), remaining)
+        var forwardTaxes = mergeBreakdownLineGroups(forward.map { it.lines.taxes })
+        val forwardPreTax = mergeBreakdownLineGroups(forward.map { it.lines.preTaxDeductions })
+        val forwardPostTax = mergeBreakdownLineGroups(forward.map { it.lines.postTaxDeductions })
 
         val ytdTaxLines = mergeLines(logs.map { entryTaxes(it) })
         fun isSocialSecurity(line: YtdBreakdownLine) =
@@ -928,7 +954,7 @@ object SalarySummary {
         }
 
         val earnings = mergeBreakdownLineGroups(
-            listOf(mergeLines(logs.map { entryEarnings(it) }), scaleBreakdownForRemaining(forwardEarnings, remaining))
+            listOf(mergeLines(logs.map { entryEarnings(it) })) + forward.map { it.lines.earnings }
         )
         val taxes = mergeBreakdownLineGroups(listOf(ytdTaxLines, forwardTaxes))
         val preTaxDeductions =
@@ -936,7 +962,7 @@ object SalarySummary {
         val postTaxDeductions =
             mergeBreakdownLineGroups(listOf(mergeLines(logs.map { entryPostTax(it) }), forwardPostTax))
 
-        val forwardGrossTotal = forwardGross * remaining
+        val forwardGrossTotal = forward.sumOf { it.gross }
         val annualGrossPay = logs.sumOf { it.grossPay } + forwardGrossTotal
         val annualTotalTaxes = taxes.sumOf { it.amount }
         val annualPreTaxDeductions = preTaxDeductions.sumOf { it.amount }
@@ -1227,11 +1253,19 @@ object SalarySummary {
         }
     }
 
+    /** The highest regular pay in the last year before [year] with paychecks. */
+    private fun highestRegularBefore(config: SalaryConfig, year: Int): Double? {
+        val last = config.paycheckLog.map { yearOf(it.payDate) }.filter { it < year }.maxOrNull() ?: return null
+        return logsForYear(config, last).mapNotNull { regularGrossFromLog(it, config)?.regularGross }.maxOrNull()
+    }
+
     fun inferPayRatesFromLogs(config: SalaryConfig, year: Int): InferredPayRates {
         val logs = logsForYear(config, year).sortedBy { it.payDate }
         if (logs.isEmpty()) return InferredPayRates(null, emptyList())
 
         var previousRegular: Double? = null
+        // The year before's pay, so a raise on the first paycheck of a year counts as one.
+        val lastYearRegular = highestRegularBefore(config, year)
         var startingRate: InferredStartingPay? = null
         val raises = mutableListOf<InferredPayRateRaise>()
 
@@ -1244,7 +1278,9 @@ object SalarySummary {
                 parsed.standardHours
             )
 
-            if (previousRegular == null) {
+            val isFirst = previousRegular == null
+            val before = previousRegular ?: lastYearRegular ?: parsed.regularGross
+            if (isFirst) {
                 startingRate = InferredStartingPay(
                     effectiveDate = log.payDate,
                     regularGrossPerPaycheck = parsed.regularGross,
@@ -1253,14 +1289,12 @@ object SalarySummary {
                     annualSalary = annualSalary,
                     standardHoursPerPeriod = parsed.standardHours
                 )
-                previousRegular = parsed.regularGross
-                continue
             }
 
-            if (parsed.regularGross > previousRegular + 0.01) {
-                val perPaycheckIncrease = parsed.regularGross - previousRegular
+            if (parsed.regularGross > before + 0.01) {
+                val perPaycheckIncrease = parsed.regularGross - before
                 val percentIncrease =
-                    if (previousRegular > 0.0) perPaycheckIncrease / previousRegular * 100.0 else 0.0
+                    if (before > 0.0) perPaycheckIncrease / before * 100.0 else 0.0
                 val change = PayRateChange(
                     id = "$INFERRED_RAISE_ID_PREFIX${log.payDate}",
                     effectiveDate = log.payDate,
@@ -1277,12 +1311,12 @@ object SalarySummary {
                         change = change,
                         percentIncrease = percentIncrease,
                         perPaycheckIncrease = perPaycheckIncrease,
-                        previousRegularGross = previousRegular,
+                        previousRegularGross = before,
                         newRegularGross = parsed.regularGross
                     )
                 )
-                previousRegular = parsed.regularGross
             }
+            previousRegular = if (isFirst) parsed.regularGross else maxOf(before, parsed.regularGross)
         }
 
         return InferredPayRates(startingRate, raises)
