@@ -120,11 +120,20 @@ export function classifyTaxLine(label: string): TaxLineKind {
   return "other";
 }
 
+export type GoesTo = "CHECKING" | "SAVINGS" | "INVESTMENT" | "BITCOIN" | "OTHER";
+
+/** One part of a paycheck, and where it went. */
+export type PaycheckDeposit = Pick<DirectDeposit, "id" | "accountName" | "goesTo" | "accountId" | "amount">;
+
 export type DirectDeposit = {
   id: string;
   accountName: string;
   bankName: string;
   accountType?: string;
+  /** Read through `placeOf`: a split from before this was asked has none. */
+  goesTo?: GoesTo;
+  /** The bank account or bitcoin wallet, when it is one here. */
+  accountId?: string;
   amount: number;
   isPercentage: boolean;
   isRemainder: boolean;
@@ -206,6 +215,8 @@ export type PaycheckLogEntry = {
   postTaxDeductions?: PaycheckLineItem[];
   /** Employer-side contributions (401k match, HSA) — tracked, not part of net. */
   employerContributions?: PaycheckLineItem[];
+  /** Where the net pay went. Empty or missing: nobody recorded it. */
+  deposits?: PaycheckDeposit[];
   /** File hash + label of an attached paystub image/PDF. */
   attachmentHash?: string;
   attachmentLabel?: string;

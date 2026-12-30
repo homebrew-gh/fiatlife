@@ -11,7 +11,11 @@ data class DirectDeposit(
     val amount: Double = 0.0,
     val isPercentage: Boolean = false,
     val isRemainder: Boolean = false,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    /** A [GoesTo] name. Read through [placeOf]: a split from before this was asked has none. */
+    val goesTo: String? = null,
+    /** The bank account or bitcoin wallet, when it is one here. */
+    val accountId: String? = null
 )
 
 @Serializable

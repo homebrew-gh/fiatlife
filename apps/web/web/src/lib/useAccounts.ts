@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useBankAccountsData } from "./bankAccountsData";
 import { useBitcoinData } from "./bitcoinData";
 import { useDebtData } from "./debtData";
+import { placesFrom } from "./deposits";
 import { computeNetWorth } from "./netWorth";
 import { usePhysicalCashData } from "./physicalCashData";
 import { recordId, useShown } from "./view";
@@ -35,4 +36,11 @@ export function useAccounts() {
     error: bank.error ?? debt.error ?? cash.error ?? btc.error,
     reload,
   };
+}
+
+/** Every account pay can be sent to, whichever person's the view shows. */
+export function usePlaces() {
+  const { accounts } = useBankAccountsData();
+  const { wallets } = useBitcoinData();
+  return useMemo(() => placesFrom(accounts, wallets), [accounts, wallets]);
 }

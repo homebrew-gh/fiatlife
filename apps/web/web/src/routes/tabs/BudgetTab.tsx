@@ -408,6 +408,7 @@ export function BudgetTab({ header, hint }: { header?: ReactNode; hint?: ReactNo
                       {row.target > 0
                         ? `${row.percentUsed.toFixed(0)}% of target`
                         : header ? null : "No target set"}
+                      {row.pay > 0 ? <span className="block">{formatUsd(row.pay)} of it straight from your pay</span> : null}
                     </span>
                     {row.target > 0 ? (
                       <span

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import type { DirectDeposit } from "../../lib/salary";
+import { GOES_TO_LABELS, isSaved, placeOf } from "../../lib/deposits";
+import type { DirectDeposit, GoesTo } from "../../lib/salary";
+import { usePlaces } from "../../lib/useAccounts";
 
 function emptyDeposit(sortOrder: number, isFirst: boolean): DirectDeposit {
   return {
@@ -30,10 +32,17 @@ export function DirectDepositSheet({
     deposit ?? emptyDeposit(depositCount, depositCount === 0),
   );
 
+  const places = usePlaces();
+  // Typing a name that is also an account's shouldn't switch the form under the person.
+  const [typed, setTyped] = useState(false);
+  const place = placeOf(draft, places);
+  const here = typed ? null : places.find((p) => p.id === place.id);
+
   useEffect(() => {
     if (!open) return;
     setDraft(deposit ?? emptyDeposit(depositCount, depositCount === 0));
-  }, [open, deposit, depositCount]);
+    setTyped(deposit == null || placeOf(deposit, places).id == null);
+  }, [open, deposit, depositCount, places]);
 
   if (!open) return null;
 
@@ -55,39 +64,42 @@ export function DirectDepositSheet({
           {isNew ? "Add direct deposit" : "Edit direct deposit"}
         </h2>
         <p className="text-muted text-sm mt-1">
-          Split take-home pay by fixed amount, percentage, or remainder account.
+          Each paycheck you log starts with this split. You can change it on the paycheck.
         </p>
 
         <div className="mt-4 space-y-3">
           <div>
-            <label className="label" htmlFor="deposit-account-name">
-              Account nickname
-            </label>
-            <input
-              id="deposit-account-name"
+            <label className="label" htmlFor="deposit-place">Goes to</label>
+            <select
+              id="deposit-place"
               className="input"
-              value={draft.accountName}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, accountName: e.target.value }))
-              }
-              placeholder="e.g. Main checking"
+              value={here?.id ?? ""}
+              onChange={(e) => {
+                const p = places.find((x) => x.id === e.target.value);
+                setDraft((d) => (p ? { ...d, accountId: p.id, accountName: p.name, bankName: "", goesTo: p.goesTo } : { ...d, accountId: undefined, accountName: here ? "" : d.accountName, goesTo: place.goesTo }));
+                setTyped(!p);
+              }}
               autoFocus
-            />
+            >
+              {places.map((p) => <option key={p.id} value={p.id}>{p.name} ({GOES_TO_LABELS[p.goesTo].toLowerCase()})</option>)}
+              <option value="">An account that isn&apos;t in FiatLife</option>
+            </select>
           </div>
-          <div>
-            <label className="label" htmlFor="deposit-bank-name">
-              Bank name
-            </label>
-            <input
-              id="deposit-bank-name"
-              className="input"
-              value={draft.bankName}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, bankName: e.target.value }))
-              }
-              placeholder="Optional"
-            />
-          </div>
+          {here ? null : (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="label" htmlFor="deposit-account-name">Name</label>
+                <input id="deposit-account-name" className="input" value={draft.accountName} onChange={(e) => setDraft((d) => ({ ...d, accountName: e.target.value }))} placeholder="e.g. River" />
+              </div>
+              <div>
+                <label className="label" htmlFor="deposit-kind">What it is</label>
+                <select id="deposit-kind" className="input" value={place.goesTo} onChange={(e) => setDraft((d) => ({ ...d, goesTo: e.target.value as GoesTo }))}>
+                  {(Object.keys(GOES_TO_LABELS) as GoesTo[]).map((k) => <option key={k} value={k}>{GOES_TO_LABELS[k]}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+          {isSaved(place.goesTo) ? <p className="text-xs text-muted">Counts as saved in your budget, and never as money in checking.</p> : null}
 
           <label className="flex items-center gap-2 text-sm text-muted">
             <input
@@ -134,7 +146,8 @@ export function DirectDepositSheet({
           <button
             type="button"
             className="btn-primary"
-            onClick={() => onSave(draft)}
+            disabled={!here && !draft.accountName.trim()}
+            onClick={() => onSave({ ...draft, accountName: here?.name ?? draft.accountName.trim(), goesTo: place.goesTo, accountId: here?.id })}
           >
             Save
           </button>

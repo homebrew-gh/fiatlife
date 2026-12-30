@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
+import { GOES_TO_LABELS, placeOf } from "../../lib/deposits";
 import { formatUsd } from "../../lib/format";
 import {
   PAY_FREQUENCY_LABELS,
@@ -21,6 +22,7 @@ import {
 } from "../../lib/salary";
 import { useSalaryData } from "../../lib/salaryData";
 import { FILING_STATUS_LABELS } from "../../lib/tax";
+import { usePlaces } from "../../lib/useAccounts";
 import { SegmentedControl } from "../ui";
 import { DirectDepositSheet } from "./DirectDepositSheet";
 import { TaxSetupSheet } from "./TaxSetupSheet";
@@ -383,6 +385,7 @@ function DirectDepositsSection({
     null,
   );
 
+  const places = usePlaces();
   const allocationById = new Map(
     allocations.map((a) => [a.deposit.id, a.calculatedAmount]),
   );
@@ -449,8 +452,8 @@ function DirectDepositsSection({
       {hint ? <p className="text-xs text-muted">{hint}</p> : null}
       {sorted.length === 0 ? (
         <p className="text-sm text-muted">
-          Split take-home pay across accounts (percent, fixed amount, or
-          remainder).
+          Say which accounts your pay goes to, such as checking, bitcoin or a
+          brokerage. Each paycheck you log starts with it.
         </p>
       ) : (
         <ul className="space-y-2">
@@ -463,10 +466,10 @@ function DirectDepositsSection({
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-body font-medium truncate">
-                    {d.accountName || "Untitled account"}
+                    {placeOf(d, places).name}
                   </p>
                   <p className="text-xs text-muted truncate">
-                    {[d.bankName, depositSplitLabel(d)]
+                    {[GOES_TO_LABELS[placeOf(d, places).goesTo], d.bankName, depositSplitLabel(d)]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>

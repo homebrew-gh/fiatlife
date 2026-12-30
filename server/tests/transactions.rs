@@ -168,7 +168,8 @@ async fn what_the_server_can_tell_by_itself() {
     x.account(o, "credit-accounts", "visa", json!({"account_type": "CREDIT_CARD"})).await;
     x.account(o, "credit-accounts", "house", json!({"account_type": "MORTGAGE"})).await;
     let set = id(&ts.create(b(o), "home", "paycheck-settings", json!({"name": "Job", "hourly_rate": "40"})).await);
-    ts.create(b(o), "home", "paychecks", json!({"paycheck_settings_id": set, "pay_date": x.date(5), "gross_pay": "3000", "net_pay": "2100.10"})).await;
+    ts.create(b(o), "home", "paychecks", json!({"paycheck_settings_id": set, "pay_date": x.date(5), "gross_pay": "3000", "net_pay": "2100.10",
+        "deposits": [{"id": "r", "accountName": "River", "goesTo": "BITCOIN", "amount": 500}, {"id": "c", "accountName": "Checking", "goesTo": "CHECKING", "amount": 1600.10}]})).await;
     let power = ts.create(b(o), "home", "bills", json!({"name": "Electric", "biller_name": "Duke Energy", "amount": "120", "subcategory": "ELECTRIC", "due_day": 1})).await;
     ts.create(b(o), "home", "bill-payments", json!({"bill_id": id(&power), "paid_date": x.date(6), "amount": "118.20"})).await;
     let n = x.ago(0);
@@ -181,6 +182,8 @@ async fn what_the_server_can_tell_by_itself() {
             x.t("5", 2, "-900", "HOMELENDER MORTGAGE PAYMENT"),
             x.t("6", 2, "-42", "HARDWARE STORE"),
             x.t("7", 9, "15", "INTEREST PAID"),
+            // The part of a split paycheck that this account gets.
+            x.t("14", 5, "1600.10", "WIDGETCO 4410"),
         ]),
         ("sav", n, vec![x.t("8", 4, "250", "DEPOSIT")]),
         ("ira", n, vec![x.t("9", 4, "31", "DIVIDEND")]),
@@ -189,7 +192,7 @@ async fn what_the_server_can_tell_by_itself() {
     ]);
     x.connect(o).await;
     for (what, want) in [
-        ("ONLINE TRANSFER", "TRANSFER"), ("VISA EPAY", "TRANSFER"), ("ACME", "INCOME"), ("DUKE", "UTILITIES"), ("INTEREST", "INCOME"), ("DEPOSIT", "TRANSFER"), ("DIVIDEND", "TRANSFER"),
+        ("ONLINE TRANSFER", "TRANSFER"), ("VISA EPAY", "TRANSFER"), ("ACME", "INCOME"), ("WIDGETCO", "INCOME"), ("DUKE", "UTILITIES"), ("INTEREST", "INCOME"), ("DEPOSIT", "TRANSFER"), ("DIVIDEND", "TRANSFER"),
         ("THANK YOU", "TRANSFER"), ("AUTOPAY", "TRANSFER"), ("PAYMENT RECEIVED", "TRANSFER"),
         // A loan payment is a bill, not a transfer; and equal amounts alone prove nothing.
         ("HOMELENDER", ""), ("STORE REFUND", ""),
@@ -415,6 +418,8 @@ fn month_before(x: &X) -> u64 {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_yes_marks_the_next_ones_paid() {
     let x = X::new();
+    // Each sync moves the clock an hour on, so start at midnight to stay within a day.
+    x.w.ts.advance((DAY - x.w.ts.state.clock.now().unix_timestamp() % DAY) as u64);
     let (o, ts) = (&x.w.owner, &x.w.ts);
     x.account(o, "credit-accounts", "visa", json!({"account_type": "CREDIT_CARD"})).await;
     let bill = x.monthly("Disney+", "13.99", 0).await;

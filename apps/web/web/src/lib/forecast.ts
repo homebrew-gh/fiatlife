@@ -2,6 +2,7 @@
 import { bankAccountType, type BankAccount } from "./bankAccount";
 import { carriedAmount, isCreditOrLoan, isPastDue, upcomingDueDates, type Bill } from "./bill";
 import { billDisplayAmount } from "./dashboard";
+import { placeOf, placesFrom } from "./deposits";
 import { effectiveAmountDue, isRevolvingType, type CreditAccount } from "./creditAccount";
 import { calculatePaycheck, enumeratePaydays, resolvePaydayAnchor, type SalaryConfig } from "./salary";
 
@@ -35,14 +36,11 @@ function addDays(ms: number, n: number): number {
   return d.getTime();
 }
 
-/** What one paycheck adds to checking: all of it, less deposits sent to savings or investments. */
-export function netToChecking(pay: SalaryConfig, checking: BankAccount[] = [], asOf = Date.now()): number {
+/** What one paycheck adds to checking: all of it, less deposits sent anywhere else. */
+export function netToChecking(pay: SalaryConfig, accounts: BankAccount[] = [], asOf = Date.now()): number {
   const calc = calculatePaycheck({ ...pay, overtimeHours: 0 }, asOf);
-  const names = new Set(checking.map((a) => a.name.trim().toLowerCase()));
-  const elsewhere = calc.depositAllocations
-    .filter(({ deposit }) => !names.has(deposit.accountName.trim().toLowerCase()))
-    .filter(({ deposit }) => /sav|invest|retire|broker|ira|401|hsa/i.test(`${deposit.accountType ?? ""} ${deposit.accountName}`))
-    .reduce((sum, a) => sum + a.calculatedAmount, 0);
+  const places = placesFrom(accounts);
+  const elsewhere = calc.depositAllocations.filter((a) => placeOf(a.deposit, places).goesTo !== "CHECKING").reduce((sum, a) => sum + a.calculatedAmount, 0);
   return Math.max(0, calc.netPay - elsewhere);
 }
 
@@ -76,7 +74,7 @@ export function buildForecast(input: {
   const events: ForecastEvent[] = [];
 
   for (const { name, pay } of input.pays) {
-    const amount = netToChecking(pay, checking, now);
+    const amount = netToChecking(pay, input.bankAccounts, now);
     if (amount <= 0) continue;
     for (const date of upcomingPaydays(pay, until, now)) {
       events.push({ date: startOfDay(date), label: name ? `${name}'s paycheck` : "Paycheck", amount, kind: "pay" });

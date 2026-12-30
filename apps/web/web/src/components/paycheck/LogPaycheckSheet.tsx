@@ -6,6 +6,7 @@ import {
   todayDateInputValue,
 } from "../../lib/dateInput";
 import { closedYearOf } from "../../lib/taxYears";
+import { matchUsual, unassigned } from "../../lib/deposits";
 import { formatUsd } from "../../lib/format";
 import { downloadFile, uploadFile } from "../../lib/files";
 import { ApiError } from "../../lib/api";
@@ -20,6 +21,8 @@ import {
   type PaycheckLogEntry,
   type SalaryConfig,
 } from "../../lib/salary";
+import { usePlaces } from "../../lib/useAccounts";
+import { depositsFrom, DepositSplit, openSplit, type Split } from "./DepositSplit";
 
 type LineKind = "earning" | "tax" | "preTax" | "postTax" | "employer";
 
@@ -139,6 +142,15 @@ export function LogPaycheckSheet({
   const totalPre = sumLines(preTax);
   const totalPost = sumLines(postTax);
   const net = gross - totalTaxes - totalPre - totalPost;
+  const places = usePlaces();
+  const usual = config.directDeposits;
+  const [split, setSplit] = useState<Split>(() => {
+    const had = editing?.deposits ?? [];
+    if (had.length > 0) return openSplit(review ? matchUsual(had, usual, places) : had, usual, editing!.netPay);
+    // A paycheck logged before this was asked says nothing, rather than guess.
+    return editing && !review ? null : "usual";
+  });
+  const deposits = depositsFrom(split, usual, net);
 
   if (!open) return null;
 
@@ -223,6 +235,10 @@ export function LogPaycheckSheet({
       setError("Add at least one earnings line.");
       return;
     }
+    if (deposits.length > 0 && unassigned(deposits, net) < -0.004) {
+      setError("The deposits come to more than your take-home.");
+      return;
+    }
     const clean = (lines: PaycheckLineItem[]) =>
       lines
         .map((l) => ({
@@ -248,6 +264,7 @@ export function LogPaycheckSheet({
       preTaxDeductions: clean(preTax),
       postTaxDeductions: clean(postTax),
       employerContributions: clean(employer),
+      deposits: deposits.filter((d) => d.amount > 0),
       attachmentHash: attachmentHash || undefined,
       attachmentLabel: attachmentLabel || undefined,
     };
@@ -389,6 +406,7 @@ export function LogPaycheckSheet({
             kind="employer"
             addLabel="401(k) match"
           />
+          <DepositSplit split={split} usual={usual} places={places} net={net} onChange={setSplit} />
 
           <div>
             <label className="label" htmlFor="log-notes">

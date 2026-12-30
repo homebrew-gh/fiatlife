@@ -581,6 +581,14 @@ private fun VariableBudgetCard(
                     modifier = Modifier.weight(1f)
                 )
             }
+            if (row.pay > 0) {
+                Text(
+                    "${row.pay.formatCurrency()} came straight from your pay",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
             BudgetProgress(row)
         }
     }

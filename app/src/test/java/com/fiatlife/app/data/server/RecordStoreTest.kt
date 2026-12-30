@@ -67,6 +67,25 @@ class RecordStoreTest {
         sam.sent.clear(); sam.store.save(RecordTypes.BILL, sam.bill()); sam.sync(); assertEquals(emptyList<String>(), sam.sent)
     }
 
+    @Test fun `where a paycheck went names the account on both phones, even one made just before`() = runBlocking<Unit> {
+        val wallet = BitcoinWallet(id(), "River", 5)
+        val split = listOf(DirectDeposit("r", "River", amount = 500.0, goesTo = "BITCOIN", accountId = wallet.id))
+        val log = listOf(PaycheckLogEntry("pay-1", day("2026-11-27"), 3200.0, 2400.0, deposits = listOf(PaycheckDeposit("r", "River", 500.0, "BITCOIN", wallet.id))), PaycheckLogEntry("pay-2", day("2026-11-13"), 3200.0, 2400.0))
+        sam.store.save(RecordTypes.BTC_WALLET, wallet); sam.sync()
+        sam.store.save(RecordTypes.PAYCHECK_SETTINGS, SalaryConfig(id = id(), hourlyRate = 40.0, directDeposits = split, paycheckLog = log))
+        both()
+        assertEquals(emptyMap<Key, Edit>(), sam.waiting)
+        val theirs = alex.store.all<BitcoinWallet>(RecordTypes.BTC_WALLET).single().id
+        val pay = alex.store.all<SalaryConfig>(RecordTypes.PAYCHECK_SETTINGS).single()
+        assertNotEquals(wallet.id, theirs)
+        assertEquals(theirs, pay.directDeposits.single().accountId)
+        assertEquals(listOf(theirs), pay.paycheckLog.first { it.id == "pay-1" }.deposits.orEmpty().map { it.accountId })
+        val mine = sam.store.all<SalaryConfig>(RecordTypes.PAYCHECK_SETTINGS).single()
+        assertEquals("the phone that made it keeps its own ids", listOf(wallet.id, wallet.id), listOf(mine.directDeposits.single().accountId, mine.paycheckLog.first { it.id == "pay-1" }.deposits!!.single().accountId))
+        assertFalse(pay.paycheckLog.first { it.id == "pay-2" }.depositsRecorded)
+        sam.sent.clear(); sam.store.save(RecordTypes.PAYCHECK_SETTINGS, mine, mine); sam.sync(); assertEquals(emptyList<String>(), sam.sent)
+    }
+
     @Test fun `a wallet that follows NoMoXcel keeps its amount and says where it is from`() = runBlocking<Unit> {
         val ref = "nomoxcel:wallet:" + id()
         val coins = StandIn { _, key ->

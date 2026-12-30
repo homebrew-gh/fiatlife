@@ -327,10 +327,19 @@ pub fn settle(tx: &Transaction<'_>, household: &str) -> rusqlite::Result<()> {
         .prepare("SELECT id, bill_id, paid_date, amount FROM bill_payments WHERE household_id = ?1 AND deleted_utc IS NULL ORDER BY paid_date, id")?
         .query_map([household], |r| Ok(Payment { id: r.get(0)?, bill: r.get(1)?, date: r.get(2)?, amount: money(&r.get::<_, String>(3)?).unwrap_or(0) }))?
         .collect::<Result<_, _>>()?;
-    let pay: Vec<(String, String, i128)> = tx
+    let mut pay: Vec<(String, String, i128)> = tx
         .prepare("SELECT owner_user_id, pay_date, net_pay FROM paychecks WHERE household_id = ?1 AND deleted_utc IS NULL")?
         .query_map([household], |r| Ok((r.get(0)?, r.get(1)?, money(&r.get::<_, String>(2)?).unwrap_or(0))))?
         .collect::<Result<_, _>>()?;
+    // A split paycheck reaches each account as its own part.
+    let parts: Vec<(String, String, f64)> = tx
+        .prepare(
+            "SELECT p.owner_user_id, p.pay_date, CAST(json_extract(d.value, '$.amount') AS REAL) FROM paychecks p, json_each(p.deposits_json) d
+             WHERE p.household_id = ?1 AND p.deleted_utc IS NULL AND json_valid(p.deposits_json) AND d.type = 'object' AND json_extract(d.value, '$.amount') > 0",
+        )?
+        .query_map([household], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    pay.extend(parts.into_iter().filter_map(|(who, day, amount)| Some((who, day, money(&format!("{amount:.2}"))?))));
 
     let moved = transfers(&list, &places);
     let live: HashSet<&str> = payments.iter().map(|p| p.id.as_str()).collect();
