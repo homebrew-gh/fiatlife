@@ -2546,7 +2546,7 @@ private fun FederalTaxReturnSection(
         Text(
             text = "W-2 estimate for $filingLabel using $tableYear federal brackets and the " +
                     "standard deduction" +
-                    (if (tableYear != year) " ($year figures aren't published yet)" else "") +
+                    (if (tableYear != year) " ($year figures aren't in the app yet)" else "") +
                     ". Excludes credits (child tax credit, etc.), other income, and itemized deductions.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant

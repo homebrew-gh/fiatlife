@@ -36,8 +36,12 @@ class PaycheckTaxTest {
             FederalTaxTables.calculateTax(200_000.0, FilingStatus.MARRIED_FILING_JOINTLY, 2026)
         )
         assertMoney(15_750.0, FederalTaxTables.standardDeduction(FilingStatus.SINGLE, 2025))
-        assertMoney(16_100.0, FederalTaxTables.standardDeduction(FilingStatus.SINGLE, 2030))
+        assertMoney(16_600.0, FederalTaxTables.standardDeduction(FilingStatus.SINGLE, 2030))
         assertMoney(184_500.0, FederalTaxTables.socialSecurityWageBase(2026))
+        assertMoney(1_280.0 + 4_707.0 + 0.22 * (100_000.0 - 52_025.0), FederalTaxTables.calculateTax(100_000.0, FilingStatus.SINGLE, 2027))
+        assertMoney(1_825.0 + 6_168.0 + 0.22 * (100_000.0 - 69_650.0), FederalTaxTables.calculateTax(100_000.0, FilingStatus.HEAD_OF_HOUSEHOLD, 2027))
+        assertMoney(33_200.0, FederalTaxTables.standardDeduction(FilingStatus.MARRIED_FILING_JOINTLY, 2027))
+        assertMoney(192_300.0, FederalTaxTables.socialSecurityWageBase(2027))
     }
 
     @Test
@@ -141,5 +145,58 @@ class PaycheckTaxTest {
         val annual = PaycheckCalculator.calculateAnnual(rich, 0.0, 2026)
         val ex = SalarySummary.extrapolateAnnualFromLogs(rich, calc, annual, 2026, asOf = asOf)
         assertMoney(184_500 * 0.062, ex.taxes.first { it.label == "Social Security" }.amount)
+    }
+
+    private fun check(day: Long, gross: Double) = PaycheckLogEntry(
+        id = "c$day", payDate = day, grossPay = gross, netPay = gross * 0.75, totalTaxes = gross * 0.2,
+        earnings = listOf(PaycheckLineItem("e", "Regular", gross, 80.0))
+    )
+
+    /** 2026 at $3,000 a paycheck, $3,200 from July. Paydays run on into 2027. */
+    private fun raisedIn2026(vararg later: PaycheckLogEntry): SalaryConfig {
+        val logs = (0 until 26).map { i ->
+            val day = date(2026, Calendar.JANUARY, 9 + i * 14)
+            check(day, if (day < date(2026, Calendar.JULY, 1)) 3_000.0 else 3_200.0)
+        }
+        return SalarySummary.applyInferredPayRatesForAllLogYears(
+            SalaryConfig(
+                hourlyRate = 37.5, standardHoursPerPeriod = 80.0,
+                firstPaydayOfYearMillis = date(2026, Calendar.JANUARY, 9), paycheckLog = logs + later
+            )
+        )
+    }
+
+    private fun yearEndGross(config: SalaryConfig, asOf: Long): Double =
+        SalarySummary.summarize(
+            config, PaycheckCalculator.calculate(config, asOf),
+            PaycheckCalculator.calculateAnnual(config, 0.0, 2027), 2027, asOf
+        ).annualExtrapolation.annualGrossPay
+
+    @Test
+    fun aRaiseOnAYearsFirstPaycheckCounts() {
+        val first = date(2027, Calendar.JANUARY, 8)
+        val config = raisedIn2026(check(first, 3_400.0))
+        assertMoney(3_400.0, PaycheckCalculator.calculate(config, first).grossPay)
+        assertMoney(26 * 3_400.0, yearEndGross(config, first))
+        assertEquals(1, SalarySummary.inferPayRatesFromLogs(config, 2027).raises.size)
+
+        val same = raisedIn2026(check(first, 3_200.0))
+        assertEquals(0, SalarySummary.inferPayRatesFromLogs(same, 2027).raises.size)
+        assertMoney(26 * 3_200.0, yearEndGross(same, first))
+    }
+
+    @Test
+    fun aRaiseEnteredAheadCountsFromItsDay() {
+        val first = date(2027, Calendar.JANUARY, 8)
+        val config = raisedIn2026(check(first, 3_200.0)).let {
+            it.copy(
+                payRateHistory = it.payRateHistory + PayRateChange(
+                    id = "march", effectiveDate = date(2027, Calendar.MARCH, 5),
+                    payType = PayType.HOURLY, hourlyRate = 42.5
+                )
+            )
+        }
+        assertMoney(3_200.0, PaycheckCalculator.calculate(config, first).grossPay)
+        assertMoney(4 * 3_200.0 + 22 * 3_400.0, yearEndGross(config, first))
     }
 }

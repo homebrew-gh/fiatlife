@@ -346,7 +346,7 @@ export type AnnualExtrapolationOptions = {
   asOf?: number;
 };
 
-/** Full-year projection from logged YTD actuals + latest pay rate for remaining periods. */
+/** Full-year projection from logged YTD actuals + the pay rate in effect for each paycheck to come. */
 export type AnnualExtrapolation = {
   source: "logged" | "estimated";
   basedOnPaychecks: number;
@@ -915,6 +915,26 @@ export function scheduledPaychecksInYear(
   return counted > 0 ? counted : PERIODS_PER_YEAR[config.payFrequency];
 }
 
+/** The days of the paychecks still to be received in [year], when paydays can be worked out. */
+function remainingPaydays(
+  config: SalaryConfig,
+  year: number,
+  asOf: number,
+): { future: number[]; unlogged: number[] } | null {
+  const anchor = canDetectMissingPaychecks(config, year)
+    ? resolvePaydayAnchor(config, year, asOf)
+    : null;
+  if (anchor == null) return null;
+  const from = Math.max(yearStart(year), addDays(startOfDay(asOf), 1));
+  return {
+    future:
+      from > yearEnd(year)
+        ? []
+        : enumeratePaydays(anchor, config.payFrequency, from, yearEnd(year)),
+    unlogged: missingPaydaysForYear(config, year, asOf),
+  };
+}
+
 /**
  * Paychecks still to be received in [year]: scheduled paydays after [asOf] plus
  * past paydays that were never logged (they still arrive, just not in the log).
@@ -924,16 +944,9 @@ export function remainingPaychecksForYear(
   year: number,
   asOf = Date.now(),
 ): { future: number; unlogged: number } {
-  const anchor = canDetectMissingPaychecks(config, year)
-    ? resolvePaydayAnchor(config, year, asOf)
-    : null;
-  if (anchor != null) {
-    const from = Math.max(yearStart(year), addDays(startOfDay(asOf), 1));
-    const future =
-      from > yearEnd(year)
-        ? 0
-        : enumeratePaydays(anchor, config.payFrequency, from, yearEnd(year)).length;
-    return { future, unlogged: missingPaydaysForYear(config, year, asOf).length };
+  const days = remainingPaydays(config, year, asOf);
+  if (days) {
+    return { future: days.future.length, unlogged: days.unlogged.length };
   }
   const scheduledYtd = scheduledPaychecksYtd(config, year, asOf);
   return {
@@ -1030,6 +1043,16 @@ function impliedRateFromRegularGross(
   };
 }
 
+/** The highest regular pay in the last year before [year] with paychecks. */
+function highestRegularBefore(config: SalaryConfig, year: number): number | null {
+  const earlier = payRateYearsInLog(config.paycheckLog ?? []).filter((y) => y < year);
+  if (earlier.length === 0) return null;
+  const amounts = logsForYear(config, Math.max(...earlier)).flatMap(
+    (log) => regularGrossFromLog(log, config)?.regularGross ?? [],
+  );
+  return amounts.length > 0 ? Math.max(...amounts) : null;
+}
+
 /** Detect starting pay and raises from logged paycheck regular earnings for a year. */
 export function inferPayRatesFromLogs(
   config: SalaryConfig,
@@ -1043,6 +1066,8 @@ export function inferPayRatesFromLogs(
   }
 
   let previousRegular: number | null = null;
+  // The year before's pay, so a raise on the first paycheck of a year counts as one.
+  const lastYearRegular = highestRegularBefore(config, year);
   let startingRate: InferredStartingPay | null = null;
   const raises: InferredPayRateRaise[] = [];
 
@@ -1059,6 +1084,7 @@ export function inferPayRatesFromLogs(
       standardHours,
     );
 
+    const isFirst: boolean = previousRegular == null;
     if (previousRegular == null) {
       startingRate = {
         effectiveDate: log.payDate,
@@ -1068,8 +1094,7 @@ export function inferPayRatesFromLogs(
         annualSalary: implied.annualSalary,
         standardHoursPerPeriod: standardHours,
       };
-      previousRegular = regularGross;
-      continue;
+      previousRegular = lastYearRegular ?? regularGross;
     }
 
     if (regularGross > previousRegular + 0.01) {
@@ -1091,8 +1116,8 @@ export function inferPayRatesFromLogs(
         previousRegularGross: previousRegular,
         newRegularGross: regularGross,
       });
-      previousRegular = regularGross;
     }
+    previousRegular = isFirst ? regularGross : Math.max(previousRegular, regularGross);
   }
 
   return { startingRate, raises };
@@ -1743,32 +1768,27 @@ export function extrapolateAnnualFromLogs(
   const remaining = future + unlogged;
   const n = logs.length;
   const latest = logs[logs.length - 1];
-  const rate = effectiveRateAt(config, latest.payDate);
   const ytdNet = logs.reduce((s, e) => s + e.netPay, 0);
   const ytdOTHours = logs.reduce((s, e) => s + entryOvertimeHours(e), 0);
   const avgOTPerPaycheck = n > 0 ? ytdOTHours / n : 0;
   const forwardOT = projectOvertimeForward ? avgOTPerPaycheck : 0;
   const otMultiplier = impliedOvertimeMultiplier(logs) ?? config.overtimeMultiplier;
 
-  const forwardConfig: SalaryConfig = {
-    ...config,
-    payType: rate.payType,
-    hourlyRate: rate.hourlyRate,
-    annualSalary: rate.annualSalary,
-    standardHoursPerPeriod: rate.standardHoursPerPeriod,
-    overtimeHours: forwardOT,
-    overtimeMultiplier: otMultiplier,
-  };
-  const forwardPerPaycheck = calculatePaycheck(
-    forwardConfig,
-    Math.min(Math.max(asOf, latest.payDate), yearEnd(year)),
-  );
-  const modelBreakdown = forwardBreakdownFromCalc(
-    forwardPerPaycheck,
-    forwardOT,
-    config,
-  );
-  const forwardGross = forwardPerPaycheck.grossPay;
+  // Paychecks to come, grouped by the rate they'll be paid at: a raise entered ahead counts from its day.
+  const days = remainingPaydays(config, year, asOf);
+  const paidAt = days
+    ? [...days.unlogged, ...days.future].map((day) => Math.max(day, latest.payDate))
+    : new Array<number>(remaining).fill(
+        Math.min(Math.max(asOf, latest.payDate), yearEnd(year)),
+      );
+  const byRate = new Map<string, { rate: EffectiveRate; when: number; count: number }>();
+  for (const when of paidAt) {
+    const rate = effectiveRateAt(config, when);
+    const key = JSON.stringify(rate);
+    const group = byRate.get(key);
+    if (group) group.count++;
+    else byRate.set(key, { rate, when, count: 1 });
+  }
 
   const stubs = recentStubs(logs);
   const stubEarnings = stubs.flatMap((e) => e.earnings ?? []);
@@ -1777,29 +1797,46 @@ export function extrapolateAnnualFromLogs(
   const regularLabel =
     stubEarnings.find((l) => REGULAR_LABEL.test(l.label) && !OVERTIME_LABEL.test(l.label))
       ?.label ?? "Regular";
-  const fromStubs = (
-    lines: (e: PaycheckLogEntry) => PaycheckLineItem[],
-    fallback: YtdBreakdownLine[],
-  ): YtdBreakdownLine[] =>
-    lineRates(stubs, lines)?.map((r) => ({ label: r.label, amount: r.rate * forwardGross })) ??
-    fallback;
-
-  const forwardEarnings = modelBreakdown.earnings.map((line) => ({
-    ...line,
-    label: line.label === "Overtime" ? overtimeLabel : regularLabel,
-  }));
-  const forwardTaxes = scaleBreakdownForRemaining(
-    fromStubs(entryTaxes, modelBreakdown.taxes),
-    remaining,
-  );
-  const forwardPreTax = scaleBreakdownForRemaining(
-    fromStubs(entryPreTax, modelBreakdown.preTaxDeductions),
-    remaining,
-  );
-  const forwardPostTax = scaleBreakdownForRemaining(
-    fromStubs(entryPostTax, modelBreakdown.postTaxDeductions),
-    remaining,
-  );
+  const forward = [...byRate.values()].map(({ rate, when, count }) => {
+    const one = calculatePaycheck(
+      {
+        ...config,
+        ...rate,
+        payRateHistory: [],
+        overtimeHours: forwardOT,
+        overtimeMultiplier: otMultiplier,
+      },
+      when,
+    );
+    const model = forwardBreakdownFromCalc(one, forwardOT, config);
+    const scaled = (
+      lines: (e: PaycheckLogEntry) => PaycheckLineItem[],
+      fallback: YtdBreakdownLine[],
+    ) =>
+      scaleBreakdownForRemaining(
+        lineRates(stubs, lines)?.map((r) => ({
+          label: r.label,
+          amount: r.rate * one.grossPay,
+        })) ?? fallback,
+        count,
+      );
+    return {
+      gross: one.grossPay * count,
+      earnings: scaleBreakdownForRemaining(
+        model.earnings.map((line) => ({
+          ...line,
+          label: line.label === "Overtime" ? overtimeLabel : regularLabel,
+        })),
+        count,
+      ),
+      taxes: scaled(entryTaxes, model.taxes),
+      preTax: scaled(entryPreTax, model.preTaxDeductions),
+      postTax: scaled(entryPostTax, model.postTaxDeductions),
+    };
+  });
+  const forwardTaxes = mergeBreakdownLineGroups(forward.map((f) => f.taxes));
+  const forwardPreTax = mergeBreakdownLineGroups(forward.map((f) => f.preTax));
+  const forwardPostTax = mergeBreakdownLineGroups(forward.map((f) => f.postTax));
 
   const ytdTaxLines = mergeLines(logs.map(entryTaxes));
   const ssRate =
@@ -1824,7 +1861,7 @@ export function extrapolateAnnualFromLogs(
   const total = (lines: YtdBreakdownLine[]) => lines.reduce((s, l) => s + l.amount, 0);
   const earnings = mergeBreakdownLineGroups([
     mergeLines(logs.map(entryEarnings)),
-    scaleBreakdownForRemaining(forwardEarnings, remaining),
+    ...forward.map((f) => f.earnings),
   ]);
   const taxes = mergeBreakdownLineGroups([ytdTaxLines, forwardTaxes]);
   const preTaxDeductions = mergeBreakdownLineGroups([
@@ -1836,7 +1873,7 @@ export function extrapolateAnnualFromLogs(
     forwardPostTax,
   ]);
 
-  const forwardGrossTotal = forwardGross * remaining;
+  const forwardGrossTotal = forward.reduce((s, f) => s + f.gross, 0);
   const annualGrossPay = logs.reduce((s, e) => s + e.grossPay, 0) + forwardGrossTotal;
   const annualTotalTaxes = total(taxes);
   const annualPreTaxDeductions = total(preTaxDeductions);

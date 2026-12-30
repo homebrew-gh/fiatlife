@@ -32,6 +32,7 @@ type TaxYearTable = {
 /**
  * 2025: IRS Rev. Proc. 2024-40 brackets; standard deduction as raised by the
  * One Big Beautiful Bill Act (P.L. 119-21). 2026: IRS Rev. Proc. 2025-32.
+ * 2027: IRS Rev. Proc. 2026-35.
  * Social Security wage bases from SSA.
  */
 const TAX_YEARS: Record<number, TaxYearTable> = {
@@ -64,6 +65,21 @@ const TAX_YEARS: Record<number, TaxYearTable> = {
       HEAD_OF_HOUSEHOLD: 24_150,
     },
     socialSecurityWageBase: 184_500,
+  },
+  2027: {
+    bracketTops: {
+      SINGLE: [12_800, 52_025, 109_125, 208_325, 264_550, 661_375],
+      MARRIED_FILING_JOINTLY: [25_600, 104_050, 218_250, 416_650, 529_100, 793_650],
+      MARRIED_FILING_SEPARATELY: [12_800, 52_025, 109_125, 208_325, 264_550, 396_825],
+      HEAD_OF_HOUSEHOLD: [18_250, 69_650, 109_100, 208_300, 264_550, 661_350],
+    },
+    standardDeduction: {
+      SINGLE: 16_600,
+      MARRIED_FILING_JOINTLY: 33_200,
+      MARRIED_FILING_SEPARATELY: 16_600,
+      HEAD_OF_HOUSEHOLD: 24_925,
+    },
+    socialSecurityWageBase: 192_300,
   },
 };
 
