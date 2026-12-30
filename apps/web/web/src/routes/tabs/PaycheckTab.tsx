@@ -385,7 +385,7 @@ function WhatIf({ config, now, className }: { config: SalaryConfig; now: number;
   return (
     <Panel title="What if" note="Nothing here is saved." right={changed ? <button type="button" className="text-sm text-accent hover:underline" onClick={() => setTrial({})}>Reset</button> : null} className={className}>
       <Slider id="try-rate" label={salaried ? "Salary" : "Hourly rate"} text={formatUsd(trial.rate ?? pay)} value={trial.rate ?? pay} min={low} max={high} step={step} onChange={(n) => setTrial((t) => ({ ...t, rate: n }))} />
-      {paysOvertime ? <Slider id="try-overtime" label="Overtime a paycheck" text={`${overtime} hours at ${config.overtimeMultiplier}×`} value={overtime} max={Math.max(40, config.overtimeHours)} step={1} onChange={(n) => setTrial((t) => ({ ...t, overtime: n }))} /> : null}
+      {paysOvertime ? <Slider id="try-overtime" label="Overtime a paycheck" text={`${overtime} h at ${config.overtimeMultiplier}×`} value={overtime} max={Math.max(40, config.overtimeHours)} step={1} onChange={(n) => setTrial((t) => ({ ...t, overtime: n }))} /> : null}
       <Slider id="try-401k" label="Pre-tax 401(k)" text={percent(trial.preTax401k ?? preTax)} value={trial.preTax401k ?? preTax} max={Math.max(25, Math.ceil(preTax))} step={0.5} onChange={(n) => setTrial((t) => ({ ...t, preTax401k: n }))} />
       <Slider id="try-roth" label="Roth 401(k)" text={percent(trial.afterTax401k ?? afterTax)} value={trial.afterTax401k ?? afterTax} max={Math.max(25, Math.ceil(afterTax))} step={0.5} onChange={(n) => setTrial((t) => ({ ...t, afterTax401k: n }))} />
       <StatList
