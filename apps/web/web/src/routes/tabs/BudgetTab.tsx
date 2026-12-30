@@ -150,6 +150,8 @@ export function BudgetTab({ header, hint }: { header?: ReactNode; hint?: ReactNo
   const { summary, missing, people } = useHouseholdBudget();
   const together = people.length > 1;
   const colorForKey = (key: string) => CATEGORY_COLORS[key] ?? paletteColor(Object.keys(CATEGORY_COLORS).length + summary.personalRows.findIndex((r) => r.key === key));
+  /** Set by the empty screen's button, to show the targets before there is one. */
+  const [starting, setStarting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [chartMetric, setChartMetric] = useState<"actual" | "target">("actual");
 
@@ -199,9 +201,10 @@ export function BudgetTab({ header, hint }: { header?: ReactNode; hint?: ReactNo
 
   const isLoading = loading || billsLoading || salary.loading;
   const hasAnything =
+    starting ||
     together ||
     summary.takeHome > 0 ||
-    summary.billRows.length > 0 ||
+    summary.totalBillActual > 0 ||
     summary.totalTarget > 0 ||
     summary.totalVariableActual > 0;
 
@@ -224,22 +227,7 @@ export function BudgetTab({ header, hint }: { header?: ReactNode; hint?: ReactNo
       {isLoading ? <p className="text-sm text-muted">Loading budget…</p> : null}
 
       {!isLoading && !hasAnything ? (
-        <EmptyState
-          title="Start budgeting"
-          description={
-            <>
-              Set up your{" "}
-              <Link to="/app/paycheck" className="text-accent underline">
-                paycheck
-              </Link>{" "}
-              and{" "}
-              <Link to="/app/bills" className="text-accent underline">
-                bills
-              </Link>
-              , then set targets below to start budgeting.
-            </>
-          }
-        />
+        <EmptyState title="No budget yet" description="Set what you want to spend each month." action={<button type="button" className="btn-primary" onClick={() => setStarting(true)}>Set a target</button>} />
       ) : null}
 
       {!isLoading && hasAnything ? (

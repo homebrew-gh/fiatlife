@@ -6,6 +6,7 @@ const dict = {
   'The FiatLife web UI is ready': 2,
   'The FiatLife web UI is not ready': 3,
   'FiatLife web interface': 4,
+  'Create your account before starting FiatLife.': 5,
 } as const
 
 export type I18nKey = keyof typeof dict

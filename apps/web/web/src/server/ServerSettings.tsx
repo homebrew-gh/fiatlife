@@ -1,20 +1,26 @@
 /** Settings on FiatLife's own server. */
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { AccountsSection } from "../components/settings/AccountsSection";
 import { SimpleFinSection } from "../components/settings/SimpleFinSection";
+import { useAppSettingsData } from "../lib/appSettingsData";
 import { useBankAccountsData } from "../lib/bankAccountsData";
+import { FRESH, GETTING_STARTED } from "../lib/gettingStarted";
 import * as session from "../lib/server/session";
 import type { ImportReport, Invitation } from "../lib/server/session";
 import { AgentKeysSection } from "./AgentKeysSection";
 import { ConnectedAppsSection } from "./ConnectedAppsSection";
 import { ActionForm, Field } from "./forms";
 import { NostrKeysSection } from "./NostrKeysSection";
+import { PasswordSection } from "./PasswordSection";
 import { useHousehold, useSession } from "./SessionContext";
 
 export function ServerSettings() {
   const { household } = useHousehold();
   const { accounts } = useBankAccountsData();
   const owner = household.role === "owner";
+  // A new password ends the keys these two list.
+  const [changed, setChanged] = useState(0);
   return (
     <div className="mx-auto w-full max-w-lg space-y-6">
       <div>
@@ -25,10 +31,12 @@ export function ServerSettings() {
       <SimpleFinSection accounts={accounts} />
       <HouseholdSection />
       <SharingSection />
+      <PasswordSection onChanged={() => setChanged((n) => n + 1)} />
       <NostrKeysSection />
-      <AgentKeysSection />
-      <ConnectedAppsSection />
+      <AgentKeysSection key={`agents-${changed}`} />
+      <ConnectedAppsSection key={`apps-${changed}`} />
       {owner ? <ImportSection /> : null}
+      {household.role !== "reader" ? <ShowGettingStarted /> : null}
       <section className="card p-5 space-y-2">
         <h2 className="font-medium text-body">Data & Privacy</h2>
         <p className="text-sm text-muted">
@@ -36,6 +44,23 @@ export function ServerSettings() {
         </p>
       </section>
     </div>
+  );
+}
+
+/** Brings the card on Home back, with nothing ticked but what is there. */
+function ShowGettingStarted() {
+  const { changeFlag, saving, loading } = useAppSettingsData();
+  const navigate = useNavigate();
+  return (
+    <section className="card p-5 space-y-3">
+      <div>
+        <h2 className="font-medium text-body">Getting started</h2>
+        <p className="text-sm text-muted mt-1">The first steps, with how to connect a phone and make a backup.</p>
+      </div>
+      <button type="button" className="btn-ghost text-sm" disabled={saving || loading} onClick={() => void changeFlag(GETTING_STARTED, () => JSON.stringify(FRESH)).then(() => navigate("/app"), () => {})}>
+        Show on Home
+      </button>
+    </section>
   );
 }
 

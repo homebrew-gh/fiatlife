@@ -5,6 +5,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip19, nip44, SimplePoo
 import { useWebSocketImplementation } from "nostr-tools/pool";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
+import { send } from "../src/lib/server/http";
 import * as session from "../src/lib/server/session";
 import { withBunker, type Signer } from "../src/lib/server/signers";
 import { startRelay } from "./relay";
@@ -30,6 +31,26 @@ afterEach(() => {
 describe("signing in", () => {
   it("nobody is signed in at first", async () => {
     await expect(session.profile()).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("a new password signs out everything else, agent keys too, and leaves this browser in", async () => {
+    await session.signInWithPassword("sam", PASSWORD);
+    await send("/auth/tokens", { json: { kind: "mcp", label: "Budget agent", scopes: ["read"], households: ["home"], allowed_visibilities: ["household"] } });
+    const phone = server.browser();
+    const json = { "Content-Type": "application/json" };
+    await phone("/api/v1/auth/login", { method: "POST", headers: json, body: JSON.stringify({ username: "sam", password: PASSWORD, remember_device: true }) });
+    await expect(session.changePassword("not the password", "a new made-up one")).rejects.toThrow("That password is not right.");
+    expect((await phone("/api/v1/me/profile")).status).toBe(200);
+
+    await session.changePassword(PASSWORD, "a new made-up one");
+    expect(await session.profile()).toMatchObject({ username: "sam" });
+    expect((await phone("/api/v1/me/profile")).status).toBe(401);
+    const { tokens } = await send<{ tokens: { kind: string }[] }>("/auth/tokens");
+    expect(tokens.filter((t) => t.kind === "mcp")).toEqual([]);
+
+    await session.signOut();
+    await expect(session.signInWithPassword("sam", PASSWORD)).rejects.toThrow("not right");
+    await session.signInWithPassword("sam", "a new made-up one");
   });
 
   it("with a Nostr key the account has", async () => {

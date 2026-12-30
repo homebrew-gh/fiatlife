@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import { BitcoinWalletSheet } from "../components/bitcoin/BitcoinWalletSheet";
 import { NomoxcelWallets } from "../components/bitcoin/NomoxcelWallets";
@@ -10,7 +10,7 @@ import { UpdateBalanceSheet } from "../components/debt/UpdateBalanceSheet";
 import { NetWorthChart } from "../components/networth/NetWorthChart";
 import { PhysicalCashSheet } from "../components/networth/PhysicalCashSheet";
 import { BankAccountEditor } from "../components/settings/BankAccountEditor";
-import { DataTable, ErrorBanner, PageHeader, Panel, SegmentedControl } from "../components/ui";
+import { DataTable, EmptyState, ErrorBanner, PageHeader, Panel, SegmentedControl } from "../components/ui";
 import { BANK_ACCOUNT_TYPE_LABELS, bankAccountType, isCashAccount, type BankAccount } from "../lib/bankAccount";
 import { isPastDue } from "../lib/bill";
 import { useBillsData } from "../lib/billsData";
@@ -64,7 +64,12 @@ export function AccountsRoute() {
   const goals = useGoalsData();
   const banks = useSimpleFinData();
   const [range, setRange] = useState<Range>("365");
-  const [editing, setEditing] = useState<Editing | null>(null);
+  // The debt plan's button comes here with the form for a card or loan open.
+  const asked = (useLocation().state as { add?: string } | null)?.add === "debt";
+  const [editing, setEditing] = useState<Editing | null>(asked ? { kind: "debt" } : null);
+  useEffect(() => {
+    if (asked) navigate(".", { replace: true, state: null });
+  }, [asked, navigate]);
   const [refreshing, setRefreshing] = useState(false);
   const close = () => setEditing(null);
 
@@ -101,6 +106,8 @@ export function AccountsRoute() {
   const owed = useMemo(() => [...debts].sort((a, b) => b.currentBalance - a.currentBalance), [debts]);
   const invested = bankAccounts.filter((a) => !isCashAccount(a) && a.balance != null);
 
+  const none = !accounts.loading && !accounts.error && owned.length === 0 && owed.length === 0;
+
   const onRefresh = async () => {
     setRefreshing(true);
     try {
@@ -119,7 +126,13 @@ export function AccountsRoute() {
       {accounts.error ? <ErrorBanner message={accounts.error} /> : null}
       {banks.error ? <ErrorBanner message={banks.error} /> : null}
 
-      <div className="grid gap-5 lg:grid-cols-12">
+      {none ? (
+        <>
+          <EmptyState title="No accounts yet" description="Add what you own and what you owe." action={<AddMenu label="Add an account" className="inline-block" onPick={setEditing} />} />
+          <NomoxcelWallets wallets={btc.wallets} onChanged={btc.reload} />
+        </>
+      ) : null}
+      {none ? null : <div className="grid gap-5 lg:grid-cols-12">
         <Panel
           title="Net worth"
           className="lg:col-span-8"
@@ -223,7 +236,7 @@ export function AccountsRoute() {
             </DataTable>
           ) : null}
         </Panel>
-      </div>
+      </div>}
 
       <BankAccountEditor account={editing?.kind === "bank" ? editing.account : null} onClose={close} />
       <PhysicalCashSheet
@@ -317,7 +330,7 @@ function Change({ of, debt }: { of?: number; debt?: boolean }) {
   return <td className={clsx("num", !cents ? "text-muted" : good ? "text-moneyColor" : "text-error")}>{cents == null ? "—" : cents === 0 ? "No change" : plus(cents)}</td>;
 }
 
-function AddMenu({ onPick }: { onPick: (e: Editing) => void }) {
+function AddMenu({ onPick, label: name = "Add account", className }: { onPick: (e: Editing) => void; label?: string; className?: string }) {
   const [open, setOpen] = useState(false);
   const items: [string, Editing][] = [
     ["Bank or investment account", { kind: "bank", account: { id: "", name: "" } }],
@@ -327,11 +340,11 @@ function AddMenu({ onPick }: { onPick: (e: Editing) => void }) {
   ];
   return (
     <div
-      className="relative"
+      className={clsx("relative text-left", className)}
       onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
     >
-      <button type="button" className="btn-primary text-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>Add account</button>
+      <button type="button" className="btn-primary text-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{name}</button>
       {open ? (
         <ul className="card absolute right-0 z-20 mt-2 w-60 py-1">
           {items.map(([label, what]) => (

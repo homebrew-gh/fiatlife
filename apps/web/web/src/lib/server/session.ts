@@ -88,6 +88,12 @@ const withPassword = <T>(work: Promise<T>, taken: string) =>
     throw new ApiError(e.status, says[e.status] ?? e.message);
   });
 
+export const MIN_PASSWORD = 8;
+
+/** Everything else this account signed in or made a key for stops: other browsers, phones, agents, CypherLog. */
+export const changePassword = (current: string, next: string) =>
+  withPassword(send<void>("/me/profile", { method: "PATCH", json: { password: next, current_password: current } }), "This account can't change its password.");
+
 /** Let another key sign in to this account: that key signs, and the password agrees. */
 export async function addNostrKey(signer: Signer, label: string, password: string): Promise<void> {
   const { challenge } = await send<{ challenge: string }>("/auth/nostr/challenge", { json: { purpose: "add_key" } });

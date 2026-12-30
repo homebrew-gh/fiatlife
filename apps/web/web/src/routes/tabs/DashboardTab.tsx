@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import clsx from "clsx";
 import { LineChart } from "../../components/charts/LineChart";
 import { SplitBar } from "../../components/charts/SplitBar";
+import { AddFirstBill } from "../../components/bills/AddFirstBill";
 import { NetWorthChart, dayName } from "../../components/networth/NetWorthChart";
 import { EmptyState, ErrorBanner, PageHeader, Panel } from "../../components/ui";
 import { useAppSettingsData } from "../../lib/appSettingsData";
@@ -22,8 +23,11 @@ import { useSalaryData } from "../../lib/salaryData";
 import { useSpendingData } from "../../lib/spendingData";
 import { pace, periodDays, useTransactions, type Txn } from "../../lib/transactions";
 import { useAccounts } from "../../lib/useAccounts";
+import { useGettingStarted } from "../../lib/useGettingStarted";
 import { useNow } from "../../lib/useNow";
 import { billId, recordId, useShown, useView } from "../../lib/view";
+import { GettingStartedCard } from "../../server/GettingStartedCard";
+import { useHousehold } from "../../server/SessionContext";
 
 /** Whether anyone has filled in their pay. */
 const hasPay = (c: SalaryConfig) => c.hourlyRate > 0 || (c.annualSalary ?? 0) > 0;
@@ -40,6 +44,8 @@ export function DashboardTab() {
   const bills = useShown("bill", billsData.bills, billId);
   const goals = useShown("goal", goalsData.goals, recordId);
   const { summary: budgetSummary } = useHouseholdBudget();
+  const { household } = useHousehold();
+  const started = useGettingStarted(household.role !== "reader");
   const [refreshing, setRefreshing] = useState(false);
 
   // Whose pay the page counts: mine, what the others share, or both.
@@ -153,16 +159,9 @@ export function DashboardTab() {
       />
       {loading ? <p className="text-muted text-sm">Loading home…</p> : null}
       {error ? <ErrorBanner message={error} /> : null}
-      {!loading && !error && !hasData ? (
-        <EmptyState
-          title="Get started"
-          description={
-            <>
-              Add your <Link to="/app/paycheck" className="text-accent underline">paycheck</Link>, <Link to="/app/bills" className="text-accent underline">bills</Link> and{" "}
-              <Link to="/app/accounts" className="text-accent underline">accounts</Link> to see what's coming.
-            </>
-          }
-        />
+      {started.state ? <GettingStartedCard state={started.state} hasBill={started.hasBill} save={started.save} /> : null}
+      {!loading && !error && !hasData && !started.state ? (
+        <EmptyState title="Nothing to show yet" description="Add a bill to see what's due." action={<AddFirstBill />} />
       ) : null}
 
       {!loading && !error && hasData ? (
