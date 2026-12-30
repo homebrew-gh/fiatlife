@@ -213,7 +213,7 @@ pub fn tools() -> Vec<McpTool> {
         ),
         tool(
             "submit_paycheck",
-            "Fill in a paycheck from a paystub, for the person to review and log. Copy the figures of this pay period, never the year-to-date ones, and never guess one you can't read. The earnings must add up to gross_pay, and gross_pay less the taxes and deductions to net_pay, to the cent; otherwise it is refused, with what the lines came to. If the paystub adds something after taxes, such as a reimbursement, count it as an earnings line and in gross_pay. If it lists pay that isn't paid out, such as imputed life insurance, give it as an earnings line and again as a post-tax deduction. Amounts are positive; a correction in the other direction is negative. The answer says whether that payday is already logged or waiting (tell the person), and where to send the paystub file itself.",
+            "Fill in a paycheck from a paystub, for the person to review and log. Copy the figures of this pay period, never the year-to-date ones, and never guess one you can't read. The earnings must add up to gross_pay, and gross_pay less the taxes and deductions to net_pay, to the cent; otherwise it is refused, with what the lines came to. If the paystub adds something after taxes, such as a reimbursement, count it as an earnings line and in gross_pay. If it lists pay that isn't paid out, such as imputed life insurance, give it as an earnings line and again as a post-tax deduction. Amounts are positive; a correction in the other direction is negative. For a check that pays only a bonus, set bonus. The answer says whether that payday is already logged or waiting (tell the person), and where to send the paystub file itself.",
             json!({
                 "household": s("household slug"),
                 "pay_date": s("the day it is paid, not the end of the pay period, YYYY-MM-DD"),
@@ -224,6 +224,7 @@ pub fn tools() -> Vec<McpTool> {
                 "pre_tax_deductions": pay_lines("Each deduction taken before tax, e.g. 401(k), health insurance, HSA", false),
                 "post_tax_deductions": pay_lines("Each deduction taken after tax, e.g. Roth 401(k), a garnishment", false),
                 "employer_contributions": pay_lines("What the employer pays on top, e.g. a 401(k) match. Not part of gross or net.", false),
+                "bonus": {"type": "boolean", "description": "true for a bonus paid on its own check, such as a yearly one: it counts in the year's totals but not as a regular paycheck. Leave it out when a regular paycheck includes a bonus line"},
                 "notes": s("kept with the paycheck, e.g. the pay period's dates"),
                 "message": s("shown to the person while they review it: anything you weren't sure of"),
                 "draft_id": s("to correct a paycheck you submitted that is still waiting; it replaces every field, and keeps the attached paystub"),

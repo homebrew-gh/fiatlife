@@ -173,7 +173,7 @@ pub fn card(tx: &Transaction<'_>, st: &State, caller: &Caller, t: &str, rec: &Re
             c.figures = vec![fig("Rate", dash(rate(rec)))];
         }
         "paycheck" => {
-            c.title = format!("Paycheck {}", g("pay_date").unwrap_or_default());
+            c.title = format!("{} {}", if crate::paystubs::is_bonus(&rec.fields) { "Bonus check" } else { "Paycheck" }, g("pay_date").unwrap_or_default());
             c.summary = Some(String::new());
             c.date = g("pay_date");
             c.figures = vec![fig("Gross", dash(usd("gross_pay"))), fig("Net", dash(usd("net_pay")))];

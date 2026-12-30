@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { formatUsd } from "../../lib/format";
 import { useOptionalNotices } from "../../lib/notices";
 import { discardPaycheckDraft, draftPaystub, listPaycheckDrafts, logPaycheckDraft, sameDay, type PaycheckDraft } from "../../lib/paycheckDrafts";
-import type { PaycheckLogEntry } from "../../lib/salary";
+import { isBonusCheck, type PaycheckLogEntry } from "../../lib/salary";
 import { useSalaryData } from "../../lib/salaryData";
 import { dayName } from "../networth/NetWorthChart";
 import { DataTable, ErrorBanner, Panel } from "../ui";
@@ -35,7 +35,7 @@ export function PaychecksToReview() {
   const log = async (draft: PaycheckDraft, entry: PaycheckLogEntry) => {
     await logPaycheckDraft(draft, entry);
     // It is logged now; an estimate that can't be removed says so itself and can be deleted by hand.
-    for (const e of sameDay(config.paycheckLog ?? [], entry.payDate).estimates) await removePaycheckLog(e.id).catch(() => {});
+    for (const e of sameDay(config.paycheckLog ?? [], entry).estimates) await removePaycheckLog(e.id).catch(() => {});
     notify(`Logged the ${dayName(entry.payDate, true)} paycheck`, "success");
     await Promise.all([reload(), refresh()]);
   };
@@ -61,7 +61,7 @@ export function PaychecksToReview() {
               <tr key={d.id}>
                 <td>
                   <span className="font-medium">{day}</span>
-                  <span className="block text-xs text-muted">{[d.from ? `From ${d.from}` : "", d.entry.attachmentHash ? "paystub attached" : ""].filter(Boolean).join(", ")}</span>
+                  <span className="block text-xs text-muted">{[isBonusCheck(d.entry) ? "Bonus check" : "", d.from ? `From ${d.from}` : "", d.entry.attachmentHash ? "paystub attached" : ""].filter(Boolean).join(", ")}</span>
                 </td>
                 <td className="num max-sm:hidden">{formatUsd(d.entry.grossPay)}</td>
                 <td className="num max-sm:hidden">{formatUsd(d.entry.totalTaxes ?? 0)}</td>

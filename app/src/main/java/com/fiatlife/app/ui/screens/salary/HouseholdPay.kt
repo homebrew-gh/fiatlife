@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.fiatlife.app.domain.model.PaycheckLogEntry
+import com.fiatlife.app.domain.model.isBonusCheck
 import com.fiatlife.app.ui.components.MoneyText
 import com.fiatlife.app.ui.components.SectionCard
 import com.fiatlife.app.ui.components.formatCurrency
@@ -61,7 +62,7 @@ fun HouseholdPay(state: HouseholdPayState, onOpenMine: () -> Unit) {
 @Composable
 private fun LoggedPaychecks(logs: List<PaycheckLogEntry>) = SectionCard(title = "Logged paychecks") {
     val day = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { logs.sortedByDescending { it.payDate }.forEach { Figure(day.format(Date(it.payDate)), it.netPay) } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { logs.sortedByDescending { it.payDate }.forEach { Figure(day.format(Date(it.payDate)) + if (it.isBonusCheck) ", bonus check" else "", it.netPay) } }
 }
 
 @Composable

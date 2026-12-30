@@ -350,6 +350,7 @@ pub fn record_types() -> Vec<RecordType> {
                 list("post_tax_deductions", "post_tax_deductions_json"),
                 list("employer_contributions", "employer_contributions_json"),
                 flag("auto_generated"),
+                flag("bonus"),
             ],
         )
         .hooks(Hooks { t: "paycheck" })

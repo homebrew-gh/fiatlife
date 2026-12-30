@@ -12,7 +12,9 @@ import { ApiError } from "../../lib/api";
 import { sameDay } from "../../lib/paycheckDrafts";
 import {
   EARNINGS_CATEGORIES,
+  isBonusCheck,
   lineItemsFromCalculation,
+  paysOnlyBonus,
   type PaycheckCalculation,
   type PaycheckLineItem,
   type PaycheckLogEntry,
@@ -120,6 +122,7 @@ export function LogPaycheckSheet({
   const [postTax, setPostTax] = useState<PaycheckLineItem[]>(initial.postTax);
   const [employer, setEmployer] = useState<PaycheckLineItem[]>(initial.employer);
   const [notes, setNotes] = useState(editing?.notes ?? "");
+  const [markedBonus, setMarkedBonus] = useState(editing?.bonus ?? false);
   const [attachmentHash, setAttachmentHash] = useState(
     editing?.attachmentHash ?? "",
   );
@@ -141,10 +144,17 @@ export function LogPaycheckSheet({
 
   const hasCalc = calculation.grossPay > 0;
   const locked = closedYearOf(config, parseDateInput(payDate), editing && !review ? editing.payDate : null);
-  const already = review ? sameDay(config.paycheckLog ?? [], parseDateInput(payDate) ?? 0) : null;
+  const onlyBonus = paysOnlyBonus({ earnings });
+  const bonus = markedBonus || onlyBonus;
+  const already = review ? sameDay(config.paycheckLog ?? [], { payDate: parseDateInput(payDate) ?? 0, bonus, earnings }) : null;
   const lastEntry = (config.paycheckLog ?? [])
-    .filter((e) => e.id !== editing?.id)
+    .filter((e) => e.id !== editing?.id && isBonusCheck(e) === bonus)
     .sort((a, b) => b.payDate - a.payDate)[0];
+
+  const markBonus = (on: boolean) => {
+    setMarkedBonus(on);
+    if (on && earnings.length === 0) setEarnings([newLine("Bonus")]);
+  };
 
   const prefillFromCalculator = () => {
     const lines = lineItemsFromCalculation(calculation, config.overtimeHours);
@@ -231,6 +241,7 @@ export function LogPaycheckSheet({
       totalPreTaxDeductions: totalPre,
       totalPostTaxDeductions: totalPost,
       overtimeHours: otLine?.hours,
+      bonus,
       notes: notes.trim() || undefined,
       earnings: clean(earnings),
       taxes: clean(taxes),
@@ -271,14 +282,14 @@ export function LogPaycheckSheet({
         ) : null}
         {already?.logged.length ? (
           <p className="notice-error text-sm mt-3" role="alert">
-            You already logged {formatUsd(already.logged[0]!.netPay)} for this payday. Logging this adds a second paycheck.
+            You already logged {formatUsd(already.logged[0]!.netPay)} for this payday. Logging this adds a second {bonus ? "bonus check" : "paycheck"}.
           </p>
         ) : already?.estimates.length ? (
           <p className="text-sm text-muted mt-3">This takes the place of the estimate for this payday.</p>
         ) : null}
 
         <div className="flex flex-wrap gap-2 mt-3">
-          {hasCalc && !review ? (
+          {hasCalc && !review && !bonus ? (
             <button
               type="button"
               className="btn-ghost text-xs"
@@ -293,7 +304,7 @@ export function LogPaycheckSheet({
               className="btn-ghost text-xs"
               onClick={copyFromLast}
             >
-              Copy last paycheck
+              Copy last {bonus ? "bonus check" : "paycheck"}
             </button>
           ) : null}
         </div>
@@ -305,6 +316,22 @@ export function LogPaycheckSheet({
             onChange={setPayDate}
             required
           />
+
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="accent-accent h-4 w-4 mt-0.5"
+              checked={bonus}
+              disabled={onlyBonus}
+              onChange={(e) => markBonus(e.target.checked)}
+            />
+            <span>
+              Bonus check, paid apart from a regular paycheck
+              <span className="block text-xs text-muted">
+                Counts in your totals and taxes. It won&apos;t read as a raise, stand in for a payday, or change what your next paychecks are expected to be.
+              </span>
+            </span>
+          </label>
 
           <section className="rounded-card bg-dollar-gradient p-4">
             <div className="grid grid-cols-2 gap-y-1 text-sm">
@@ -332,7 +359,7 @@ export function LogPaycheckSheet({
             lines={earnings}
             onChange={setEarnings}
             kind="earning"
-            addLabel="Regular"
+            addLabel={bonus ? "Bonus" : "Regular"}
           />
           <LineSection
             title="Taxes"
