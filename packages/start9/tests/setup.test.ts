@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { asksForFirstAccount } from '../startos/firstAccount.ts'
 
-// The packed bundle, as StartOS runs it: `npm run build` first.
+// The packed bundle, as StartOS runs it. `npm test` builds it first.
 const { init } = createRequire(import.meta.url)('../javascript/index.js')
 
 /** Runs the package's own init and answers with the tasks it raised. */
