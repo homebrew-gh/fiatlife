@@ -560,4 +560,32 @@ CREATE TABLE tax_files (
 );
 CREATE INDEX tax_files_sha ON tax_files(sha256);
 ",
+}, Migration {
+    id: "fiatlife_0012",
+    // The figures taxes are worked out from, by year (SCHEMA §2.24).
+    sql: "
+CREATE TABLE tax_figures (
+  household_id        TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  year                INTEGER NOT NULL,
+  figures_json        TEXT NOT NULL,
+  sources_json        TEXT NOT NULL,
+  version             INTEGER NOT NULL,
+  updated_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  updated_utc         TEXT NOT NULL,
+  PRIMARY KEY (household_id, year)
+);
+
+CREATE TABLE tax_figure_drafts (
+  id                  TEXT PRIMARY KEY,
+  household_id        TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  year                INTEGER NOT NULL,
+  user_id             TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_id            TEXT,
+  figures_json        TEXT NOT NULL,
+  sources_json        TEXT NOT NULL,
+  message             TEXT,
+  updated_utc         TEXT NOT NULL
+);
+CREATE INDEX tax_figure_drafts_household ON tax_figure_drafts(household_id);
+",
 }];

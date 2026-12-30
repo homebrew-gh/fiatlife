@@ -949,6 +949,42 @@ CREATE TABLE tax_files (id, tax_year_id, role, sha256, name, position);   -- rol
 - `refund` is below zero when tax was owed. The figures are copied from the paper and compared by the
   apps; the server works nothing out from them.
 
+### 2.24 Tax figures by year
+
+Brackets, standard deductions, the Social Security wage limit and state rates change every year. They are kept
+here so that a new year needs no new version of the apps, and an agent can look them up (Sam, 30 Dec 2026).
+
+```sql
+CREATE TABLE tax_figures (
+  household_id, year,                   -- PRIMARY KEY
+  figures_json        TEXT NOT NULL,
+  sources_json        TEXT NOT NULL,    -- [{title, url}], https only
+  version             INTEGER NOT NULL,
+  updated_by_user_id, updated_utc
+);
+CREATE TABLE tax_figure_drafts (id, household_id, year, user_id, token_id, figures_json, sources_json, message, updated_utc);
+```
+
+`figures` holds any of these, each whole:
+
+| Part | Holds |
+|---|---|
+| `brackets` | `{rates: [percent, …], up_to: {<filing status>: [amount, …]}}`: rates rising, and for each of the four filing statuses where every bracket but the last ends |
+| `standard_deduction` | `{<filing status>: amount}`, all four |
+| `social_security_wage_base` | amount |
+| `state_rates` | `{"PA": 3.07}`: percent, by two-letter code |
+
+- **The household's**, not a person's, and not a record type: published figures, the same for everyone.
+- **The apps carry their own** for the years they were made with (federal 2025 to 2027, state rates of 2026).
+  What is saved here comes before those, part by part. A part a year has nowhere is taken from the last year
+  before it, and the Paycheck page says so. The server works nothing out from them.
+- **From an agent** they wait in `tax_figure_drafts` until a person uses them. Sending a year again replaces what
+  the same key has waiting, under a new id, so a person can't use figures they didn't see (`409`). The web app
+  shows them beside the year before and points out what moved more than usual.
+- **What can't be right is refused** with `400`: amounts that don't rise, a filing status missing, joint below
+  single, no source.
+- A new kind of rule, such as the overtime deduction, still needs a new version of the apps.
+
 ## 3. Routes
 
 Everything is under `/api/v1` and listed with its credential in `docs/openapi.json`, with the
@@ -1014,6 +1050,10 @@ crate's restore:
 | `GET /households/{slug}/tax-years` | session | `{tax_years: [{id, owner_user_id, year, shared, w2s, return, files: [{id, role, sha256, name}], version, updated_utc}]}`: the caller's and the shared ones (§2.23) |
 | `PUT`, `DELETE /households/{slug}/tax-years/{year}` | session, contributor | The caller's own: `{shared, w2s, return, files: [{role, sha256, name?}], expected_version}` |
 | `GET /households/{slug}/tax-files/{id}` | session | One of those files |
+| `GET /households/{slug}/tax-figures` | `read` | `{years: [{year, figures, sources, version, updated_utc}], waiting: [{id, year, figures, sources, message, from, updated_utc}]}` (§2.24). A key sees only its own waiting ones |
+| `PUT`, `DELETE /households/{slug}/tax-figures/{year}` | session, contributor | `{figures, sources?, expected_version, draft_id?}`: saves a year whole, and is done with the proposal it came from. `DELETE` goes back to the apps' own |
+| `POST /households/{slug}/tax-figure-drafts` | `draft`, contributor | `{year, brackets?, standard_deduction?, social_security_wage_base?, state_rates?, sources, message?}`: proposes them. `201` with `{draft_id, year, figures, status, already_in_use}` |
+| `DELETE /households/{slug}/tax-figure-drafts/{id}` | session, contributor | Discards a proposal |
 | `POST /households/{slug}/statement-drafts` | `draft`, contributor | `{amount, due_date, bill_id?, biller?, kind?, period_start?, period_end?, note?, message?, draft_id?}`, `biller` needed without a `bill_id`: proposes a bill's statement, or corrects one still waiting (§2.22). `201` with `{draft_id, status, already_added, already_waiting, attach_statement}` |
 | `POST`, `GET /households/{slug}/statement-drafts/{id}/file` | `draft`, contributor; `read` | The statement's file, as a paystub's |
 | `GET /households/{slug}/spending?months=6` | `read` | `{months: [{month, spent, income, unsorted, categories: {"<key>": amount}}]}`, 1–24 months, this one last. Refunds are taken off; `NONE` is money out with no category yet. Takes `owner=` |
@@ -1088,6 +1128,8 @@ FiatLife adds:
 | `set_merchant_rule`, `delete_merchant_rule` | `{household, merchant, category}`, `{household, rule_id}` | `POST`, `DELETE …/transaction-rules` | `draft` |
 | `submit_paycheck` | as `POST …/paycheck-drafts`, with `household` | `POST …/paycheck-drafts` | `draft` |
 | `submit_bill_statement` | as `POST …/statement-drafts`, with `household` | `POST …/statement-drafts` | `draft` |
+| `tax_figures` | `{household}` | `GET …/tax-figures` | `read` |
+| `submit_tax_figures` | as `POST …/tax-figure-drafts`, with `household` | `POST …/tax-figure-drafts` | `draft` |
 
 Only `categorize_transactions` and the two rule tools change anything without a person's approval (F15).
 

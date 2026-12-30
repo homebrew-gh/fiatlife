@@ -301,6 +301,14 @@ FiatLife's test proves it over **FiatLife's** routes and record types.
   `a_closed_years_paychecks_stay_as_they_are` (`server/tests/taxes.rs`), `apps/web/web/tests/taxYears.test.ts`,
   and `RecordStoreTest` on the phone.
 
+### F23. Tax figures count only once a person uses them
+- What an agent proposes changes no calculation until a person of the household saves it, and no key can save,
+  discard or remove figures. Figures sent again get a new id, so what a person uses is what they saw.
+- Figures that can't be right are refused. A year without its own uses the last year's, and the apps say so.
+- The web app and the phone work out the same from them, and the phone keeps them for when it is offline.
+- Tests: `TestInvTaxFiguresCountOnlyOnceAPersonUsesThem`, `figures_that_cant_be_right_are_refused`
+  (`server/tests/figures.rs`), `apps/web/web/tests/taxFigures.test.ts`, and `RecordStoreTest` on the phone.
+
 ## Test data
 
 All import tests build their zips in code, never from real data:

@@ -56,6 +56,7 @@ async fn TestInvMigrationsRerunnable() {
                 "fiatlife_0009" => "'bill_merchants'",
                 "fiatlife_0010" => "'bill_statements'",
                 "fiatlife_0011" => "'tax_years', 'tax_files'",
+                "fiatlife_0012" => "'tax_figures', 'tax_figure_drafts'",
                 other => panic!("[B16] say which tables {other} makes"),
             };
             let has: i64 = c.query_row(&format!("SELECT count(*) FROM sqlite_master WHERE name IN ({makes})"), [], |r| r.get(0)).unwrap();

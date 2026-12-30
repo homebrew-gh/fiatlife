@@ -24,16 +24,37 @@ data class FederalTaxBracket(
     val baseTax: Double
 )
 
+/** [rates] are percentages; [upTo] is where each bracket but the last ends. */
+data class TaxBrackets(val rates: List<Double>, val upTo: Map<FilingStatus, List<Double>>)
+
+/** One year's figures, or the parts of them that are known. State rates are percentages by two-letter code. */
+data class TaxFigures(
+    val brackets: TaxBrackets? = null,
+    val standardDeduction: Map<FilingStatus, Double>? = null,
+    val socialSecurityWageBase: Double? = null,
+    val stateRates: Map<String, Double> = emptyMap()
+)
+
 /** Per-year federal tables. Mirrors web `lib/tax.ts`. */
 object FederalTaxTables {
-    private val RATES = listOf(0.10, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37)
+    private val RATES = listOf(10.0, 12.0, 22.0, 24.0, 32.0, 35.0, 37.0)
+
+    /** The year the built-in state rates are from. */
+    private const val STATE_RATES_YEAR = 2026
 
     private class TaxYear(
         /** Upper bound of each bracket except the last (37%). */
         val bracketTops: Map<FilingStatus, List<Double>>,
         val standardDeduction: Map<FilingStatus, Double>,
         val socialSecurityWageBase: Double
-    )
+    ) {
+        val figures get() = TaxFigures(TaxBrackets(RATES, bracketTops), standardDeduction, socialSecurityWageBase)
+    }
+
+    /** Those the household saved on its server. They come before the built-in ones. */
+    @Volatile private var saved: Map<Int, TaxFigures> = emptyMap()
+
+    fun setSaved(years: Map<Int, TaxFigures>) { saved = years }
 
     /**
      * 2025: IRS Rev. Proc. 2024-40 brackets; standard deduction as raised by the
@@ -91,16 +112,23 @@ object FederalTaxTables {
 
     private fun currentYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
 
-    /** Tax year whose tables are used for [year] (clamped to the years on file). */
-    fun tableYear(year: Int): Int = year.coerceIn(YEARS.keys.min(), YEARS.keys.max())
+    /** One part for a year, or else from the last year before it that has one (or the first there is). */
+    private fun <T : Any> part(year: Int, of: (TaxFigures) -> T?): Pair<Int, T> {
+        val from = saved
+        val have = (YEARS.keys + from.keys).sorted().mapNotNull { y -> (from[y]?.let(of) ?: YEARS[y]?.figures?.let(of))?.let { y to it } }
+        return have.lastOrNull { it.first <= year } ?: have.first()
+    }
 
-    private fun tableFor(year: Int): TaxYear = YEARS.getValue(tableYear(year))
+    /** Tax year whose federal figures are used for [year]: the oldest, where its parts are from different ones. */
+    fun tableYear(year: Int): Int = minOf(part(year) { it.brackets }.first, part(year) { it.standardDeduction }.first, part(year) { it.socialSecurityWageBase }.first)
 
     fun bracketsFor(status: FilingStatus, year: Int = currentYear()): List<FederalTaxBracket> {
-        val tops = tableFor(year).bracketTops.getValue(status)
+        val table = part(year) { it.brackets }.second
+        val tops = table.upTo.getValue(status)
         var min = 0.0
         var baseTax = 0.0
-        return RATES.mapIndexed { i, rate ->
+        return table.rates.mapIndexed { i, percent ->
+            val rate = percent / 100
             val max = tops.getOrElse(i) { Double.MAX_VALUE }
             val bracket = FederalTaxBracket(min, max, rate, baseTax)
             if (max != Double.MAX_VALUE) baseTax += (max - min) * rate
@@ -110,10 +138,10 @@ object FederalTaxTables {
     }
 
     fun standardDeduction(status: FilingStatus, year: Int = currentYear()): Double =
-        tableFor(year).standardDeduction.getValue(status)
+        part(year) { it.standardDeduction }.second.getValue(status)
 
     fun socialSecurityWageBase(year: Int = currentYear()): Double =
-        tableFor(year).socialSecurityWageBase
+        part(year) { it.socialSecurityWageBase }.second
 
     fun calculateTax(taxableIncome: Double, status: FilingStatus, year: Int = currentYear()): Double {
         for (bracket in bracketsFor(status, year).reversed()) {
@@ -157,7 +185,14 @@ object FederalTaxTables {
      * actual 2026 rate; graduated states use a typical middle-income bracket, so
      * set a custom rate from a paystub for accuracy.
      */
-    fun estimateStateTaxRate(state: String): Double = when (state.uppercase()) {
+    fun estimateStateTaxRate(state: String, year: Int = currentYear()): Double {
+        val rates = saved.mapNotNull { (y, f) -> f.stateRates[state.uppercase()]?.let { y to it } }
+        // One saved for a year before the built-in ones doesn't outlast them.
+        val on = rates.filter { it.first <= year }.maxByOrNull { it.first }?.takeIf { it.first >= STATE_RATES_YEAR || year < STATE_RATES_YEAR }
+        return on?.let { it.second / 100 } ?: builtInStateRate(state)
+    }
+
+    private fun builtInStateRate(state: String): Double = when (state.uppercase()) {
         "AL" -> 0.05; "AK" -> 0.0; "AZ" -> 0.025; "AR" -> 0.039
         "CA" -> 0.093; "CO" -> 0.044; "CT" -> 0.055; "DE" -> 0.066
         "FL" -> 0.0; "GA" -> 0.0519; "HI" -> 0.0825; "ID" -> 0.053

@@ -1002,7 +1002,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
                     )
                 }
                 if (showAnnualDetails) {
-                    FederalTaxReturnSection(config = state.config, annual = annual, year = state.summaryYear)
+                    FederalTaxReturnSection(config = state.config, annual = annual, year = state.summaryYear, figures = state.taxFigures)
 
                     if (annual.earnings.isNotEmpty()) {
                         BreakdownCardCompose("Earnings", annual.earnings, annual.annualGrossPay, negative = false)
@@ -2538,9 +2538,10 @@ private fun DepositDialog(
 private fun FederalTaxReturnSection(
     config: SalaryConfig,
     annual: AnnualExtrapolation,
-    year: Int
+    year: Int,
+    figures: Map<Int, TaxFigures>
 ) {
-    val projection = remember(config, annual, year) {
+    val projection = remember(config, annual, year, figures) {
         SalarySummary.projectFederalTaxReturn(config, annual, year)
     }
     val tableYear = FederalTaxTables.tableYear(year)
@@ -2562,9 +2563,9 @@ private fun FederalTaxReturnSection(
         }
 
         Text(
-            text = "W-2 estimate for $filingLabel using $tableYear federal brackets and the " +
+            text = "W-2 estimate for $filingLabel using $tableYear's federal brackets and " +
                     "standard deduction" +
-                    (if (tableYear != year) " ($year figures aren't in the app yet)" else "") +
+                    (if (tableYear != year) " ($year's aren't all in yet; add them in the web app)" else "") +
                     ". Excludes credits (child tax credit, etc.), other income, and itemized deductions.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
