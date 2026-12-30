@@ -298,7 +298,8 @@ object SalarySummary {
 
         val baseCalc = PaycheckCalculator.calculate(
             config.copy(overtimeHours = 0.0),
-            asOf
+            asOf,
+            usual = config
         )
         val perPaycheckNet = baseCalc.netPay
 
@@ -928,7 +929,8 @@ object SalarySummary {
                     overtimeHours = forwardOT,
                     overtimeMultiplier = otMultiplier
                 ),
-                days.first()
+                days.first(),
+                usual = config
             )
             val model = forwardBreakdownFromCalc(one, forwardOT, config)
             fun scaled(

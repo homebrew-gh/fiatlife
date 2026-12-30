@@ -118,7 +118,7 @@ fun SalaryScreen(
             )
             SalaryTab.WHATIF -> whatIfContent(
                 state,
-                calc,
+                state.trialCalculation,
                 viewModel,
                 showAdvancedModel = showAdvancedModel,
                 onShowAdvancedModelChange = { showAdvancedModel = it },
@@ -182,13 +182,20 @@ private fun androidx.compose.foundation.lazy.LazyListScope.whatIfContent(
     onShowAdvancedModelChange: (Boolean) -> Unit,
 ) {
     item {
-        SectionCard(title = "Hypothetical modeling", icon = Icons.Filled.Info) {
+        SectionCard(title = "Try a change", icon = Icons.Filled.Info) {
             Text(
-                text = "Changes here are hypothetical — they do not affect your Summary " +
-                        "projections until you log real paychecks or save updated settings.",
+                text = if (state.isTrying) "Only you see these changes. Your pay setup stays as it is unless you save them."
+                else "Try a different paycheck. Your pay setup stays as it is unless you save the changes.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (state.isTrying) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { viewModel.resetTrial() }) { Text("Reset") }
+                    Button(onClick = { viewModel.saveTrial() }) { Text("Save to pay setup") }
+                }
+            }
         }
     }
 
@@ -232,26 +239,26 @@ private fun androidx.compose.foundation.lazy.LazyListScope.whatIfContent(
     // Hours & Rate
     item {
         SectionCard(title = "Pay Rate & Hours", icon = Icons.Filled.AccessTime) {
-            var hourlyRate by remember(state.config.hourlyRate) {
-                mutableStateOf(if (state.config.hourlyRate > 0) state.config.hourlyRate.toString() else "")
+            var hourlyRate by remember(state.trial.hourlyRate) {
+                mutableStateOf(if (state.trial.hourlyRate > 0) state.trial.hourlyRate.toString() else "")
             }
-            var standardHours by remember(state.config.standardHoursPerPeriod) {
-                mutableStateOf(state.config.standardHoursPerPeriod.toString())
+            var standardHours by remember(state.trial.standardHoursPerPeriod) {
+                mutableStateOf(state.trial.standardHoursPerPeriod.toString())
             }
-            var overtimeHours by remember(state.config.overtimeHours) {
-                mutableStateOf(if (state.config.overtimeHours > 0) state.config.overtimeHours.toString() else "")
+            var overtimeHours by remember(state.trial.overtimeHours) {
+                mutableStateOf(if (state.trial.overtimeHours > 0) state.trial.overtimeHours.toString() else "")
             }
-            var overtimeMultiplier by remember(state.config.overtimeMultiplier) {
-                mutableStateOf(state.config.overtimeMultiplier.toString())
+            var overtimeMultiplier by remember(state.trial.overtimeMultiplier) {
+                mutableStateOf(state.trial.overtimeMultiplier.toString())
             }
-            var annualSalary by remember(state.config.annualSalary) {
-                mutableStateOf(if (state.config.annualSalary > 0) state.config.annualSalary.toString() else "")
+            var annualSalary by remember(state.trial.annualSalary) {
+                mutableStateOf(if (state.trial.annualSalary > 0) state.trial.annualSalary.toString() else "")
             }
 
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 PayType.entries.forEachIndexed { index, type ->
                     SegmentedButton(
-                        selected = state.config.payType == type,
+                        selected = state.trial.payType == type,
                         onClick = { viewModel.updatePayType(type) },
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = PayType.entries.size)
                     ) { Text(type.displayName) }
@@ -259,7 +266,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.whatIfContent(
             }
             Spacer(modifier = Modifier.height(8.dp))
 
-            if (state.config.payType == PayType.SALARY) {
+            if (state.trial.payType == PayType.SALARY) {
                 CurrencyTextField(
                     value = annualSalary,
                     onValueChange = {
@@ -394,35 +401,35 @@ private fun androidx.compose.foundation.lazy.LazyListScope.whatIfContent(
                 label = "Federal Income Tax",
                 amount = calc.federalTax,
                 defaultRate = calc.federalEffectiveRate,
-                customRate = state.config.taxOverrides.customFederalTaxRate,
+                customRate = state.trial.taxOverrides.customFederalTaxRate,
                 onRateChange = { viewModel.updateCustomFederalTaxRate(it) }
             )
             EditableTaxLine(
                 label = "State Income Tax",
                 amount = calc.stateTax,
                 defaultRate = calc.stateTaxRate,
-                customRate = state.config.taxOverrides.customStateTaxRate,
+                customRate = state.trial.taxOverrides.customStateTaxRate,
                 onRateChange = { viewModel.updateCustomStateTaxRate(it) }
             )
             EditableTaxLine(
                 label = "County/Local Tax",
                 amount = calc.countyTax,
                 defaultRate = calc.countyTaxRate,
-                customRate = state.config.taxOverrides.customCountyTaxRate,
+                customRate = state.trial.taxOverrides.customCountyTaxRate,
                 onRateChange = { viewModel.updateCustomCountyTaxRate(it) }
             )
             EditableTaxLine(
                 label = "Social Security",
                 amount = calc.socialSecurity,
                 defaultRate = calc.socialSecurityRate,
-                customRate = state.config.taxOverrides.customSocialSecurityRate,
+                customRate = state.trial.taxOverrides.customSocialSecurityRate,
                 onRateChange = { viewModel.updateCustomSocialSecurityRate(it) }
             )
             EditableTaxLine(
                 label = "Medicare",
                 amount = calc.medicare,
                 defaultRate = calc.medicareRate,
-                customRate = state.config.taxOverrides.customMedicareRate,
+                customRate = state.trial.taxOverrides.customMedicareRate,
                 onRateChange = { viewModel.updateCustomMedicareRate(it) }
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -446,14 +453,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.whatIfContent(
                 }
             }
         ) {
-            if (state.config.preTaxDeductions.isEmpty()) {
+            if (state.trial.preTaxDeductions.isEmpty()) {
                 Text(
                     text = "No pre-tax deductions added",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                state.config.preTaxDeductions.forEach { deduction ->
+                state.trial.preTaxDeductions.forEach { deduction ->
                     DeductionRow(
                         deduction = deduction,
                         onEdit = { viewModel.showEditDeduction(deduction, true) },
@@ -477,14 +484,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.whatIfContent(
                 }
             }
         ) {
-            if (state.config.postTaxDeductions.isEmpty()) {
+            if (state.trial.postTaxDeductions.isEmpty()) {
                 Text(
                     text = "No post-tax deductions added",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                state.config.postTaxDeductions.forEach { deduction ->
+                state.trial.postTaxDeductions.forEach { deduction ->
                     DeductionRow(
                         deduction = deduction,
                         onEdit = { viewModel.showEditDeduction(deduction, false) },
@@ -543,8 +550,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.whatIfAnnualSections(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 leadingIcon = { Icon(Icons.Filled.MoreTime, contentDescription = null) },
                 supportingText = {
-                    val perPeriod = if (state.config.payFrequency.periodsPerYear > 0)
-                        state.annualOvertimeHours / state.config.payFrequency.periodsPerYear else 0.0
+                    val perPeriod = if (state.trial.payFrequency.periodsPerYear > 0)
+                        state.annualOvertimeHours / state.trial.payFrequency.periodsPerYear else 0.0
                     Text("~ %.1f OT hrs per paycheck".format(perPeriod))
                 }
             )
@@ -762,7 +769,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
         item {
             SectionCard(title = "No data yet", icon = Icons.Filled.Info) {
                 Text(
-                    text = "Set up your pay in the Model tab, then log paychecks to track " +
+                    text = "Set up your pay in the Model tab and save it, then log paychecks to track " +
                             "year-to-date earnings, taxes, and deductions here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1349,7 +1356,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.directDepositsContent
     viewModel: SalaryViewModel,
     target: DepositEditTarget
 ) {
-    val calc = state.calculation
+    val calc = if (target == DepositEditTarget.WHATIF) state.trialCalculation else state.calculation
     val allocations = when (target) {
         DepositEditTarget.SUMMARY -> calc.depositAllocations
         DepositEditTarget.WHATIF -> {

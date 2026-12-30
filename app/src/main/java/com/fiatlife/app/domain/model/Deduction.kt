@@ -34,6 +34,11 @@ data class Deduction(
     /** Section 125 / HSA / transit deductions also skip Social Security and Medicare. */
     val isFicaExempt: Boolean
         get() = effectiveCategory in FICA_EXEMPT_CATEGORIES
+
+    /** Money put into a 401(k) or a plan like it, not a loan from one being paid back. */
+    val isRetirement: Boolean
+        get() = (effectiveCategory == DeductionCategory.TRADITIONAL_401K || effectiveCategory == DeductionCategory.ROTH_401K) &&
+            !Regex("\\bloan\\b", RegexOption.IGNORE_CASE).containsMatchIn(name)
 }
 
 private val FICA_EXEMPT_CATEGORIES = setOf(
