@@ -60,6 +60,14 @@ describe("splitting a paycheck", () => {
       { id: "3", accountName: "x1234", goesTo: "CHECKING", amount: 1 },
     ]);
   });
+
+  it("knows an account by the bank its paystub prints", () => {
+    const stub = [{ id: "1", accountName: "EXAMPLE BANK ****1234", amount: 500 }];
+    const viaBank = { ...river, bankName: "Example Bank" };
+    expect(matchUsual(stub, [viaBank, brokerage, rest], PLACES)).toEqual([{ id: "r", accountName: "River", goesTo: "BITCOIN", amount: 500 }]);
+    // Two at the same bank: left for the person to say.
+    expect(matchUsual(stub, [viaBank, { ...rest, bankName: "example bank" }], PLACES)[0].id).toBe("1");
+  });
 });
 
 describe("what it adds up to", () => {

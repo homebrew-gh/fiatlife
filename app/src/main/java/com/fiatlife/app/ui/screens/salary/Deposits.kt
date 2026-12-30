@@ -147,6 +147,7 @@ internal fun DepositDialog(deposit: DirectDeposit?, places: List<Place>, onDismi
     var amount by remember { mutableStateOf(deposit?.amount?.takeIf { it > 0 }?.toString() ?: "") }
     var isPercentage by remember { mutableStateOf(deposit?.isPercentage ?: false) }
     var isRemainder by remember { mutableStateOf(deposit?.isRemainder ?: false) }
+    var bank by remember { mutableStateOf(deposit?.bankName.orEmpty()) }
     val elsewhere = "An account that isn't in FiatLife"
 
     AlertDialog(
@@ -159,6 +160,7 @@ internal fun DepositDialog(deposit: DirectDeposit?, places: List<Place>, onDismi
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name, such as River") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.medium)
                     Picker("What it is", kind.label, GoesTo.entries.map { it.label to it }) { kind = it }
                 }
+                OutlinedTextField(value = bank, onValueChange = { bank = it }, label = { Text("Bank name on your paystub (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.medium)
                 if ((account?.goesTo ?: kind).saved) Note("Counts as saved in your budget, and never as money in checking.")
                 FilterChip(selected = isRemainder, onClick = { isRemainder = !isRemainder }, label = { Text("Remainder") })
                 if (!isRemainder) {
@@ -176,7 +178,7 @@ internal fun DepositDialog(deposit: DirectDeposit?, places: List<Place>, onDismi
                     onSave(
                         (deposit ?: DirectDeposit()).copy(
                             accountName = account?.name ?: name.trim(),
-                            bankName = if (account != null) "" else deposit?.bankName.orEmpty(),
+                            bankName = bank.trim(),
                             goesTo = (account?.goesTo ?: kind).name,
                             accountId = account?.id,
                             amount = if (isRemainder) 0.0 else amount.toDoubleOrNull() ?: 0.0,

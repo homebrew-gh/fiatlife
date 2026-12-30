@@ -76,7 +76,7 @@ export function DirectDepositSheet({
               value={here?.id ?? ""}
               onChange={(e) => {
                 const p = places.find((x) => x.id === e.target.value);
-                setDraft((d) => (p ? { ...d, accountId: p.id, accountName: p.name, bankName: "", goesTo: p.goesTo } : { ...d, accountId: undefined, accountName: here ? "" : d.accountName, goesTo: place.goesTo }));
+                setDraft((d) => (p ? { ...d, accountId: p.id, accountName: p.name, goesTo: p.goesTo } : { ...d, accountId: undefined, accountName: here ? "" : d.accountName, goesTo: place.goesTo }));
                 setTyped(!p);
               }}
               autoFocus
@@ -99,6 +99,11 @@ export function DirectDepositSheet({
               </div>
             </div>
           )}
+          <div>
+            <label className="label" htmlFor="deposit-bank">Bank name on your paystub (optional)</label>
+            <input id="deposit-bank" className="input" value={draft.bankName ?? ""} onChange={(e) => setDraft((d) => ({ ...d, bankName: e.target.value }))} />
+            <p className="text-xs text-muted mt-1">Fill this in if your paystub shows a different name, such as the bank River uses. An agent&apos;s paychecks are matched by it.</p>
+          </div>
           {isSaved(place.goesTo) ? <p className="text-xs text-muted">Counts as saved in your budget, and never as money in checking.</p> : null}
 
           <label className="flex items-center gap-2 text-sm text-muted">
@@ -147,7 +152,7 @@ export function DirectDepositSheet({
             type="button"
             className="btn-primary"
             disabled={!here && !draft.accountName.trim()}
-            onClick={() => onSave({ ...draft, accountName: here?.name ?? draft.accountName.trim(), goesTo: place.goesTo, accountId: here?.id })}
+            onClick={() => onSave({ ...draft, bankName: (draft.bankName ?? "").trim(), accountName: here?.name ?? draft.accountName.trim(), goesTo: place.goesTo, accountId: here?.id })}
           >
             Save
           </button>

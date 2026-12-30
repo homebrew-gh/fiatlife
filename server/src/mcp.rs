@@ -224,7 +224,7 @@ pub fn tools() -> Vec<McpTool> {
                 "pre_tax_deductions": pay_lines("Each deduction taken before tax, e.g. 401(k), health insurance, HSA", false),
                 "post_tax_deductions": pay_lines("Each deduction taken after tax, e.g. Roth 401(k), a garnishment", false),
                 "employer_contributions": pay_lines("What the employer pays on top, e.g. a 401(k) match. Not part of gross or net.", false),
-                "deposits": pay_lines("Each direct deposit the paystub lists. They must add up to net_pay. Where one is clearly an account in the person's paycheck_settings direct_deposits, use its accountName as the label. Leave this out if the paystub doesn't list them: the person's usual split is used.", false),
+                "deposits": pay_lines("Each direct deposit the paystub lists. They must add up to net_pay. Where one is clearly an account in the person's paycheck_settings direct_deposits, use its accountName as the label; its bankName is the bank the paystub may print instead. Leave this out if the paystub doesn't list them: the person's usual split is used.", false),
                 "bonus": {"type": "boolean", "description": "true for a bonus paid on its own check, such as a yearly one: it counts in the year's totals but not as a regular paycheck. Leave it out when a regular paycheck includes a bonus line"},
                 "notes": s("kept with the paycheck, e.g. the pay period's dates"),
                 "message": s("shown to the person while they review it: anything you weren't sure of"),

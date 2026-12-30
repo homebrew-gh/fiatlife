@@ -70,10 +70,15 @@ export function takeRest(list: PaycheckDeposit[], rest: string | undefined, net:
 /** Pay the deposits leave out. Negative when they come to more than the pay. */
 export const unassigned = (list: PaycheckDeposit[], net: number) => cents(net - sum(list));
 
-/** An agent's deposits, tied to the usual ones by name. */
+/**
+ * An agent's deposits, tied to the usual ones by name, or by the bank a paystub prints instead
+ * (River's pay goes to a partner bank). A bank two of them share says nothing.
+ */
 export function matchUsual(list: PaycheckDeposit[], usual: DirectDeposit[], places: Place[]): PaycheckDeposit[] {
   return list.map((d) => {
-    const u = usual.find((x) => key(x.accountName) === key(d.accountName) || (x.accountId && placeOf(x, places).name.trim().toLowerCase() === key(d.accountName)));
+    const name = key(d.accountName);
+    const byBank = usual.filter((x) => key(x.bankName ?? "") && name.includes(key(x.bankName)));
+    const u = usual.find((x) => key(x.accountName) === name || (x.accountId && key(placeOf(x, places).name) === name)) ?? (byBank.length === 1 ? byBank[0] : undefined);
     const place = placeOf(u ?? d, places);
     return { ...d, id: u?.id ?? d.id, accountName: place.name, goesTo: place.goesTo, ...(place.id ? { accountId: place.id } : {}) };
   });
