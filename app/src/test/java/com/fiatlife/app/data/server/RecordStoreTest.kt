@@ -258,6 +258,26 @@ class RecordStoreTest {
         assertEquals(listOf("b", "d"), alex.pay().paycheckLog.map { it.id }.sorted()); assertFalse(alex.pay().isClosed(2026))
     }
 
+    @Test fun `tax figures saved on the server are worked out from, offline too`() = runBlocking<Unit> {
+        try {
+            sam.sync()
+            assertEquals(192_300.0, FederalTaxTables.socialSecurityWageBase(2028), 0.0)
+            val put = """{"figures": {"social_security_wage_base": 200000, "state_rates": {"PA": 3.5}, "standard_deduction": {"SINGLE": 17000, "MARRIED_FILING_JOINTLY": 34000, "MARRIED_FILING_SEPARATELY": 17000, "HEAD_OF_HOUSEHOLD": 25500},
+                "brackets": {"rates": [10, 20], "up_to": {"SINGLE": [1000], "MARRIED_FILING_JOINTLY": [2000], "MARRIED_FILING_SEPARATELY": [1000], "HEAD_OF_HOUSEHOLD": [1500]}}}, "expected_version": 0}"""
+            sam.http.send("PUT", "/households/home/tax-figures/2028", Json.parseToJsonElement(put) as kotlinx.serialization.json.JsonObject)
+            sam.sync()
+            FederalTaxTables.setSaved(emptyMap())
+            sam.restarted().store.open()
+            assertEquals(2028, FederalTaxTables.tableYear(2029)); assertEquals(2027, FederalTaxTables.tableYear(2027))
+            assertEquals(200_000.0, FederalTaxTables.socialSecurityWageBase(2028), 0.0)
+            assertEquals(17_000.0, FederalTaxTables.standardDeduction(FilingStatus.SINGLE, 2028), 0.0)
+            assertEquals(100.0 + 200.0, FederalTaxTables.calculateTax(2_000.0, FilingStatus.SINGLE, 2028), 1e-6)
+            assertEquals(0.035, FederalTaxTables.estimateStateTaxRate("pa", 2028), 1e-9); assertEquals(0.0307, FederalTaxTables.estimateStateTaxRate("PA", 2027), 1e-9)
+            sam.store.clear()
+            assertEquals(2027, FederalTaxTables.tableYear(2028))
+        } finally { FederalTaxTables.setSaved(emptyMap()) }
+    }
+
     @Test fun `a receipt attached offline is sent with its bill`() = runBlocking<Unit> {
         shared()
         val sha = sam.attachments.write("%PDF-1.4 a receipt".toByteArray())

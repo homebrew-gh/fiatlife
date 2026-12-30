@@ -26,6 +26,8 @@ import {
   type SalaryConfig,
 } from "./salary";
 
+import { loadTaxFigures } from "./taxFigures";
+
 type SalaryDataContextValue = {
   config: SalaryConfig;
   calculation: PaycheckCalculation;
@@ -35,6 +37,8 @@ type SalaryDataContextValue = {
   saving: boolean;
   reload: () => Promise<void>;
   setConfig: (updater: (c: SalaryConfig) => SalaryConfig) => void;
+  /** Work the same pay out again, after the tax figures changed. Saves nothing. */
+  recalculate: () => void;
   addPaycheckLog: (entry: PaycheckLogEntry) => Promise<void>;
   updatePaycheckLog: (entry: PaycheckLogEntry) => Promise<void>;
   removePaycheckLog: (id: string) => Promise<void>;
@@ -70,7 +74,8 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     try {
-      const records = await api.listAppData([SALARY_D_TAG]);
+      // Without them the figures built in are used, and the Paycheck page says what went wrong.
+      const [records] = await Promise.all([api.listAppData([SALARY_D_TAG]), loadTaxFigures().catch(() => {})]);
       const text = records.find((r) => r.d_tag === SALARY_D_TAG)?.plaintext;
       const parsed = text ? parseSalaryRecord(text) : null;
       if (parsed) {
@@ -96,6 +101,8 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
   const setConfig = useCallback((updater: (c: SalaryConfig) => SalaryConfig) => {
     setConfigState((prev) => normalizeSalaryConfig(updater(prev)));
   }, []);
+
+  const recalculate = useCallback(() => setConfigState((c) => ({ ...c })), []);
 
   const persist = useCallback(async (next: SalaryConfig) => {
     cancelPendingPersist();
@@ -210,6 +217,7 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
       saving,
       reload,
       setConfig,
+      recalculate,
       addPaycheckLog,
       updatePaycheckLog,
       removePaycheckLog,
@@ -223,6 +231,7 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
       saving,
       reload,
       setConfig,
+      recalculate,
       addPaycheckLog,
       updatePaycheckLog,
       removePaycheckLog,

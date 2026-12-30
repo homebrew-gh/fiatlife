@@ -1,5 +1,6 @@
 package com.fiatlife.app.data.server
 
+import com.fiatlife.app.domain.model.FederalTaxTables
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,7 +42,7 @@ class RecordStore(private val shelf: Shelf, private val attachments: Attachments
     private var opened = false
 
     suspend fun open(): Ledger = writing.withLock {
-        if (!opened) { state.value = shelf.read(); opened = true }
+        if (!opened) { state.value = shelf.read().also { FederalTaxTables.setSaved(readTaxFigures(it.taxFigures)) }; opened = true }
         state.value
     }
 
@@ -50,7 +51,11 @@ class RecordStore(private val shelf: Shelf, private val attachments: Attachments
         return writing.withLock {
             val old = state.value
             val new = f(old)
-            if (new !== old) { shelf.write(old, new); state.value = new }
+            if (new !== old) {
+                shelf.write(old, new)
+                if (new.taxFigures != old.taxFigures) FederalTaxTables.setSaved(readTaxFigures(new.taxFigures))
+                state.value = new
+            }
             new
         }
     }
@@ -99,6 +104,7 @@ class RecordStore(private val shelf: Shelf, private val attachments: Attachments
     private suspend fun pull(net: Sender) {
         val settings = net.read("${home()}/preferences")
         change { it.settingsArrived(settings) }
+        pullTaxFigures(net)
         try {
             follow(net)
         } catch (e: ApiError) {
@@ -107,6 +113,18 @@ class RecordStore(private val shelf: Shelf, private val attachments: Attachments
             change { it.copy(cursor = null) }
             follow(net)
         }
+    }
+
+    /** The server has them from 2.5.0 on. Without them the app's own are used, so this never stops a sync. */
+    private suspend fun pullTaxFigures(net: Sender) {
+        val years = try {
+            net.read("${home()}/tax-figures")["years"] ?: return
+        } catch (e: ApiError) {
+            if (e.status == 401) throw e
+            return
+        }
+        val figures = JsonObject(mapOf("years" to years))
+        change { if (it.taxFigures == figures) it else it.copy(taxFigures = figures) }
     }
 
     private suspend fun follow(net: Sender) {

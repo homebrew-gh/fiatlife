@@ -20,7 +20,7 @@ export type FederalTaxBracket = {
   baseTax: number;
 };
 
-const BRACKET_RATES = [0.1, 0.12, 0.22, 0.24, 0.32, 0.35, 0.37] as const;
+const BRACKET_PERCENTS = [10, 12, 22, 24, 32, 35, 37] as const;
 
 type TaxYearTable = {
   /** Upper bound of each bracket except the last (37%), by filing status. */
@@ -83,19 +83,40 @@ const TAX_YEARS: Record<number, TaxYearTable> = {
   },
 };
 
-const TABLE_YEARS = Object.keys(TAX_YEARS)
-  .map(Number)
-  .sort((a, b) => a - b);
+/** One year's figures, or the parts of them that are known. Rates are percentages. */
+export type TaxFigures = {
+  brackets?: { rates: readonly number[]; /** Where each bracket but the last ends. */ upTo: Record<FilingStatus, readonly number[]> };
+  standardDeduction?: Record<FilingStatus, number>;
+  socialSecurityWageBase?: number;
+  /** By two-letter code. */
+  stateRates?: Record<string, number>;
+};
 
-/** Tax year whose tables are used for `year` (clamped to the years on file). */
-export function taxTableYear(year: number): number {
-  const first = TABLE_YEARS[0]!;
-  const last = TABLE_YEARS[TABLE_YEARS.length - 1]!;
-  return Math.min(last, Math.max(first, Math.trunc(year)));
+/** The figures this version was made with. */
+export function builtInFigures(year: number): TaxFigures {
+  const t = TAX_YEARS[year];
+  return t ? { brackets: { rates: BRACKET_PERCENTS, upTo: t.bracketTops }, standardDeduction: t.standardDeduction, socialSecurityWageBase: t.socialSecurityWageBase } : {};
 }
 
-function tableFor(year: number): TaxYearTable {
-  return TAX_YEARS[taxTableYear(year)]!;
+/** Those the household saved on its server (lib/taxFigures). They come before the built-in ones. */
+let saved: ReadonlyMap<number, TaxFigures> = new Map();
+export function setSavedFigures(years: { year: number; figures: TaxFigures }[]): void {
+  saved = new Map(years.map((y) => [y.year, y.figures]));
+}
+
+/** What is known for exactly this year. */
+export const figuresFor = (year: number): TaxFigures => ({ ...builtInFigures(year), ...saved.get(year) });
+
+/** One part for a year, or else from the last year before it that has one (or the first there is). */
+export function taxPart<K extends "brackets" | "standardDeduction" | "socialSecurityWageBase">(part: K, year: number): { year: number; value: NonNullable<TaxFigures[K]> } {
+  const years = [...new Set([...Object.keys(TAX_YEARS).map(Number), ...saved.keys()])].filter((y) => figuresFor(y)[part] != null).sort((a, b) => a - b);
+  const on = years.filter((y) => y <= year).pop() ?? years[0]!;
+  return { year: on, value: figuresFor(on)[part] as NonNullable<TaxFigures[K]> };
+}
+
+/** Tax year whose federal figures are used for `year`: the oldest, where its parts are from different ones. */
+export function taxTableYear(year: number): number {
+  return Math.min(...(["brackets", "standardDeduction", "socialSecurityWageBase"] as const).map((p) => taxPart(p, year).year));
 }
 
 export function yearOf(ms: number): number {
@@ -106,11 +127,13 @@ export function federalBracketsFor(
   status: FilingStatus,
   year = new Date().getFullYear(),
 ): FederalTaxBracket[] {
-  const tops = tableFor(year).bracketTops[status];
+  const table = taxPart("brackets", year).value;
+  const tops = table.upTo[status];
   const brackets: FederalTaxBracket[] = [];
   let min = 0;
   let baseTax = 0;
-  BRACKET_RATES.forEach((rate, i) => {
+  table.rates.forEach((percent, i) => {
+    const rate = percent / 100;
     const max = tops[i] ?? Number.POSITIVE_INFINITY;
     brackets.push({ min, max, rate, baseTax });
     if (Number.isFinite(max)) baseTax += (max - min) * rate;
@@ -123,11 +146,11 @@ export function federalStandardDeduction(
   status: FilingStatus,
   year = new Date().getFullYear(),
 ): number {
-  return tableFor(year).standardDeduction[status];
+  return taxPart("standardDeduction", year).value[status];
 }
 
 export function socialSecurityWageBase(year = new Date().getFullYear()): number {
-  return tableFor(year).socialSecurityWageBase;
+  return taxPart("socialSecurityWageBase", year).value;
 }
 
 export function calculateFederalTax(
@@ -186,12 +209,19 @@ export const FICA = {
   ADDITIONAL_MEDICARE_WITHHOLDING_THRESHOLD: 200_000,
 } as const;
 
+/** The year the built-in state rates are from. */
+export const STATE_RATES_YEAR = 2026;
+
 /**
  * Rough per-state rate applied to taxable wages. Flat-tax states use their
  * actual 2026 rate; graduated states use a typical middle-income bracket, so
  * set a custom rate from a paystub for accuracy.
  */
-export function estimateStateTaxRate(state: string): number {
+export function estimateStateTaxRate(state: string, year = new Date().getFullYear()): number {
+  const code = state.toUpperCase();
+  const on = [...saved.keys()].filter((y) => y <= year && saved.get(y)?.stateRates?.[code] != null).sort((a, b) => a - b).pop();
+  // One saved for a year before the built-in ones doesn't outlast them.
+  if (on != null && (on >= STATE_RATES_YEAR || year < STATE_RATES_YEAR)) return saved.get(on)!.stateRates![code]! / 100;
   const rates: Record<string, number> = {
     AL: 0.05, AK: 0, AZ: 0.025, AR: 0.039, CA: 0.093, CO: 0.044, CT: 0.055,
     DE: 0.066, FL: 0, GA: 0.0519, HI: 0.0825, ID: 0.053, IL: 0.0495, IN: 0.0295,
@@ -202,5 +232,5 @@ export function estimateStateTaxRate(state: string): number {
     TX: 0, UT: 0.045, VT: 0.066, VA: 0.0575, WA: 0, WV: 0.0482, WI: 0.053,
     WY: 0, DC: 0.085,
   };
-  return rates[state.toUpperCase()] ?? 0.05;
+  return rates[code] ?? 0.05;
 }

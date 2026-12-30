@@ -3439,6 +3439,113 @@
         ]
       }
     },
+    "/api/v1/households/{slug}/tax-figure-drafts": {
+      "post": {
+        "operationId": "post_households_slug_tax_figure_drafts",
+        "summary": "Propose a year's figures, with where they are from",
+        "x-access": "token:draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/tax-figure-drafts/{id}": {
+      "delete": {
+        "operationId": "delete_households_slug_tax_figure_drafts_id",
+        "summary": "Discard figures waiting for a person",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/tax-figures": {
+      "get": {
+        "operationId": "get_households_slug_tax_figures",
+        "summary": "The tax figures saved by year, and those waiting for a person to use them",
+        "x-access": "token:read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/households/{slug}/tax-figures/{year}": {
+      "delete": {
+        "operationId": "delete_households_slug_tax_figures_year",
+        "summary": "Go back to the apps' own figures for a year",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_households_slug_tax_figures_year",
+        "summary": "Save a year's figures whole: {figures, sources, expected_version, draft_id?}, version 0 for a new one",
+        "x-access": "session",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/households/{slug}/tax-files/{id}": {
       "get": {
         "operationId": "get_households_slug_tax_files_id",

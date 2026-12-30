@@ -55,6 +55,7 @@ class RoomShelf(private val dao: LedgerDao) : Shelf {
             me = one("me").orEmpty(),
             household = one("household").orEmpty(),
             cursor = one("cursor"),
+            taxFigures = one("tax_figures")?.let { Json.parseToJsonElement(it).jsonObject },
             rows = parts[ROW].orEmpty().associate { Key(it.type, it.id) to Json.parseToJsonElement(it.value).jsonObject },
             edits = parts[EDIT].orEmpty().associate { Key(it.type, it.id) to Json.decodeFromString(Edit.serializer(), it.value) },
             ids = parts[ID].orEmpty().associate { it.id to it.value }
@@ -73,6 +74,7 @@ class RoomShelf(private val dao: LedgerDao) : Shelf {
         put(ONE to Key("", "me"), l.me)
         put(ONE to Key("", "household"), l.household)
         l.cursor?.let { put(ONE to Key("", "cursor"), it) }
+        l.taxFigures?.let { put(ONE to Key("", "tax_figures"), it) }
         for ((k, v) in l.rows) put(ROW to k, v)
         for ((k, v) in l.edits) put(EDIT to k, v)
         for ((k, v) in l.ids) put(ID to Key("", k), v)

@@ -107,7 +107,7 @@ object PaycheckCalculator {
         else baseFederal + overrides.federalAdditionalWithholding * periods
 
         val stateRate = if (overrides.isExemptFromState) 0.0
-        else overrides.customStateTaxRate ?: FederalTaxTables.estimateStateTaxRate(config.state)
+        else overrides.customStateTaxRate ?: FederalTaxTables.estimateStateTaxRate(config.state, year)
         val state = if (overrides.isExemptFromState) 0.0
         else annualTaxable * stateRate + overrides.stateAdditionalWithholding * periods
 

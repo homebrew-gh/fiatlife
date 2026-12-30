@@ -43,6 +43,8 @@ const OWN: &[(&str, &str)] = &[
     ("POST /api/v1/households/{slug}/statement-drafts", "draft"),
     ("POST /api/v1/households/{slug}/statement-drafts/{id}/file", "draft"),
     ("GET /api/v1/households/{slug}/statement-drafts/{id}/file", "read"),
+    ("GET /api/v1/households/{slug}/tax-figures", "read"),
+    ("POST /api/v1/households/{slug}/tax-figure-drafts", "draft"),
     ("POST /api/v1/households/{slug}/transactions/categorize", "draft"),
     ("POST /api/v1/households/{slug}/transaction-rules", "draft"),
     ("DELETE /api/v1/households/{slug}/transaction-rules/{id}", "draft"),
@@ -91,7 +93,7 @@ async fn TestInvRouteTableCoversEveryRoute() {
     }
     assert_eq!(class("GET /api/v1/linked-payments"), Some(Access::Token(homebrew_server::routes::Scope::Peer)), "[B7] another app's key only");
     // Bulk sharing is a person's act: no token reaches it.
-    for r in ["GET /api/v1/households/{slug}/tax-years", "PUT /api/v1/households/{slug}/tax-years/{year}", "DELETE /api/v1/households/{slug}/tax-years/{year}", "GET /api/v1/households/{slug}/tax-files/{id}", "PUT /api/v1/households/{slug}/transactions/{id}/links/{role}", "GET /api/v1/households/{slug}/link-rules", "POST /api/v1/households/{slug}/link-rules", "DELETE /api/v1/households/{slug}/link-rules/{id}", "GET /api/v1/linked-targets", "GET /api/v1/households/{slug}/nomoxcel-wallets", "PUT /api/v1/households/{slug}/btc-wallets/{id}/nomoxcel", "POST /api/v1/households/{slug}/share", "GET /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/simplefin/connect", "POST /api/v1/households/{slug}/simplefin/sync", "DELETE /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/import/export-zip", "GET /api/v1/households/{slug}/import/runs", "GET /api/v1/households/{slug}/import/runs/{id}"] {
+    for r in ["PUT /api/v1/households/{slug}/tax-figures/{year}", "DELETE /api/v1/households/{slug}/tax-figures/{year}", "DELETE /api/v1/households/{slug}/tax-figure-drafts/{id}", "GET /api/v1/households/{slug}/tax-years", "PUT /api/v1/households/{slug}/tax-years/{year}", "DELETE /api/v1/households/{slug}/tax-years/{year}", "GET /api/v1/households/{slug}/tax-files/{id}", "PUT /api/v1/households/{slug}/transactions/{id}/links/{role}", "GET /api/v1/households/{slug}/link-rules", "POST /api/v1/households/{slug}/link-rules", "DELETE /api/v1/households/{slug}/link-rules/{id}", "GET /api/v1/linked-targets", "GET /api/v1/households/{slug}/nomoxcel-wallets", "PUT /api/v1/households/{slug}/btc-wallets/{id}/nomoxcel", "POST /api/v1/households/{slug}/share", "GET /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/simplefin/connect", "POST /api/v1/households/{slug}/simplefin/sync", "DELETE /api/v1/households/{slug}/simplefin", "POST /api/v1/households/{slug}/import/export-zip", "GET /api/v1/households/{slug}/import/runs", "GET /api/v1/households/{slug}/import/runs/{id}"] {
         assert_eq!(class(r), Some(Access::Session), "[B7] {r}");
     }
     // A request outside the table answers 404 or 405, never an unclassified handler.
@@ -162,11 +164,11 @@ async fn TestInvTokensCantBecomePeople() {
     assert_eq!(before, after, "[B6] an agent token changed a record");
     // Over MCP, FiatLife's tools only read, but for sorting transactions (F18), which Sam asked for;
     // no record changes through any of them. The others that write only draft: the crate's create_draft,
-    // submit_paycheck and submit_bill_statement.
+    // submit_paycheck, submit_bill_statement and submit_tax_figures.
     const SORTS: &[&str] = &["categorize_transactions", "set_merchant_rule", "delete_merchant_rule"];
     let list = ts.post("/mcp", Cred::Bearer(&mcp_tok), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).await;
     let tools: Vec<String> = list.json["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
-    for own in ["list_records", "bills_due", "net_worth", "net_worth_history", "company_history", "list_transactions", "merchant_rules", "spending", "submit_paycheck", "submit_bill_statement"].iter().chain(SORTS) {
+    for own in ["list_records", "bills_due", "net_worth", "net_worth_history", "company_history", "list_transactions", "merchant_rules", "spending", "submit_paycheck", "submit_bill_statement", "tax_figures", "submit_tax_figures"].iter().chain(SORTS) {
         assert!(tools.contains(&own.to_string()), "[B6] MCP is missing {own}");
     }
     for t in &tools {

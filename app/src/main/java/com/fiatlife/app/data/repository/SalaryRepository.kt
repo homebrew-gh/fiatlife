@@ -3,7 +3,9 @@ package com.fiatlife.app.data.repository
 import com.fiatlife.app.data.server.RecordStore
 import com.fiatlife.app.data.server.RecordTypes.PAYCHECK_SETTINGS
 import com.fiatlife.app.data.server.decodeRecord
+import com.fiatlife.app.data.server.readTaxFigures
 import com.fiatlife.app.domain.model.SalaryConfig
+import com.fiatlife.app.domain.model.TaxFigures
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -19,6 +21,9 @@ class SalaryRepository @Inject constructor(private val store: RecordStore) {
     }.distinctUntilChanged().map { all ->
         all.mapNotNull { (who, rec) -> runCatching { who to decodeRecord<SalaryConfig>(PAYCHECK_SETTINGS, rec) }.getOrNull() }.toMap()
     }.decodeOnBackground()
+
+    /** The tax figures saved on the server, each time they change. The calculations already use them. */
+    fun taxFigures(): Flow<Map<Int, TaxFigures>> = store.ledger.map { it.taxFigures }.distinctUntilChanged().map(::readTaxFigures)
 
     /** The signed-in person's own. */
     fun getSalaryConfig(): Flow<SalaryConfig?> = getEveryonesPay().map { it[store.ledger.value.me] }.distinctUntilChanged()

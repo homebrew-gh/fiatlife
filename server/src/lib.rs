@@ -15,6 +15,7 @@ pub mod balances;
 pub mod btc;
 pub mod cards;
 pub mod check;
+pub mod figures;
 pub mod files;
 pub mod import;
 pub mod jobs;
@@ -54,6 +55,7 @@ pub fn app_with(net: Arc<dyn net::Net>, prices: btc::Prices) -> App {
         paystubs::register(t);
         statements::register(t);
         taxes::register(t);
+        figures::register(t);
         import::register(t);
         simplefin::register(t, n.clone());
     }));

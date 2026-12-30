@@ -23,6 +23,8 @@ enum class DepositEditTarget { SUMMARY, WHATIF }
 data class SalaryState(
     val config: SalaryConfig = SalaryConfig(),
     val calculation: PaycheckCalculation = PaycheckCalculation(),
+    /** What the server has beyond the app's own tax figures. Here so a change is worked out and shown. */
+    val taxFigures: Map<Int, TaxFigures> = emptyMap(),
     val activeTab: SalaryTab = SalaryTab.SUMMARY,
     val annualOvertimeHours: Double = 0.0,
     val projectOvertimeForward: Boolean = true,
@@ -86,6 +88,11 @@ class SalaryViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { repository.getSalaryConfig().filterNotNull().collect(::take) }
+        viewModelScope.launch {
+            repository.taxFigures().collect { figures ->
+                localState.update { recalcAll(it.copy(taxFigures = figures, calculation = PaycheckCalculator.calculate(it.config))) }
+            }
+        }
     }
 
     /** Show the saved paycheck as it is now, unless there are edits on the way to it. */

@@ -258,7 +258,42 @@ pub fn tools() -> Vec<McpTool> {
                 Ok((Method::POST, format!("/api/v1/households/{}/statement-drafts", enc(arg(a, "household")?)), Some(Value::Object(b))))
             }),
         ),
+        tool(
+            "tax_figures",
+            "The tax figures the household has saved by year, beyond the ones built into FiatLife (federal ones for 2025 to 2027, and 2026 state rates), and what you have waiting for review.",
+            json!({"household": s("household slug")}),
+            &["household"],
+            Arc::new(|a| Ok((Method::GET, format!("/api/v1/households/{}/tax-figures", enc(arg(a, "household")?)), None))),
+        ),
+        tool(
+            "submit_tax_figures",
+            "Propose a year's tax figures, for the person to check and use. Take them only from the official publication for that tax year: the IRS revenue procedure (usually October or November) for brackets and standard deductions, the Social Security Administration for the wage base, the state's revenue department for its rate. Never estimate one or raise last year's; leave out what isn't published yet. Send only the parts you have: each replaces that part of the year, and the rest stays as it is. For state_rates send the household's own state, which list_records gives (type paycheck_settings, state). Check every number against the source before you send it.",
+            json!({
+                "household": s("household slug"),
+                "year": {"type": "integer", "description": "the tax year the figures are for, not the year they were published"},
+                "brackets": {"type": "object", "description": "federal income tax brackets", "required": ["up_to"], "properties": {
+                    "rates": {"type": "array", "items": {"type": "number"}, "description": "percentages, lowest first. Leave out while they are 10, 12, 22, 24, 32, 35, 37"},
+                    "up_to": by_status(json!({"type": "array", "items": s("e.g. 12800")}), "the taxable income where each bracket ends, lowest first, for every bracket but the last: 6 amounts for 7 rates"),
+                }},
+                "standard_deduction": by_status(s("e.g. 16600"), "the basic standard deduction, without the extra for age or blindness"),
+                "social_security_wage_base": s("the most pay Social Security tax is taken from in the year, e.g. 192300"),
+                "state_rates": {"type": "object", "additionalProperties": {"type": "number"}, "description": "state income tax as a percentage by two-letter code, e.g. {\"PA\": 3.07}. For a state with brackets, the rate most of the person's pay falls under; say so in message"},
+                "sources": {"type": "array", "minItems": 1, "maxItems": 20, "description": "where each figure is from", "items": {"type": "object", "properties": {"title": s("e.g. IRS Rev. Proc. 2026-35"), "url": s("https address of the publication")}, "required": ["url"]}},
+                "message": s("shown to the person while they check: anything you weren't sure of"),
+            }),
+            &["household", "year", "sources"],
+            Arc::new(|a| {
+                let mut b = a.clone();
+                b.remove("household");
+                Ok((Method::POST, format!("/api/v1/households/{}/tax-figure-drafts", enc(arg(a, "household")?)), Some(Value::Object(b))))
+            }),
+        ),
     ]
+}
+
+fn by_status(each: Value, description: &str) -> Value {
+    let props: Map<String, Value> = crate::types::FILING.iter().map(|s| (s.to_string(), each.clone())).collect();
+    json!({"type": "object", "description": description, "properties": props, "required": crate::types::FILING})
 }
 
 fn pay_lines(description: &str, hours: bool) -> Value {

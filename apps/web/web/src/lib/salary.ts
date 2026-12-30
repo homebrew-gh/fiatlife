@@ -589,7 +589,7 @@ function annualWithholding(
 
   const stateRate = overrides.isExemptFromState
     ? 0
-    : (overrides.customStateTaxRate ?? estimateStateTaxRate(config.state));
+    : (overrides.customStateTaxRate ?? estimateStateTaxRate(config.state, year));
   const state = overrides.isExemptFromState
     ? 0
     : annualTaxable * stateRate + (overrides.stateAdditionalWithholding ?? 0) * periods;

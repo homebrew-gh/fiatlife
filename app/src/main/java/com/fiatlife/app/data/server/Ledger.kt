@@ -115,7 +115,9 @@ data class Ledger(
     val edits: Map<Key, Edit> = emptyMap(),
     /** This app's id for a record it made, to the server's. */
     val ids: Map<String, String> = emptyMap(),
-    val cursor: String? = null
+    val cursor: String? = null,
+    /** The tax figures saved on the server, as it answered (`{"years": [...]}`). For reading only. */
+    val taxFigures: JsonObject? = null
 ) : Ids {
     private val back: Map<String, String> by lazy { ids.entries.associate { (own, server) -> server to own } }
 

@@ -6,6 +6,7 @@ import { LogPaycheckSheet } from "../../components/paycheck/LogPaycheckSheet";
 import { YearOfPay } from "../../components/paycheck/PayCharts";
 import { PaychecksToReview } from "../../components/paycheck/PaychecksToReview";
 import { PaySetup } from "../../components/paycheck/PaySetup";
+import { TaxFiguresSheet, TaxFiguresToReview } from "../../components/paycheck/TaxFigures";
 import { FinishYearCard, YearEnd } from "../../components/paycheck/YearEnd";
 import { DataTable, EmptyState, ErrorBanner, PageHeader, Panel, Slider, StatList } from "../../components/ui";
 import { formatUsd } from "../../lib/format";
@@ -36,6 +37,7 @@ import {
 import { useSalaryData } from "../../lib/salaryData";
 import { FILING_STATUS_LABELS, taxTableYear } from "../../lib/tax";
 import { closeYear, emptyTaxYear, isClosed, listTaxYears, reopenYear, returnFor, yearToFinish, type FinishedReturn, type TaxYear } from "../../lib/taxYears";
+import { loadTaxFigures, type FiguresOnServer } from "../../lib/taxFigures";
 import { useNow } from "../../lib/useNow";
 import { usePeople, useView } from "../../lib/view";
 import { useHousehold } from "../../server/SessionContext";
@@ -54,7 +56,7 @@ const hasRate = (c: SalaryConfig) => c.hourlyRate > 0 || (c.annualSalary ?? 0) >
 
 function MyPaycheck() {
   const salary = useSalaryData();
-  const { config, calculation, annualProjection, setConfig } = salary;
+  const { config, calculation, annualProjection, setConfig, recalculate } = salary;
   const now = useNow();
   const thisYear = new Date(now).getFullYear();
   const [year, setYear] = useState(thisYear);
@@ -68,6 +70,9 @@ function MyPaycheck() {
   const people = usePeople();
   const [taxYears, setTaxYears] = useState<TaxYear[] | null>(null);
   const [taxError, setTaxError] = useState<string | null>(null);
+  const [figures, setFigures] = useState<FiguresOnServer | null>(null);
+  const [figuresError, setFiguresError] = useState<string | null>(null);
+  const [editingFigures, setEditingFigures] = useState<number | null>(null);
   const [hidden, setHidden] = useState(() => Number(localStorage.getItem(HIDDEN_YEAR)));
 
   const loadTaxYears = useCallback(async () => {
@@ -79,6 +84,23 @@ function MyPaycheck() {
     }
   }, []);
   useEffect(() => void loadTaxYears(), [loadTaxYears]);
+
+  const loadFigures = useCallback(async () => {
+    try {
+      setFigures(await loadTaxFigures());
+      setFiguresError(null);
+    } catch (e) {
+      setFiguresError((e as Error).message);
+    }
+    recalculate();
+  }, [recalculate]);
+  // Also on coming back to the page, since an agent works somewhere else.
+  useEffect(() => {
+    void loadFigures();
+    const again = () => void loadFigures();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  }, [loadFigures]);
 
   const logs = useMemo(() => logsForYear(config, year), [config, year]);
   const missing = useMemo(() => missingPaydaysForYear(config, year, now), [config, year, now]);
@@ -105,7 +127,7 @@ function MyPaycheck() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([salary.reload(), loadTaxYears()]);
+      await Promise.all([salary.reload(), loadTaxYears(), loadFigures()]);
     } finally {
       setRefreshing(false);
     }
@@ -154,7 +176,10 @@ function MyPaycheck() {
 
       {taxError ? <ErrorBanner message={`Your W-2s and tax returns didn't load. ${taxError}`} /> : null}
 
+      {figuresError ? <ErrorBanner message={`Your saved tax figures didn't load, so the ones built in are used. ${figuresError}`} /> : null}
+
       {setup ? null : <PaychecksToReview />}
+      {figures && !setup && !readOnly ? <TaxFiguresToReview server={figures} status={config.filingStatus} state={config.state.toUpperCase()} onChanged={loadFigures} /> : null}
       {!salary.loading && !setup && unfinished != null && year !== unfinished && hidden !== unfinished ? (
         <FinishYearCard
           year={unfinished}
@@ -165,6 +190,10 @@ function MyPaycheck() {
             setHidden(unfinished);
           }}
         />
+      ) : null}
+
+      {editingFigures != null && figures ? (
+        <TaxFiguresSheet server={figures} state={config.state.toUpperCase()} year={editingFigures} onClose={() => setEditingFigures(null)} onSaved={async () => { setEditingFigures(null); await loadFigures(); }} />
       ) : null}
 
       {!salary.loading && setup ? <PaySetup year={year} /> : null}
@@ -182,7 +211,7 @@ function MyPaycheck() {
           <div className="grid gap-5 lg:grid-cols-12">
             <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-5">
               <LatestPaycheck config={config} calculation={calculation} onOpen={(entry) => setLogging({ entry })} className="grow" />
-              <TaxReturn config={config} ytd={ytd} year={year} finished={finished} />
+              <TaxReturn config={config} ytd={ytd} year={year} finished={finished} onFigures={figures && !readOnly ? setEditingFigures : undefined} />
             </div>
             {hasRate(config) ? <WhatIf config={config} now={now} className="lg:col-span-5 xl:col-span-4" /> : null}
 
@@ -463,7 +492,7 @@ function ComingUp({ config, now, className }: { config: SalaryConfig; now: numbe
   );
 }
 
-function TaxReturn({ config, ytd, year, finished }: { config: SalaryConfig; ytd: YtdSummary; year: number; /** The real one, once it is added. */ finished: FinishedReturn | null }) {
+function TaxReturn({ config, ytd, year, finished, onFigures }: { /** Opens a year's tax figures. */ onFigures?: (year: number) => void; config: SalaryConfig; ytd: YtdSummary; year: number; /** The real one, once it is added. */ finished: FinishedReturn | null }) {
   const r = useMemo(() => projectFederalTaxReturn(config, ytd.annualExtrapolation, year), [config, ytd, year]);
   if (finished) return <ReturnResult finished={finished} estimate={r} year={year} />;
   if (r.annualGross <= 0) return null;
@@ -500,7 +529,8 @@ function TaxReturn({ config, ytd, year, finished }: { config: SalaryConfig; ytd:
         </p>
       ) : null}
       <p className="text-xs text-muted">
-        From your wages alone: no credits, other income or itemized deductions.{table !== year ? ` It uses ${table} brackets, as ${year}'s aren't in the app yet.` : ""}
+        From your wages alone: no credits, other income or itemized deductions.{table !== year ? ` It uses ${table}'s tax figures, as ${year}'s aren't all in yet.` : ""}
+        {onFigures ? <>{" "}<button type="button" className="text-accent hover:underline" onClick={() => onFigures(year)}>{table !== year ? `Add ${year}'s` : `${year} tax figures`}</button></> : null}
       </p>
     </Panel>
   );
