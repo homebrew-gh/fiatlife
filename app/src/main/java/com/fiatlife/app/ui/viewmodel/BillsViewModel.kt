@@ -57,6 +57,8 @@ data class BillsState(
     val annualPaymentSubtotalBanks: Double = 0.0,
     val annualPaymentSubtotalCredit: Double = 0.0,
     val selectedGeneralCategory: BillGeneralCategory? = null,
+    /** True when there isn't a single bill, false when some only aren't listed now, null until that is known. */
+    val none: Boolean? = null,
     val showAddDialog: Boolean = false,
     val editingBill: Bill? = null,
     val dialogStatementEntries: List<StatementEntry> = emptyList(),
@@ -357,6 +359,7 @@ private data class BillsRepoInputs(
 
 private data class BillsComputed(
     val bills: List<BillItem> = emptyList(),
+    val none: Boolean? = null,
     val creditAccounts: List<CreditAccount> = emptyList(),
     val bankAccounts: List<BankAccount> = emptyList(),
     val billers: List<Biller> = emptyList(),
@@ -393,6 +396,7 @@ private data class BillsUiOverlay(
 private fun mergeBillsState(computed: BillsComputed, ui: BillsUiOverlay): BillsState =
     BillsState(
         bills = computed.bills,
+        none = computed.none,
         filteredBills = filterBills(computed.bills, ui.selectedGeneralCategory),
         creditAccounts = computed.creditAccounts,
         bankAccounts = computed.bankAccounts,
@@ -552,6 +556,7 @@ private fun buildBillsComputed(base: BillsRepoInputs, currentMonthAnchor: Long):
 
     return BillsComputed(
         bills = visibleBills,
+        none = mergedBills.isEmpty(),
         creditAccounts = creditAccounts,
         bankAccounts = bankAccounts,
         billers = billers,

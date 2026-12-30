@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -81,7 +82,8 @@ fun CompanyHistoryScreen(
                     EmptyState(
                         icon = Icons.Filled.Business,
                         title = if (state.showArchived) "No archived companies" else "No companies yet",
-                        subtitle = "Bills with a company name will appear here."
+                        subtitle = "Bills with a company name will appear here.",
+                        action = if (state.showArchived) ({ Button(onClick = { viewModel.setShowArchived(false) }) { Text("Show active companies") } }) else null
                     )
                 }
             } else {

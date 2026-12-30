@@ -32,6 +32,8 @@ data class Household(val slug: String, val title: String = "", val role: String 
 @Serializable
 data class Account(
     val address: String = "",
+    /** An address the person agreed to that hasn't answered yet, so that nobody has to scan twice. */
+    val trying: String = "",
     val token: String? = null,
     val userId: String = "",
     val username: String = "",
@@ -46,6 +48,12 @@ data class Account(
 
 /** What the sign-in screen says when it didn't work. */
 class SignInProblem(message: String) : Exception(message)
+
+/**
+ * This phone holds changes of someone else that never reached the server, and signing in would drop them.
+ * [ServerSession.signInAnyway] goes on, and [ServerSession.decline] ends the sign-in that is waiting here.
+ */
+class OtherPersonsChanges(val count: Int, internal val token: String) : Exception()
 
 interface AccountShelf {
     fun read(): String?
@@ -80,25 +88,41 @@ class ServerSession(private val shelf: AccountShelf, private val store: RecordSt
     private val state = MutableStateFlow(shelf.read()?.let { runCatching { json.decodeFromString(Account.serializer(), it) }.getOrNull() } ?: Account())
     val account: StateFlow<Account> = state
 
-    private fun keep(a: Account) { state.value = a; shelf.write(json.encodeToString(Account.serializer(), a)) }
+    @Synchronized
+    private fun keep(change: (Account) -> Account) {
+        val a = change(state.value)
+        state.value = a
+        shelf.write(json.encodeToString(Account.serializer(), a))
+    }
 
-    /** The connection as the signed-in person, or null before an address is set. */
-    fun http(): ServerHttp? = ServerHttp.parseAddress(state.value.address, allowHttp)?.let { url -> ServerHttp(url, { state.value.token }) }
+    /** The connection as the signed-in person, or null before an address is set. It keeps this sign-in, so a later one never goes to this address. */
+    fun http(): ServerHttp? = state.value.let { a -> ServerHttp.parseAddress(a.address, allowHttp)?.let { url -> ServerHttp(url, { a.token }) } }
 
     private fun connected() = http() ?: throw SignInProblem("Enter your server's address first.")
 
-    /** Check that a FiatLife server answers at [typed], and use it from now on. */
+    /** What someone typed, as the address it stands for. */
+    fun readAddress(typed: String): String {
+        if (AddressCode.isWireGuard(typed)) throw SignInProblem(WIREGUARD)
+        return (ServerHttp.parseAddress(typed, allowHttp) ?: throw SignInProblem("That isn't an address FiatLife can use. It looks like https://your-server.local:12345"))
+            .toString().trimEnd('/')
+    }
+
+    /**
+     * Check that a FiatLife server answers at [typed], and use it from now on. Nothing but the question goes
+     * there: at a new address the person signs in again, and what is on the phone waits for them.
+     */
     suspend fun useAddress(typed: String) {
-        val url = ServerHttp.parseAddress(typed, allowHttp)
-            ?: throw SignInProblem("That isn't an address FiatLife can use. It looks like https://your-server.local:12345")
+        val address = readAddress(typed)
+        val url = ServerHttp.parseAddress(address, allowHttp)!!
+        keep { it.copy(trying = address) }
         val http = ServerHttp(url, { null })
         val health = try {
             http.send("GET", "/health", null) as? JsonObject
         } catch (e: ApiError) {
             null
         }
-        if (health?.str("app") != "fiatlife") throw SignInProblem("Something answered at that address, but it isn't FiatLife 2.0. Copy the address from FiatLife's page in StartOS.")
-        keep(state.value.copy(address = http.origin))
+        if (health?.str("app") != "fiatlife") throw SignInProblem("Something answered at that address, but it isn't FiatLife.")
+        keep { it.copy(address = http.origin, trying = "", token = it.token.takeIf { _ -> it.address == http.origin }) }
     }
 
     suspend fun signInWithPassword(username: String, password: String) {
@@ -141,30 +165,44 @@ class ServerSession(private val shelf: AccountShelf, private val store: RecordSt
     }
 
     private suspend fun finish(answer: JsonElement) {
-        val token = (answer as? JsonObject)?.str("token") ?: throw SignInProblem("The server didn't finish the sign-in. Try again.")
-        val before = state.value
-        state.value = before.copy(token = token)
-        try {
-            refresh()
-        } catch (e: Exception) {
-            state.value = before
-            throw e
-        }
+        signIn((answer as? JsonObject)?.str("token") ?: throw SignInProblem("The server didn't finish the sign-in. Try again."), mayDrop = false)
+    }
+
+    /** Go on although the other person's changes are lost by it. */
+    suspend fun signInAnyway(asked: OtherPersonsChanges) = signIn(asked.token, mayDrop = true)
+
+    suspend fun decline(asked: OtherPersonsChanges) { runCatching { withToken(asked.token).send("POST", "/auth/logout", null) } }
+
+    /** The sign-in only counts once all of this is known, so that nothing is sent as someone else meanwhile. */
+    private suspend fun signIn(token: String, mayDrop: Boolean) {
+        val who = ask(token)
+        if (!mayDrop) store.open().let { l -> if (l.edits.isNotEmpty() && l.me.isNotEmpty() && l.me != who.userId) throw OtherPersonsChanges(l.edits.size, token) }
+        if (who.household != null) store.enter(who.userId, who.household.slug)
+        keep { who }
     }
 
     /** Who this is and who else is in the household, as the server has it now. */
     suspend fun refresh() {
-        val http = connected()
+        val token = state.value.token ?: return
+        val who = ask(token)
+        // They may have signed out or moved to another address meanwhile, and this sign-in must not come back.
+        fun same() = state.value.let { it.token == token && it.address == who.address }
+        if (same() && who.household != null) store.enter(who.userId, who.household.slug)
+        keep { if (same()) who else it }
+    }
+
+    private suspend fun ask(token: String): Account {
+        val at = state.value
+        val http = withToken(token)
         val me = http.send("GET", "/me/profile", null) as JsonObject
         val households = (http.send("GET", "/households", null) as JsonObject).objects("households").map { json.decodeFromJsonElement(Household.serializer(), it) }
-        val household = households.firstOrNull { it.slug == state.value.household?.slug } ?: households.firstOrNull()
+        val household = households.firstOrNull { it.slug == at.household?.slug } ?: households.firstOrNull()
         val members = household?.let { h -> (http.send("GET", "/households/${h.slug}/members", null) as JsonObject).objects("members").map { json.decodeFromJsonElement(Member.serializer(), it) } }.orEmpty()
-        if (household != null) store.enter(me.str("id")!!, household.slug)
-        keep(state.value.copy(userId = me.str("id")!!, username = me.str("username").orEmpty(), displayName = me.str("display_name").orEmpty(), household = household, members = members))
+        return at.copy(token = token, userId = me.str("id")!!, username = me.str("username").orEmpty(), displayName = me.str("display_name").orEmpty(), household = household, members = members)
     }
 
     /** The server no longer knows this sign-in. What's on the phone stays, for the same person to sign in to. */
-    fun expired() { keep(state.value.copy(token = null)) }
+    fun expired(token: String? = state.value.token) { keep { if (it.token == token) it.copy(token = null) else it } }
 
     /** Share all of the person's own records of these kinds, or make them private. Returns how many changed. */
     suspend fun shareAll(types: List<String>, shared: Boolean): Int {
@@ -180,8 +218,13 @@ class ServerSession(private val shelf: AccountShelf, private val store: RecordSt
         runCatching { http()?.send("POST", "/auth/logout", null) }
         store.clear()
         forgetFiles()
-        keep(Account(address = state.value.address))
+        keep { Account(address = it.address) }
     }
+
+    /** This sign-in at this address, to end it there after moving to another one. */
+    fun leaving(): ServerHttp? = state.value.token?.let(::withToken)
+
+    private fun withToken(token: String) = ServerHttp(connected().address, { token })
 
     private fun ServerHttp.asNobody() = ServerHttp(address, { null })
 
@@ -201,10 +244,12 @@ class ServerSession(private val shelf: AccountShelf, private val store: RecordSt
     }
 }
 
+const val WIREGUARD = "That is the WireGuard code. Scan it in the WireGuard app."
+
 /** Why the server couldn't be reached, for a person. */
 fun Unreachable.explain(): String = when (reason) {
     Unreachable.Reason.UNTRUSTED_CERTIFICATE -> "This phone doesn't trust your server's certificate yet."
     Unreachable.Reason.WRONG_NAME -> "Your server's certificate isn't for this address. Use one of the addresses StartOS lists for FiatLife."
-    Unreachable.Reason.NOT_FOUND -> "This phone can't find that address. A .local address works only on your home network; try your server's IP address or your VPN."
-    Unreachable.Reason.OFFLINE -> "Your server didn't answer. Check that this phone is on your home network or VPN and that FiatLife is running."
+    Unreachable.Reason.NOT_FOUND -> "This phone can't find that address. A .local address works only on your home network. Away from home, use your StartTunnel address."
+    Unreachable.Reason.OFFLINE -> "Your server didn't answer. Check that FiatLife is running. Away from home, check that WireGuard is on."
 }

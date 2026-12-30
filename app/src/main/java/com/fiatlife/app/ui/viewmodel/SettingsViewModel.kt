@@ -51,7 +51,6 @@ data class SettingsState(
     val billNotifDetailLevel: NotifDetailLevel = NotifDetailLevel.PRIVATE,
     val billNotifReminderDays: Set<Int> = setOf(3),
     val statusMessage: String = "",
-    val addressProblem: String? = null,
     val busy: Boolean = false,
     val bankAccounts: List<BankAccount> = emptyList(),
     val editingBankAccount: BankAccount? = null
@@ -99,15 +98,6 @@ class SettingsViewModel @Inject constructor(
 
     fun sync() = syncer.request()
 
-    /** Any of the server's addresses works, so moving between home and VPN is a change here, not a new sign-in. */
-    fun changeAddress(typed: String, onDone: () -> Unit) = work({ m -> copy(addressProblem = m) }) {
-        session.useAddress(typed)
-        syncer.request()
-        onDone()
-    }
-
-    fun clearAddressProblem() = _state.update { it.copy(addressProblem = null) }
-
     fun share(label: String, types: List<String>, shared: Boolean) = work({ m -> copy(statusMessage = "$label: $m") }) {
         val n = session.shareAll(types, shared)
         syncer.request()
@@ -122,7 +112,7 @@ class SettingsViewModel @Inject constructor(
 
     private fun work(say: SettingsState.(String) -> SettingsState, block: suspend () -> Unit) {
         if (_state.value.busy) return
-        _state.update { it.copy(busy = true, statusMessage = "", addressProblem = null) }
+        _state.update { it.copy(busy = true, statusMessage = "") }
         viewModelScope.launch {
             val problem = try {
                 block()

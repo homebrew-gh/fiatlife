@@ -12,7 +12,7 @@ Your household's bills, pay, budget, debt, goals, bank accounts, bitcoin and net
 | Start9 server (aarch64) | `fiatlife_aarch64.s9pk` |
 | Android 8 or newer | `fiatlife-v*.apk` |
 
-Set up the server first: [`packages/start9/instructions.md`](packages/start9/instructions.md) covers the certificate, the first account, inviting a second person and coming from 0.4. In the Android app, enter one of the server's addresses and sign in.
+Set up the server first: [`packages/start9/instructions.md`](packages/start9/instructions.md) covers the certificate, the first account, inviting a second person and coming from 0.4. In the Android app, scan the QR code StartOS shows next to FiatLife's address (or type the address) and sign in.
 
 You sign in with a username and password. A Nostr key works too, if you link one: through a browser extension or a signer link on the web, and through Amber or a signer link on Android.
 

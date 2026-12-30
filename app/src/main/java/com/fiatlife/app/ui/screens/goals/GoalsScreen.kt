@@ -29,7 +29,9 @@ fun GoalsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var goalPendingDelete by remember { mutableStateOf<FinancialGoal?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    if (state.goals.isEmpty()) {
+        EmptyScreen(Icons.Filled.Flag, "No goals yet", "Add one to see when you'll reach it.", "Add your first goal", viewModel::showAddGoal)
+    } else Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
@@ -118,15 +120,6 @@ fun GoalsScreen(
                 }
             }
 
-            if (state.goals.isEmpty()) {
-                item {
-                    EmptyState(
-                        icon = Icons.Filled.Flag,
-                        title = "No goals yet",
-                        subtitle = "Start tracking your financial goals"
-                    )
-                }
-            } else {
                 items(state.goals, key = { it.id }) { goal ->
                     GoalCard(
                         goal = goal,
@@ -135,7 +128,6 @@ fun GoalsScreen(
                         onDelete = { goalPendingDelete = goal }
                     )
                 }
-            }
 
         }
         FloatingActionButton(

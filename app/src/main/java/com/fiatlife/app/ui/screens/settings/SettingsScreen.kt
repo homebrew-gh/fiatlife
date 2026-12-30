@@ -34,13 +34,13 @@ import com.fiatlife.app.ui.viewmodel.SettingsState
 import com.fiatlife.app.ui.viewmodel.SettingsViewModel
 import com.fiatlife.app.BuildConfig
 import com.fiatlife.app.data.server.RecordTypes
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.clickable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    onChangeAddress: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -71,7 +71,7 @@ fun SettingsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { ServerSection(server, state, viewModel) }
+        item { ServerSection(server, viewModel, onChangeAddress) }
         if (server.account.members.size > 1) item { SharingSection(server, state, viewModel) }
 
         // App PIN Lock
@@ -500,10 +500,9 @@ fun SettingsScreen(
 
 /** The server, the way to it, and who is in the household. */
 @Composable
-private fun ServerSection(server: ServerCard, state: SettingsState, viewModel: SettingsViewModel) {
+private fun ServerSection(server: ServerCard, viewModel: SettingsViewModel, onChangeAddress: () -> Unit) {
     val links = LocalUriHandler.current
     val account = server.account
-    var typing by rememberSaveable { mutableStateOf<String?>(null) }
     SectionCard(title = account.household?.title?.ifBlank { null } ?: "Your server", icon = Icons.Filled.Cloud) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -529,25 +528,9 @@ private fun ServerSection(server: ServerCard, state: SettingsState, viewModel: S
             Text("Inviting someone, importing, and connecting SimpleFIN or CypherLog are in the web app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { links.openUri(account.address) }, modifier = Modifier.weight(1f)) { Text("Open web app") }
-                OutlinedButton(onClick = { typing = account.address }, modifier = Modifier.weight(1f)) { Text("Change address") }
+                OutlinedButton(onClick = onChangeAddress, modifier = Modifier.weight(1f)) { Text("Change address") }
             }
         }
-    }
-    typing?.let { address ->
-        val close = { typing = null; viewModel.clearAddressProblem() }
-        AlertDialog(
-            onDismissRequest = close,
-            title = { Text("Server address") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Use another address of the same server, such as its IP address or one that works over your VPN.")
-                    OutlinedTextField(address, { typing = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-                    state.addressProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = { TextButton(onClick = { viewModel.changeAddress(address, close) }, enabled = !state.busy && address.isNotBlank()) { Text("Use") } },
-            dismissButton = { TextButton(onClick = close) { Text("Cancel") } }
-        )
     }
 }
 
