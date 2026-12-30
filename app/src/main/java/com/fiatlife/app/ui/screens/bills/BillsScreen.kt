@@ -47,7 +47,9 @@ import com.fiatlife.app.ui.components.BillShareFields
 import com.fiatlife.app.ui.components.CurrencyTextField
 import com.fiatlife.app.ui.components.NoteBadge
 import com.fiatlife.app.ui.components.MoneyText
+import com.fiatlife.app.ui.components.EmptyScreen
 import com.fiatlife.app.ui.components.EmptyState
+import com.fiatlife.app.ui.navigation.WhenAskedToAdd
 import com.fiatlife.app.ui.components.PercentageTextField
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.screens.debt.UpdateStatementDialog
@@ -91,7 +93,11 @@ fun BillsScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    WhenAskedToAdd(navController, viewModel::showAddBill)
+
+    if (state.none == true) {
+        EmptyScreen(Icons.Filled.Receipt, "No bills yet", "Add what you pay and when it's due.", "Add your first bill", viewModel::showAddBill)
+    } else Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
@@ -438,12 +444,12 @@ fun BillsScreen(
                     item(key = "spacer_${generalCategory.name}") { Spacer(modifier = Modifier.height(4.dp)) }
                 }
 
-            if (state.bills.isEmpty()) {
+            if (state.none == false && state.bills.isEmpty()) {
                 item {
                     EmptyState(
                         icon = Icons.Filled.Receipt,
-                        title = "No bills yet",
-                        subtitle = "Tap + to add a bill. Credit cards and loans start on the Debt tab — FiatLife creates a due-date reminder here."
+                        title = "Nothing listed right now",
+                        subtitle = "Paid utilities, cancelled bills and cards with nothing owed are left out."
                     )
                 }
             }

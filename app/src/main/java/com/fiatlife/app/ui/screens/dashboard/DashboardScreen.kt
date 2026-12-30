@@ -29,6 +29,7 @@ import com.fiatlife.app.domain.model.MonthlyTakeHomeSource
 import com.fiatlife.app.domain.model.formatPayoffDate
 import com.fiatlife.app.ui.components.*
 import com.fiatlife.app.ui.navigation.Screen
+import com.fiatlife.app.ui.navigation.openToAdd
 import com.fiatlife.app.ui.theme.*
 import com.fiatlife.app.ui.viewmodel.DashboardState
 import com.fiatlife.app.ui.viewmodel.DashboardViewModel
@@ -66,20 +67,15 @@ fun DashboardScreen(
     ) {
         if (!state.hasData) {
             item {
-                EmptyState(
+                EmptyScreen(
                     icon = Icons.Filled.Home,
-                    title = "Get started",
-                    subtitle = "Set up your paycheck and bills to see leftover cash and what's due."
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { navController.navigate(Screen.Salary.route) }) {
-                            Text("Paycheck")
-                        }
-                        OutlinedButton(onClick = { openTab(Screen.Bills.route) }) {
-                            Text("Bills")
-                        }
-                    }
-                }
+                    title = "Nothing to show yet",
+                    text = "Add a bill to see what's due.",
+                    button = "Add your first bill",
+                    onClick = { navController.openToAdd(Screen.Bills) },
+                    // Nothing else leads to the paycheck until this screen has something on it.
+                    other = { TextButton(onClick = { navController.navigate(Screen.Salary.route) }) { Text("Set up your paycheck") } }
+                )
             }
         } else {
         val looks = looks(

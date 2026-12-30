@@ -42,7 +42,10 @@ class TestServer(golden: Boolean = false, private val env: Map<String, String> =
 
     private fun start() {
         process = ProcessBuilder(bin.path, "serve", "--data", data.path, "--listen", "127.0.0.1:$port", "--public-url", url, "--timezone", "America/New_York")
-            .redirectErrorStream(true).redirectOutput(File(data, "test.log")).apply { environment() += env }.start()
+            .redirectErrorStream(true).redirectOutput(File(data, "test.log")).apply {
+                // Reachable by a second name, as it is on StartOS.
+                environment() += mapOf("FIATLIFE_ALSO_URLS" to "http://localhost:$port") + env
+            }.start()
         repeat(100) {
             if (runCatching { ServerSocket().use { _ -> java.net.Socket("127.0.0.1", port).close() } }.isSuccess) return
             Thread.sleep(100)

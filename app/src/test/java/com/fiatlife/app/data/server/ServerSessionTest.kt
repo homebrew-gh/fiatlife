@@ -116,8 +116,51 @@ class ServerSessionTest {
         assertEquals("Trip", App().signedIn("alex").store.all<FinancialGoal>(RecordTypes.GOAL).single().name)
         // Somebody else on this phone starts with their own records only.
         app.session.shareAll(listOf(RecordTypes.GOAL), false)
-        app.session.expired(); app.signedIn("alex")
+        app.session.expired(); app.store.save(RecordTypes.GOAL, FinancialGoal("h", "Not alex's"))
+        // They are asked before someone's unsent changes are dropped, and aren't signed in until they answer.
+        fun ask() = assertThrows(OtherPersonsChanges::class.java) { runBlocking { app.session.signInWithPassword("alex", TEST_PASSWORD) } }
+        val asked = ask()
+        assertEquals(1, asked.count); assertFalse(app.session.account.value.signedIn)
+        app.session.decline(asked)
+        assertEquals(401, assertThrows(ApiError::class.java) { runBlocking { app.session.signInAnyway(asked) } }.status)
+        assertEquals(setOf("Trip", "Not alex's"), app.store.all<FinancialGoal>(RecordTypes.GOAL).map { it.name }.toSet())
+        app.session.signInAnyway(ask()); assertTrue(app.syncer.run())
+        assertEquals("alex", app.session.account.value.username)
         assertEquals(0, app.store.all<FinancialGoal>(RecordTypes.GOAL).size)
+    }
+
+    @Test fun `another address asks for the password again and loses nothing`() = runBlocking<Unit> {
+        val app = App().signedIn("sam"); app.store.save(RecordTypes.GOAL, FinancialGoal("g", "Trip"))
+        val token = app.session.account.value.token
+        app.session.useAddress(server.url)
+        assertEquals("the same address changes nothing", token, app.session.account.value.token)
+        // The same server by another name, as .local and StartTunnel are.
+        val other = server.url.replace("127.0.0.1", "localhost")
+        assertThrows(Unreachable::class.java) { runBlocking { app.session.useAddress("http://127.0.0.1:1") } }
+        assertTrue("still signed in while the new one doesn't answer", app.session.account.value.signedIn)
+        val old = app.session.leaving()!!; val before = app.session.http()!!
+        app.session.useAddress(other)
+        app.session.account.value.let { assertEquals(other, it.address); assertNull(it.token); assertEquals("", it.trying) }
+        assertFalse(app.saved.text!!.contains(token!!))
+        // An answer that was on its way doesn't bring the sign-in back, or end the next one.
+        app.session.refresh(); assertFalse(app.session.account.value.signedIn)
+        app.session.signInWithPassword("sam", TEST_PASSWORD)
+        app.session.expired(token); assertTrue(app.session.account.value.signedIn)
+        old.send("POST", "/auth/logout", null)
+        assertEquals("the new sign-in never goes to the old address", 401, assertThrows(ApiError::class.java) { runBlocking { before.send("GET", "/me/profile", null) } }.status)
+        assertEquals(1, app.store.ledger.value.edits.size); assertTrue(app.syncer.run())
+        assertEquals("Trip", App().signedIn("alex").store.all<FinancialGoal>(RecordTypes.GOAL).single().name)
+    }
+
+    @Test fun `an address that didn't answer yet is remembered, and nothing is signed in there`() = runBlocking<Unit> {
+        val app = App()
+        assertThrows(Unreachable::class.java) { runBlocking { app.session.useAddress("http://127.0.0.1:1/app") } }
+        val again = App(app.saved)
+        assertEquals("", again.session.account.value.address); assertEquals("http://127.0.0.1:1", again.session.account.value.trying)
+        assertTrue(problem { again.session.useAddress("[Interface]\nPrivateKey = not-a-real-key") }.contains("WireGuard"))
+        assertFalse(app.saved.text!!.contains("Interface"))
+        again.session.useAddress(server.url)
+        assertEquals("", again.session.account.value.trying)
     }
 
     @Test fun `mine, theirs and combined`() = runBlocking<Unit> {

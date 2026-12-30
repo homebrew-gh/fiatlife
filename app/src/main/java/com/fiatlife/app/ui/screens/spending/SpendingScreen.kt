@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +58,7 @@ import com.fiatlife.app.domain.model.byDay
 import com.fiatlife.app.domain.model.categoryNames
 import com.fiatlife.app.ui.components.AppCard
 import com.fiatlife.app.ui.components.EmptyState
+import com.fiatlife.app.ui.components.LocalRecordsHere
 import com.fiatlife.app.ui.components.formatCurrency
 import com.fiatlife.app.ui.navigation.PersonBar
 import com.fiatlife.app.ui.screens.budget.BudgetScreen
@@ -153,7 +155,12 @@ private fun Transactions(state: TransactionsState, viewModel: TransactionsViewMo
     LazyColumn(modifier = modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         if (days.isEmpty()) item {
             if (state.filter == TransactionFilter(needsLook = true)) EmptyState(Icons.Filled.DoneAll, "All sorted", "Every transaction has a category.")
-            else EmptyState(Icons.Filled.Search, "Nothing here", "No transaction fits these filters.")
+            else {
+                val records = LocalRecordsHere.current
+                EmptyState(Icons.Filled.Search, "Nothing here", "No transaction fits these filters.") {
+                    Button(onClick = { viewModel.filter { TransactionFilter() }; records.showEveryone() }) { Text("Clear filters") }
+                }
+            }
         }
         items(days, key = { it.first.toString() }) { (day, list) ->
             Text(

@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +24,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.fiatlife.app.ui.components.AppCard
+import com.fiatlife.app.ui.components.EmptyScreen
+import com.fiatlife.app.ui.navigation.Screen
+import com.fiatlife.app.ui.navigation.openToAdd
 import com.fiatlife.app.domain.model.CreditAccount
 import com.fiatlife.app.domain.model.PayoffStrategy
 import com.fiatlife.app.domain.model.buildDebtPlan
@@ -86,24 +90,7 @@ fun DebtPlannerScreen(
                 return@Column
             }
             if (payable.isEmpty()) {
-                AppCard {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            "No interest-bearing debt",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Add a credit card or loan with an APR and balance to build a payoff plan.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                EmptyScreen(Icons.Filled.AccountBalance, "No interest-bearing debt", "Add a card or loan with a rate and a balance to plan paying it off.", "Add a card or loan", { navController.openToAdd(Screen.Accounts) })
                 return@Column
             }
 

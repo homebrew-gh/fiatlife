@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -24,7 +25,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.fiatlife.app.ui.components.AppBanner
+import com.fiatlife.app.ui.components.LocalRecordsHere
 import com.fiatlife.app.ui.components.PersonSwitch
+import com.fiatlife.app.ui.components.RecordsHere
 import com.fiatlife.app.ui.components.SyncStatusBar
 import com.fiatlife.app.ui.navigation.Screen
 import com.fiatlife.app.ui.screens.bills.BillDetailScreen
@@ -45,7 +48,9 @@ import com.fiatlife.app.ui.viewmodel.MainAppViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FiatLifeNavGraph() {
+fun FiatLifeNavGraph(onChangeAddress: () -> Unit) {
+    val main: MainAppViewModel = hiltViewModel()
+    val mainState by main.state.collectAsStateWithLifecycle()
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
@@ -118,7 +123,13 @@ fun FiatLifeNavGraph() {
             val review = { navController.navigate(Screen.Stuck.route) { launchSingleTop = true } }
             if (!hideGlobalTopBar && currentScreen != Screen.Stuck) MainAppSyncBar(review)
             if (currentScreen in Screen.personScreens) PersonBar()
-            NavHost(
+            val records = RecordsHere(
+                arrived = mainState.hasData,
+                problem = mainState.problem,
+                only = mainState.people.firstOrNull { it.id == mainState.person }?.name?.takeIf { currentScreen in Screen.personScreens || currentScreen == Screen.Spending },
+                showEveryone = { main.show(null) }
+            )
+            CompositionLocalProvider(LocalRecordsHere provides records) { NavHost(
                 navController = navController,
                 startDestination = Screen.Dashboard.route,
                 modifier = Modifier.weight(1f)
@@ -151,7 +162,7 @@ fun FiatLifeNavGraph() {
                     SpendingScreen()
                 }
                 composable(Screen.Settings.route) {
-                    SettingsScreen()
+                    SettingsScreen(onChangeAddress)
                 }
                 composable(Screen.Stuck.route) {
                     StuckScreen()
@@ -187,7 +198,7 @@ fun FiatLifeNavGraph() {
                         companyName = companyName
                     )
                 }
-            }
+            } }
             // These screens draw their own top bar, up under the clock.
             if (hideGlobalTopBar) MainAppSyncBar(review)
         }

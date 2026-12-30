@@ -6,6 +6,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -17,6 +19,7 @@ import com.fiatlife.app.ui.navigation.FiatLifeNavGraph
 import com.fiatlife.app.ui.screens.login.SignInScreen
 import com.fiatlife.app.ui.screens.pin.PinLockScreen
 import com.fiatlife.app.ui.theme.FiatLifeTheme
+import com.fiatlife.app.ui.viewmodel.SignInViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -26,6 +29,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var pinPrefs: PinPrefs
     @Inject lateinit var session: ServerSession
     @Inject lateinit var syncer: Syncer
+
+    private val signIn: SignInViewModel by viewModels()
 
     private val locked = mutableStateOf(false)
 
@@ -41,11 +46,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val account by session.account.collectAsStateWithLifecycle()
+            val signingIn by signIn.state.collectAsStateWithLifecycle()
             FiatLifeTheme {
                 when {
-                    !account.signedIn || account.household == null -> SignInScreen()
+                    !account.signedIn || account.household == null -> SignInScreen(signIn)
                     locked.value -> PinLockScreen(onUnlocked = { locked.value = false }, onVerifyPin = { pinPrefs.verifyPin(it) })
-                    else -> FiatLifeNavGraph()
+                    else -> Box {
+                        FiatLifeNavGraph(onChangeAddress = signIn::changeAddress)
+                        // On top, so that cancelling comes back to Settings.
+                        if (signingIn.changing) SignInScreen(signIn)
+                    }
                 }
             }
         }
