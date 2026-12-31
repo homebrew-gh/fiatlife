@@ -29,6 +29,8 @@ data class SalaryState(
     val isTrying: Boolean = false,
     /** What the server has beyond the app's own tax figures. Here so a change is worked out and shown. */
     val taxFigures: Map<Int, TaxFigures> = emptyMap(),
+    /** Accounts pay can be sent to. */
+    val places: List<Place> = emptyList(),
     val activeTab: SalaryTab = SalaryTab.SUMMARY,
     val annualOvertimeHours: Double = 0.0,
     val projectOvertimeForward: Boolean = true,
@@ -95,6 +97,7 @@ class SalaryViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { repository.getSalaryConfig().filterNotNull().collect(::take) }
+        viewModelScope.launch { repository.places().collect { places -> localState.update { it.copy(places = places) } } }
         viewModelScope.launch {
             repository.taxFigures().collect { figures ->
                 localState.update { recalcAll(it.copy(taxFigures = figures, calculation = PaycheckCalculator.calculate(it.config))) }
@@ -190,6 +193,12 @@ class SalaryViewModel @Inject constructor(
             )
         }
         dismissLogDialog()
+        flushPersist()
+    }
+
+    /** The usual split on paychecks that don't say where they went. */
+    fun fillDeposits(ids: Set<String>) {
+        updateConfig { it.fillDeposits(ids) }
         flushPersist()
     }
 

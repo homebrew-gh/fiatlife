@@ -9,6 +9,7 @@ import { PaySetup } from "../../components/paycheck/PaySetup";
 import { TaxFiguresSheet, TaxFiguresToReview } from "../../components/paycheck/TaxFigures";
 import { FinishYearCard, YearEnd } from "../../components/paycheck/YearEnd";
 import { DataTable, EmptyState, ErrorBanner, PageHeader, Panel, Slider, StatList } from "../../components/ui";
+import { depositTotals, fillDeposits, GOES_TO_LABELS, isSaved, placeOf, usualDeposits } from "../../lib/deposits";
 import { formatUsd } from "../../lib/format";
 import { overtimeTaxBack, paydaysInYear, retirementPercent, tryPay, type PayTrial } from "../../lib/payModel";
 import {
@@ -39,6 +40,7 @@ import { useSalaryData } from "../../lib/salaryData";
 import { FILING_STATUS_LABELS, taxTableYear } from "../../lib/tax";
 import { closeYear, emptyTaxYear, isClosed, listTaxYears, reopenYear, returnFor, yearToFinish, type FinishedReturn, type TaxYear } from "../../lib/taxYears";
 import { loadTaxFigures, type FiguresOnServer } from "../../lib/taxFigures";
+import { usePlaces } from "../../lib/useAccounts";
 import { useNow } from "../../lib/useNow";
 import { usePeople, useView } from "../../lib/view";
 import { useHousehold } from "../../server/SessionContext";
@@ -268,6 +270,18 @@ function MyPaycheck() {
               ) : null}
             </Panel>
 
+            {hasLogs ? (
+              <WherePayWent
+                logs={logs}
+                year={year}
+                usual={config.directDeposits.length > 0}
+                locked={closed}
+                onSetup={() => setSetup(true)}
+                onFill={(ids) => setConfig((c) => fillDeposits(c, ids))}
+                className="lg:col-span-12"
+              />
+            ) : null}
+
             <PaycheckLog
               key={year}
               logs={logs}
@@ -303,6 +317,49 @@ function MyPaycheck() {
   );
 }
 
+const PLACE_COLORS = ["var(--fl-chart-1)", "var(--fl-chart-3)", "var(--fl-chart-2)", "var(--fl-chart-4)", "var(--fl-chart-5)"];
+
+/** The year's take-home by where it was deposited. */
+function WherePayWent({ logs, year, usual, locked, onSetup, onFill, className }: { logs: PaycheckLogEntry[]; year: number; usual: boolean; locked: boolean; onSetup: () => void; onFill: (ids: Set<string>) => void; className?: string }) {
+  const places = usePlaces();
+  const { places: totals, unrecorded, unassigned } = useMemo(() => depositTotals(logs, places), [logs, places]);
+  const all = totals.reduce((s, p) => s + p.amount, 0) + unassigned;
+  const saved = totals.filter((p) => isSaved(p.goesTo)).reduce((s, p) => s + p.amount, 0);
+  const many = unrecorded.length;
+  const main = totals.slice(0, PLACE_COLORS.length);
+  const more = totals.slice(PLACE_COLORS.length).reduce((s, p) => s + p.amount, 0) + unassigned;
+  return (
+    <Panel title={`Where your pay went in ${year}`} className={className}>
+      {all > 0 ? (
+        <>
+          {saved > 0 ? (
+            <p className="flex flex-wrap items-baseline gap-x-3">
+              <span className="text-3xl font-semibold tabular-nums">{formatUsd(saved)}</span>
+              <span className="text-muted">sent straight to savings, investments and bitcoin, {Math.round((saved / all) * 100)}% of take-home</span>
+            </p>
+          ) : null}
+          <SplitBar
+            parts={[
+              ...main.map((p, i) => ({ label: p.name.toLowerCase() === GOES_TO_LABELS[p.goesTo].toLowerCase() ? p.name : `${p.name} (${GOES_TO_LABELS[p.goesTo].toLowerCase()})`, value: p.amount, color: PLACE_COLORS[i]! })),
+              { label: "Other", value: more, color: "var(--fl-chart-rest)" },
+            ]}
+          />
+        </>
+      ) : null}
+      {many > 0 ? (
+        <p className="text-sm text-muted">
+          {all > 0 ? `${many === 1 ? "One paycheck doesn't" : `${many} paychecks don't`} say where the money went, so ${many === 1 ? "it isn't" : "they aren't"} counted here.` : "None of these paychecks say where the money went yet."}{" "}
+          {locked ? null : usual ? (
+            <button type="button" className="text-accent hover:underline" onClick={() => onFill(new Set(unrecorded.map((e) => e.id)))}>Use your usual split for {many === 1 ? "it" : "them"}</button>
+          ) : (
+            <button type="button" className="text-accent hover:underline" onClick={onSetup}>Add your usual split</button>
+          )}
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
+
 type Line = { label: string; amount: number; hours?: number };
 
 function Lines({ title, lines }: { title: string; lines: Line[] }) {
@@ -333,6 +390,8 @@ function LatestPaycheck({ config, calculation, onOpen, className }: { config: Sa
   const deductions: Line[] = last ? [...entryPreTax(last), ...entryPostTax(last)] : [...expected!.preTaxDeductions, ...expected!.postTaxDeductions];
   const net = last ? last.netPay : calculation.netPay;
   const gross = last ? last.grossPay : calculation.grossPay;
+  const places = usePlaces();
+  const deposits = last ? (last.deposits ?? []) : usualDeposits(config.directDeposits, net);
   const sum = (lines: Line[]) => lines.reduce((s, l) => s + l.amount, 0);
   return (
     <Panel title={last ? `${dayName(last.payDate, new Date(last.payDate).getFullYear() !== new Date().getFullYear())} ${isBonusCheck(last) ? "bonus check" : "paycheck"}` : "A paycheck, estimated"} right={last ? <button type="button" className="text-sm text-accent hover:underline" onClick={() => onOpen(last)}>Open {isBonusCheck(last) ? "bonus check" : "paycheck"}</button> : null} className={className}>
@@ -352,10 +411,8 @@ function LatestPaycheck({ config, calculation, onOpen, className }: { config: Sa
         <Lines title="Taxes" lines={taxes} />
         <Lines title="Deductions" lines={deductions} />
       </div>
-      {calculation.depositAllocations.length > 1 ? (
-        <p className="text-sm text-muted">
-          Goes to {calculation.depositAllocations.map((a) => `${a.deposit.accountName} ${formatUsd(a.calculatedAmount)}`).join(", ")}{last ? " at your usual pay" : ""}.
-        </p>
+      {deposits.length > 0 ? (
+        <p className="text-sm text-muted">{last ? "Went" : "Goes"} to {deposits.map((d) => `${placeOf(d, places).name} ${formatUsd(d.amount)}`).join(", ")}.</p>
       ) : null}
     </Panel>
   );

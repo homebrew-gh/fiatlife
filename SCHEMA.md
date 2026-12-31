@@ -572,6 +572,7 @@ CREATE TABLE paychecks (
   pre_tax_deductions_json      TEXT NOT NULL DEFAULT '[]',
   post_tax_deductions_json     TEXT NOT NULL DEFAULT '[]',
   employer_contributions_json  TEXT NOT NULL DEFAULT '[]',
+  deposits_json                TEXT NOT NULL DEFAULT '[]',   -- [{id, accountName, goesTo, accountId, amount}]
   auto_generated               INTEGER NOT NULL DEFAULT 0 CHECK (auto_generated IN (0, 1)),
   bonus                        INTEGER NOT NULL DEFAULT 0 CHECK (bonus IN (0, 1))
 );
@@ -588,6 +589,18 @@ left out of everything read from regular pay: raises and the starting rate, whic
 withholding and overtime expected of the paychecks to come. A paycheck whose every earnings line is a bonus
 is one without the mark, so those logged before it existed count too, closed years included. The rule is in
 three places: web `isBonusCheck`, Android `isBonusCheck`, server `paystubs::is_bonus`.
+
+**Where it was deposited** (`deposits`, Sam, 30 Dec 2026) is each part of the net pay and where it went. It
+starts from the usual split in the settings (`direct_deposits`, §2.10) and is kept with the paycheck, so a
+later change of the split leaves past ones alone. An empty list means nobody recorded it, never that it all
+went to checking.
+- `goesTo` is `CHECKING`, `SAVINGS`, `INVESTMENT`, `BITCOIN` or `OTHER`, in both lists. A split from before it
+  existed is read from its account's type or its name: `placeOf` in web `lib/deposits.ts` and Android
+  `Deposits.kt`.
+- `accountId` is the bank account or bitcoin wallet, when it is one here. It isn't checked or followed by the
+  server: the name and `goesTo` beside it still say where the money went once the account is gone.
+- **It never changes a balance.** The bank sync, NoMoXcel and the person say what an account holds; this only
+  says how much of the pay was sent there. Savings, investments and bitcoin count as saved in the budget.
 
 ### 2.13 Files
 
@@ -780,7 +793,7 @@ CREATE TABLE bill_merchants (bill_id TEXT NOT NULL, merchant TEXT NOT NULL, hous
   owner's, then, on a shared account, another member's; the longest match); an agent (F15); then what the
   server can tell: money moving in a loan or investment account, both sides of a transfer (the same amount
   within four days, and either bank calls it a transfer or payment), a card's payment received, a payment
-  already recorded on a bill, and pay. Rules and matches are worked out again after each sync and change.
+  already recorded on a bill, and pay (a logged paycheck's net, or one of its deposits, within four days). Rules and matches are worked out again after each sync and change.
 - **Bills.** A charge belongs to the due date nearest to it, which may be one that `next_due_date` has
   already moved past. A date with a statement (§2.22) expects that statement's amount, any other the bill's.
   A charge of exactly an unpaid statement's amount can pay it early, from the due date before on. If that
@@ -885,6 +898,8 @@ CREATE INDEX draft_paystubs_sha ON draft_paystubs(sha256);
 - **The lines must add up.** Earnings come to `gross_pay`, and `gross_pay` less taxes and deductions to
   `net_pay`, to the cent; otherwise `400`, naming the field and what the sender's own lines came to. The
   totals are worked out here, not sent. Employer contributions count toward neither.
+- **Deposits** (`deposits`) are optional, and must come to `net_pay`. The review form matches their names to the
+  person's usual split, and uses that split when there are none.
 - **The same payday twice** isn't refused, since a bonus can be paid on a payday. The answer lists what is
   already logged or waiting for that day, and the review form warns. Logging takes the place of an estimate.
   A bonus check (`bonus`, §2.12) and a paycheck on one day are apart: neither warns of or replaces the other.

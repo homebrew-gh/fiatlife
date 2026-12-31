@@ -202,6 +202,8 @@ export type BudgetRow = {
   manual: number;
   /** What bank transactions came to this month. For bills it is part of `actual`, not on top of it. */
   bank: number;
+  /** Pay sent straight there (Saving / Investment only). Part of `actual`. */
+  pay: number;
   remaining: number;
   /** 0–100+, where >100 means over budget. */
   percentUsed: number;
@@ -230,9 +232,10 @@ function makeRow(
   target: number,
   known: number,
   bank: number,
+  pay = 0,
 ): BudgetRow {
   // Bills are counted in full from the start of the month, paid or not. Cents, so sums stay exact.
-  const actual = kind === "bill" ? known : Math.round((known + bank) * 100) / 100;
+  const actual = kind === "bill" ? known : Math.round((known + bank + pay) * 100) / 100;
   return {
     key,
     label,
@@ -241,6 +244,7 @@ function makeRow(
     actual,
     manual: kind === "bill" ? 0 : known,
     bank,
+    pay,
     remaining: target - actual,
     percentUsed: target > 0 ? (actual / target) * 100 : actual > 0 ? 100 : 0,
   };
@@ -257,8 +261,10 @@ export function computeBudgetSummary(input: {
   people?: { id: string; name: string }[];
   /** This month's bank transactions by category. */
   bank?: Map<string, number>;
+  /** This month's pay sent straight to savings, investments and bitcoin. */
+  savedFromPay?: number;
 }): BudgetSummary {
-  const { config, billCategoryTotals, takeHome, people = [], bank } = input;
+  const { config, billCategoryTotals, takeHome, people = [], bank, savedFromPay = 0 } = input;
   const spent = (key: string) => bank?.get(key) ?? 0;
 
   const billRows: BudgetRow[] = [];
@@ -279,7 +285,7 @@ export function computeBudgetSummary(input: {
 
   const variableRows: BudgetRow[] = VARIABLE_CATEGORIES.map(({ key, label }) => {
     const entry = getCategoryBudget(config, key);
-    return makeRow(key, label, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0, spent(key));
+    return makeRow(key, label, "variable", entry?.target ?? 0, entry?.manualSpent ?? 0, spent(key), key === SAVINGS_CATEGORY_KEY ? savedFromPay : 0);
   });
 
   const personalRows: BudgetRow[] = people.flatMap(({ id, name }) => {

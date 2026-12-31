@@ -399,10 +399,12 @@ function PacePanel({ purchases, now, title, className }: { purchases: Txn[]; now
 }
 
 function MonthPanel({ className }: { className?: string }) {
-  const { summary, people } = useHouseholdBudget();
+  const { summary, people, savedByMonthEnd } = useHouseholdBudget();
   const variable = [...summary.variableRows, ...summary.personalRows];
-  const savings = variable.find((r) => r.key === SAVINGS_CATEGORY_KEY)?.target ?? 0;
-  const spending = variable.reduce((s, r) => s + r.target, 0) - savings;
+  const target = variable.find((r) => r.key === SAVINGS_CATEGORY_KEY)?.target ?? 0;
+  const spending = variable.reduce((s, r) => s + r.target, 0) - target;
+  // What pay sends to savings, investments and bitcoin is gone whether or not the budget plans for it.
+  const savings = Math.max(target, savedByMonthEnd);
   const left = summary.takeHome - summary.totalBillActual - spending - savings;
   return (
     <Panel title="Where this month's pay goes" right={<span className="text-sm text-muted">{formatUsd(summary.takeHome)} take-home{people.length > 1 ? ", everyone together" : ""}</span>} className={className}>

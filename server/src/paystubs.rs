@@ -80,7 +80,7 @@ fn lines(m: &Map<String, Value>, field: &str) -> ApiResult<(Vec<Value>, i128)> {
 }
 
 const FIELDS: &[&str] = &[
-    "pay_date", "gross_pay", "net_pay", "earnings", "taxes", "pre_tax_deductions", "post_tax_deductions", "employer_contributions", "notes", "bonus", "message", "draft_id",
+    "pay_date", "gross_pay", "net_pay", "earnings", "taxes", "pre_tax_deductions", "post_tax_deductions", "employer_contributions", "deposits", "notes", "bonus", "message", "draft_id",
 ];
 
 /// A bonus paid apart from the regular paychecks: marked, or with nothing but bonus lines. The
@@ -111,6 +111,12 @@ fn paycheck(m: &Map<String, Value>) -> ApiResult<Map<String, Value>> {
     if left != net {
         return Err(invalid(&format!("net_pay is {}, but gross pay less the tax and deduction lines comes to {}", fmt_money(net), fmt_money(left))));
     }
+    let (deposits, deposited) = lines(m, "deposits")?;
+    if !deposits.is_empty() && deposited != net {
+        return Err(invalid(&format!("net_pay is {}, but the deposits come to {}; give every deposit, or leave them out", fmt_money(net), fmt_money(deposited))));
+    }
+    // As the screens keep them. Where each goes is for the web app to tell from the person's own split.
+    let deposits: Vec<Value> = deposits.into_iter().map(|l| json!({"id": l["id"], "accountName": l["label"], "amount": l["amount"]})).collect();
     let bonus = match m.get("bonus") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -135,6 +141,7 @@ fn paycheck(m: &Map<String, Value>) -> ApiResult<Map<String, Value>> {
         "pre_tax_deductions": pre,
         "post_tax_deductions": post,
         "employer_contributions": employer,
+        "deposits": deposits,
         "bonus": bonus,
     });
     let mut content = content.as_object().cloned().unwrap_or_default();

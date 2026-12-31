@@ -17,6 +17,7 @@ import com.fiatlife.app.domain.model.currentBudgetPeriodMonth
 import com.fiatlife.app.domain.model.defaultBudgetConfig
 import com.fiatlife.app.domain.model.householdTakeHome
 import com.fiatlife.app.domain.model.rollBudgetPeriod
+import com.fiatlife.app.domain.model.savedFromPay
 import com.fiatlife.app.domain.model.setCategoryBudget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -79,11 +80,11 @@ class BudgetViewModel @Inject constructor(
     val state: StateFlow<BudgetUiState> = combine(
         combine(draft, isSaving, bank.copy, ::Triple),
         billRepository.getAllBills(),
-        salaryRepository.getEveryonesPay(),
+        combine(salaryRepository.getEveryonesPay(), salaryRepository.places(), ::Pair),
         view.people,
         monthAnchor
-    ) { (d, saving, purchases), bills, pay, people, anchor ->
-        val summary = computeBudgetSummary(d.config, billCategoryTotals(bills, anchor), householdTakeHome(pay.values, anchor), people.map { it.id to it.name }, purchases?.spent(currentBudgetPeriodMonth(anchor)).orEmpty())
+    ) { (d, saving, purchases), bills, (pay, places), people, anchor ->
+        val summary = computeBudgetSummary(d.config, billCategoryTotals(bills, anchor), householdTakeHome(pay.values, anchor), people.map { it.id to it.name }, purchases?.spent(currentBudgetPeriodMonth(anchor)).orEmpty(), pay.values.sumOf { savedFromPay(it, places, anchor) })
         BudgetUiState(
             config = d.config,
             summary = summary,

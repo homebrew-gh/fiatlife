@@ -166,7 +166,9 @@ data class BudgetRow(
     /** The part of [actual] typed in by hand (variable-kind). */
     val manual: Double = 0.0,
     /** What bank transactions came to this month. For bills it is part of [actual], not on top of it. */
-    val bank: Double = 0.0
+    val bank: Double = 0.0,
+    /** Pay sent straight there (Saving / Investment only). Part of [actual]. */
+    val pay: Double = 0.0
 ) {
     val remaining: Double get() = target - actual
     /** 0–100+, where >100 means over budget. */
@@ -206,7 +208,9 @@ fun computeBudgetSummary(
     /** Everyone in the household: user id to name. */
     people: List<Pair<String, String>> = emptyList(),
     /** This month's bank transactions by category. */
-    bank: Map<String, Double> = emptyMap()
+    bank: Map<String, Double> = emptyMap(),
+    /** This month's pay sent straight to savings, investments and bitcoin. */
+    savedFromPay: Double = 0.0
 ): BudgetSummary {
     fun spent(key: String) = bank[key] ?: 0.0
     // Cents, so sums stay exact.
@@ -229,14 +233,16 @@ fun computeBudgetSummary(
 
     val variableRows = VARIABLE_BUDGET_CATEGORIES.map { (key, label) ->
         val entry = getCategoryBudget(config, key)
+        val pay = if (key == SAVINGS_CATEGORY_KEY) savedFromPay else 0.0
         BudgetRow(
             key = key,
             label = label,
             kind = BudgetCategoryKind.VARIABLE,
             target = entry?.target ?: 0.0,
-            actual = together(entry?.manualSpent ?: 0.0, key),
+            actual = Math.round((together(entry?.manualSpent ?: 0.0, key) + pay) * 100) / 100.0,
             manual = entry?.manualSpent ?: 0.0,
-            bank = spent(key)
+            bank = spent(key),
+            pay = pay
         )
     }
 

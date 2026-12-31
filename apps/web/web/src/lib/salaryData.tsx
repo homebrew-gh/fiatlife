@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, api } from "./api";
+import { usualDeposits } from "./deposits";
 import { useOptionalNotices } from "./notices";
 import {
   SALARY_D_TAG,
@@ -192,7 +193,7 @@ export function SalaryDataProvider({ children }: { children: ReactNode }) {
       let added = 0;
       await mutatePaycheckLog((log) => {
         const config = { ...configRef.current, paycheckLog: log };
-        const entries = generatePaycheckLogsForMissingDates(config, year);
+        const entries = generatePaycheckLogsForMissingDates(config, year).map((e) => ({ ...e, deposits: usualDeposits(config.directDeposits, e.netPay) }));
         added = entries.length;
         return entries.length > 0 ? [...log, ...entries] : log;
       });

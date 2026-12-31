@@ -430,6 +430,7 @@ data class Ledger(
         val refs = refColumns(key.type)
         val out = mutableMapOf<String, JsonElement>()
         for ((k, v) in e.want) {
+            if (k in placeColumns(key.type)) { out[k] = accountIds(v, ::stored); continue }
             val id = if (k in refs) v.text() else null
             if (id == null) { out[k] = v; continue }
             val there = stored(id)
@@ -481,6 +482,7 @@ data class Ledger(
         "files" -> plainFiles(a) == plainFiles(b)
         "categories" -> plainCategories(a) == plainCategories(b)
         in refColumns(type) -> a.text()?.let { stored(it) ?: it } == b.text()?.let { stored(it) ?: it }
+        in placeColumns(type) -> Values.same(a?.let { l -> accountIds(l) { stored(it) ?: it } }, b?.let { l -> accountIds(l) { stored(it) ?: it } })
         else -> Values.same(a, b)
     }
 
@@ -501,6 +503,9 @@ data class Ledger(
 
         private fun refColumns(type: String): Set<String> =
             RecordTypes.COLUMNS.getValue(type).filter { it.kind == ColKind.REF }.map { it.column }.toSet() + setOfNotNull(PARENT_COLUMN[type])
+
+        private fun placeColumns(type: String): Set<String> =
+            RecordTypes.COLUMNS.getValue(type).filter { it.kind == ColKind.PLACES }.map { it.column }.toSet()
 
         fun columnNames(type: String): Set<String> = RecordTypes.COLUMNS.getValue(type).map { it.column }.toSet() +
             (if (type in FILED) setOf("files") else emptySet()) + (if (type == RecordTypes.MONTHLY_BUDGET) setOf("categories") else emptySet())

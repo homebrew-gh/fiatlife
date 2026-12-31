@@ -167,3 +167,23 @@ async fn TestInvPaystubsStayWithTheirDraft() {
     assert_eq!(ts.count("SELECT count(*) FROM draft_paystubs"), 0);
     assert_eq!(ts.post(&format!("{P}/paychecks"), b(&w.owner), &check(&settings)).await.code(), 400);
 }
+
+#[tokio::test]
+async fn deposits_on_the_paystub_come_to_the_net() {
+    let w = world();
+    let ts = &w.ts;
+    let (_, key) = ts.mint(&w.owner, "mcp", &["read", "draft"], &["*"], &["private", "household"]);
+    ts.create(b(&w.owner), "home", "paycheck-settings", json!({"name": "Job"})).await;
+    let split = |river: &str| with("deposits", json!([{"label": "River", "amount": river}, {"label": "Checking", "amount": "1150.45"}]));
+    let (err, t) = mcp(ts, &key, "submit_paycheck", split("400")).await;
+    assert!(err && t.contains("the deposits come to 1550.45"), "{t}");
+    let (err, t) = mcp(ts, &key, "submit_paycheck", split("500")).await;
+    assert!(!err, "{t}");
+    let r = ts.post(&format!("{P}/drafts/{}/done", answer(&t)["draft_id"].as_str().unwrap()), b(&w.owner), &json!({})).await;
+    let d = &r.json["deposits"];
+    assert_eq!((r.code(), &d[0]["accountName"], &d[0]["amount"], d.as_array().unwrap().len()), (200, &json!("River"), &json!(500.0), 2), "{}", r.json);
+    // Without them it is logged as not recorded.
+    let (_, t) = mcp(ts, &key, "submit_paycheck", stub()).await;
+    let r = ts.post(&format!("{P}/drafts/{}/done", answer(&t)["draft_id"].as_str().unwrap()), b(&w.owner), &json!({})).await;
+    assert_eq!((r.code(), &r.json["deposits"]), (200, &json!([])));
+}

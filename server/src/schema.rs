@@ -594,4 +594,10 @@ CREATE INDEX tax_figure_drafts_household ON tax_figure_drafts(household_id);
     sql: "
 ALTER TABLE paychecks ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0 CHECK (bonus IN (0, 1));
 ",
+}, Migration {
+    id: "fiatlife_0014",
+    // Where a paycheck was deposited (SCHEMA §2.12).
+    sql: "
+ALTER TABLE paychecks ADD COLUMN deposits_json TEXT NOT NULL DEFAULT '[]';
+",
 }];

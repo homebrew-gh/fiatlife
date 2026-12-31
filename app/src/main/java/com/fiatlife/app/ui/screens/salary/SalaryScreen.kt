@@ -144,6 +144,7 @@ fun SalaryScreen(
             payDateHint = state.logPayDateHint,
             calculation = calc,
             config = state.config,
+            places = state.places,
             onDismiss = { viewModel.dismissLogDialog() },
             onSave = { viewModel.saveLogPaycheck(it) }
         )
@@ -161,6 +162,7 @@ fun SalaryScreen(
     if (state.showDepositDialog) {
         DepositDialog(
             deposit = state.editingDeposit,
+            places = state.places,
             onDismiss = { viewModel.dismissDepositDialog() },
             onSave = { viewModel.saveDeposit(it) }
         )
@@ -1273,6 +1275,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summaryContent(
         }
     }
 
+    val yearLogs = SalarySummary.logsForYear(state.config, state.summaryYear)
+    if (yearLogs.isNotEmpty()) item {
+        WherePayWentCard(state.summaryYear, yearLogs, state.places, state.config.directDeposits.isNotEmpty(), state.config.isClosed(state.summaryYear), viewModel::fillDeposits)
+    }
+
     payRateHistoryContent(state, viewModel)
 
     directDepositsContent(state, viewModel, DepositEditTarget.SUMMARY)
@@ -1418,13 +1425,13 @@ private fun androidx.compose.foundation.lazy.LazyListScope.directDepositsContent
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = alloc.deposit.accountName,
+                                text = placeOf(alloc.deposit, state.places).name,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "${alloc.deposit.bankName} - ${alloc.deposit.accountType.displayName}" +
-                                        if (alloc.deposit.isRemainder) " (Remainder)" else "",
+                                text = listOf(placeOf(alloc.deposit, state.places).goesTo.label, alloc.deposit.bankName, if (alloc.deposit.isRemainder) "Remainder" else "")
+                                    .filter { it.isNotBlank() }.joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1616,6 +1623,7 @@ private fun LogPaycheckDialog(
     payDateHint: Long?,
     calculation: PaycheckCalculation,
     config: SalaryConfig,
+    places: List<Place>,
     onDismiss: () -> Unit,
     onSave: (PaycheckLogEntry) -> Unit
 ) {
@@ -1637,6 +1645,8 @@ private fun LogPaycheckDialog(
     val totalPre = preTax.sumOf { it.amount }
     val totalPost = postTax.sumOf { it.amount }
     val net = gross - totalTaxes - totalPre - totalPost
+    var split by remember { mutableStateOf(Split.of(editing, config)) }
+    val deposits = split.deposits(config, net)
 
     val locked = config.closedYearOf(parseIsoDate(payDate) ?: System.currentTimeMillis(), editing?.payDate)
 
@@ -1728,6 +1738,7 @@ private fun LogPaycheckDialog(
                 LogLineSection("Taxes", taxes, showHours = false) { taxes = it }
                 LogLineSection("Pre-Tax Deductions", preTax, showHours = false) { preTax = it }
                 LogLineSection("Post-Tax Deductions", postTax, showHours = false) { postTax = it }
+                DepositSplitSection(split, config, places, net) { split = it }
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -1754,8 +1765,8 @@ private fun LogPaycheckDialog(
                                 .map { it.copy(label = it.label.ifBlank { "Other" }) }
                                 .filter { it.amount != 0.0 || (it.hours ?: 0.0) != 0.0 }
                             onSave(
-                                PaycheckLogEntry(
-                                    id = editing?.id ?: "",
+                                // What this form doesn't show, such as the paystub, stays as it was.
+                                (editing ?: PaycheckLogEntry()).copy(
                                     payDate = dateMs,
                                     grossPay = gross,
                                     netPay = net,
@@ -1769,11 +1780,13 @@ private fun LogPaycheckDialog(
                                     preTaxDeductions = clean(preTax),
                                     postTaxDeductions = clean(postTax),
                                     // Left out when it says nothing new: a server from before bonus checks refuses it.
-                                    bonus = bonus.takeIf { it || editing?.bonus != null }
+                                    bonus = bonus.takeIf { it || editing?.bonus != null },
+                                    // The same, and a list emptied here must be sent.
+                                    deposits = deposits.filter { it.amount > 0 }.takeIf { it.isNotEmpty() || editing?.deposits != null }
                                 )
                             )
                         },
-                        enabled = earnings.isNotEmpty() && locked == null
+                        enabled = earnings.isNotEmpty() && locked == null && (deposits.isEmpty() || unassigned(deposits, net) >= 0)
                     ) { Text(if (editing == null) "Log" else "Update") }
                 }
             }
@@ -2426,141 +2439,6 @@ private fun DeductionDialog(
                     onSave(d)
                 },
                 enabled = name.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DepositDialog(
-    deposit: DirectDeposit?,
-    onDismiss: () -> Unit,
-    onSave: (DirectDeposit) -> Unit
-) {
-    var accountName by remember { mutableStateOf(deposit?.accountName ?: "") }
-    var bankName by remember { mutableStateOf(deposit?.bankName ?: "") }
-    var amount by remember { mutableStateOf(deposit?.amount?.toString() ?: "") }
-    var isPercentage by remember { mutableStateOf(deposit?.isPercentage ?: false) }
-    var isRemainder by remember { mutableStateOf(deposit?.isRemainder ?: false) }
-    var selectedType by remember { mutableStateOf(deposit?.accountType ?: AccountType.CHECKING) }
-    var typeExpanded by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (deposit == null) "Add Direct Deposit" else "Edit Direct Deposit") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = accountName,
-                    onValueChange = { accountName = it },
-                    label = { Text("Account Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
-                )
-                OutlinedTextField(
-                    value = bankName,
-                    onValueChange = { bankName = it },
-                    label = { Text("Bank Name") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium
-                )
-
-                ExposedDropdownMenuBox(
-                    expanded = typeExpanded,
-                    onExpandedChange = { typeExpanded = it }
-                ) {
-                    OutlinedTextField(
-                        value = selectedType.displayName,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Account Type") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(typeExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(),
-                        shape = MaterialTheme.shapes.medium
-                    )
-                    ExposedDropdownMenu(
-                        expanded = typeExpanded,
-                        onDismissRequest = { typeExpanded = false }
-                    ) {
-                        AccountType.entries.forEach { type ->
-                            DropdownMenuItem(
-                                text = { Text(type.displayName) },
-                                onClick = {
-                                    selectedType = type
-                                    typeExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = isRemainder,
-                        onClick = { isRemainder = !isRemainder },
-                        label = { Text("Remainder") }
-                    )
-                }
-
-                if (!isRemainder) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (isPercentage) {
-                            PercentageTextField(
-                                value = amount,
-                                onValueChange = { amount = it },
-                                label = "Amount",
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            CurrencyTextField(
-                                value = amount,
-                                onValueChange = { amount = it },
-                                label = "Amount",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        FilterChip(
-                            selected = isPercentage,
-                            onClick = { isPercentage = !isPercentage },
-                            label = { Text("%") }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSave(
-                        DirectDeposit(
-                            id = deposit?.id ?: "",
-                            accountName = accountName,
-                            bankName = bankName,
-                            accountType = selectedType,
-                            amount = if (isRemainder) 0.0 else (amount.toDoubleOrNull() ?: 0.0),
-                            isPercentage = isPercentage,
-                            isRemainder = isRemainder,
-                            sortOrder = deposit?.sortOrder ?: 0
-                        )
-                    )
-                },
-                enabled = accountName.isNotBlank() && (isRemainder || (amount.toDoubleOrNull() ?: 0.0) > 0)
             ) {
                 Text("Save")
             }
