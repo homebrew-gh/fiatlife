@@ -121,6 +121,6 @@ export function savedFromPay(config: SalaryConfig, places: Place[], now = Date.n
   const { start, end } = monthBoundsFromAnchor(now);
   const soFar = (config.paycheckLog ?? []).filter((e) => e.payDate >= start && e.payDate <= end).reduce((s, e) => s + saved(e.deposits ?? []), 0);
   const toCome = computeMonthlyTakeHome(config, now, now).remainingPaycheckCount;
-  const usual = toCome > 0 ? saved(usualDeposits(config.directDeposits, calculatePaycheck({ ...config, overtimeHours: 0 }, now).netPay)) : 0;
+  const usual = toCome > 0 ? saved(usualDeposits(config.directDeposits, calculatePaycheck({ ...config, overtimeHours: 0 }, now, config).netPay)) : 0;
   return { soFar: cents(soFar), expected: cents(soFar + toCome * usual) };
 }

@@ -11,7 +11,7 @@ import { FinishYearCard, YearEnd } from "../../components/paycheck/YearEnd";
 import { DataTable, EmptyState, ErrorBanner, PageHeader, Panel, Slider, StatList } from "../../components/ui";
 import { depositTotals, fillDeposits, GOES_TO_LABELS, isSaved, placeOf, usualDeposits } from "../../lib/deposits";
 import { formatUsd } from "../../lib/format";
-import { paydaysInYear, retirementPercent, tryPay, type PayTrial } from "../../lib/payModel";
+import { overtimeTaxBack, paydaysInYear, retirementPercent, tryPay, type PayTrial } from "../../lib/payModel";
 import {
   PAY_FREQUENCY_LABELS,
   PAY_TYPE_LABELS,
@@ -429,21 +429,29 @@ function WhatIf({ config, now, className }: { config: SalaryConfig; now: number;
   const step = salaried ? 500 : 0.25;
   const low = Math.floor((pay * 0.8) / step) * step;
   const high = Math.ceil((pay * 1.5) / step) * step;
-  const retirement = retirementPercent(config, today.grossPay);
+  const preTax = retirementPercent(config.preTaxDeductions, today.grossPay);
+  const afterTax = retirementPercent(config.postTaxDeductions, today.grossPay);
+  const percent = (n: number) => `${Number(n.toFixed(1))}%`;
+  const overtime = trial.overtime ?? config.overtimeHours;
+  // A salary with no hourly rate says nothing about what an hour of overtime pays.
+  const paysOvertime = rate.hourlyRate > 0;
+  const back = overtimeTaxBack(config, tried, now);
   const diff = tried.netPay - today.netPay;
   const signed = (n: number) => `${n > 0.004 ? "+" : ""}${formatUsd(Math.abs(n) < 0.005 ? 0 : n)}`;
   const changed = Object.keys(trial).length > 0;
   return (
     <Panel title="What if" note="Nothing here is saved." right={changed ? <button type="button" className="text-sm text-accent hover:underline" onClick={() => setTrial({})}>Reset</button> : null} className={className}>
       <Slider id="try-rate" label={salaried ? "Salary" : "Hourly rate"} text={formatUsd(trial.rate ?? pay)} value={trial.rate ?? pay} min={low} max={high} step={step} onChange={(n) => setTrial((t) => ({ ...t, rate: n }))} />
-      <Slider id="try-overtime" label="Overtime a paycheck" text={`${trial.overtime ?? config.overtimeHours} hours`} value={trial.overtime ?? config.overtimeHours} max={Math.max(40, config.overtimeHours)} step={1} onChange={(n) => setTrial((t) => ({ ...t, overtime: n }))} />
-      <Slider id="try-retirement" label="401(k)" text={`${Number((trial.retirement ?? retirement).toFixed(1))}%`} value={trial.retirement ?? retirement} max={Math.max(25, Math.ceil(retirement))} step={0.5} onChange={(n) => setTrial((t) => ({ ...t, retirement: n }))} />
+      {paysOvertime ? <Slider id="try-overtime" label="Overtime a paycheck" text={`${overtime} h at ${config.overtimeMultiplier}×`} value={overtime} max={Math.max(40, config.overtimeHours)} step={1} onChange={(n) => setTrial((t) => ({ ...t, overtime: n }))} /> : null}
+      <Slider id="try-401k" label="Pre-tax 401(k)" text={percent(trial.preTax401k ?? preTax)} value={trial.preTax401k ?? preTax} max={Math.max(25, Math.ceil(preTax))} step={0.5} onChange={(n) => setTrial((t) => ({ ...t, preTax401k: n }))} />
+      <Slider id="try-roth" label="Roth 401(k)" text={percent(trial.afterTax401k ?? afterTax)} value={trial.afterTax401k ?? afterTax} max={Math.max(25, Math.ceil(afterTax))} step={0.5} onChange={(n) => setTrial((t) => ({ ...t, afterTax401k: n }))} />
       <StatList
         rows={[
           { label: "Take-home", value: formatUsd(tried.netPay) },
-          { label: "Against today", value: signed(diff) },
-          { label: "Over a year", value: signed(diff * PERIODS_PER_YEAR[config.payFrequency]) },
-          { label: "Taxes", value: formatUsd(tried.totalTaxes) },
+          { label: "Against your usual pay", value: signed(diff) },
+          { label: "Over a year", detail: "If every paycheck were like this", value: signed(diff * PERIODS_PER_YEAR[config.payFrequency]) },
+          { label: "Taxes withheld", value: formatUsd(tried.totalTaxes) },
+          ...(back > 0.5 ? [{ label: "Overtime tax back when you file", detail: "About, for a year of this overtime", value: formatUsd(back) }] : []),
         ]}
       />
     </Panel>

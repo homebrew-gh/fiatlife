@@ -99,6 +99,11 @@ export function isFicaExemptDeduction(d: Pick<Deduction, "name" | "category">): 
   return FICA_EXEMPT_CATEGORIES.has(deductionCategory(d));
 }
 
+/** Money put into a 401(k) or a plan like it, not a loan from one being paid back. */
+export function isRetirementDeduction(d: Pick<Deduction, "name" | "category">): boolean {
+  return /401K/.test(deductionCategory(d)) && !/\bloan\b/i.test(d.name);
+}
+
 export type TaxLineKind =
   | "federal"
   | "state"
@@ -553,6 +558,25 @@ function ficaExemptPreTax(deductions: Deduction[], grossPay: number): number {
     .reduce((s, d) => s + deductionAmount(d, grossPay), 0);
 }
 
+/** States that tax what goes into a 401(k), as do their local taxes. */
+const STATES_TAXING_401K = new Set(["PA"]);
+
+/** Pre-tax deductions the state taxes all the same. */
+function stateTaxedPreTax(config: SalaryConfig, grossPay: number): number {
+  if (!STATES_TAXING_401K.has(config.state.trim().toUpperCase())) return 0;
+  return config.preTaxDeductions
+    .filter((d) => d.isEnabled && isRetirementDeduction(d))
+    .reduce((s, d) => s + deductionAmount(d, grossPay), 0);
+}
+
+function periodGross(config: SalaryConfig, asOf: number): { regularPay: number; overtimePay: number; grossPay: number } {
+  const rate = effectiveRateAt(config, asOf);
+  const regularPay = periodRegularGross(rate, config.payFrequency);
+  const overtimePay =
+    rate.hourlyRate * config.overtimeMultiplier * config.overtimeHours;
+  return { regularPay, overtimePay, grossPay: regularPay + overtimePay };
+}
+
 type AnnualWithholding = {
   federal: number;
   state: number;
@@ -572,7 +596,7 @@ type AnnualWithholding = {
 
 /**
  * Annual withholding for a year of wages. Income taxes apply to gross minus all
- * pre-tax deductions; Social Security and Medicare apply to gross minus only the
+ * pre-tax deductions (some states tax a 401(k)'s all the same); Social Security and Medicare apply to gross minus only the
  * FICA-exempt ones (a traditional 401(k) still owes FICA).
  */
 function annualWithholding(
@@ -581,6 +605,13 @@ function annualWithholding(
     annualGross: number;
     annualPreTax: number;
     annualFicaExempt: number;
+    annualStateTaxedPreTax: number;
+    /**
+     * Taxable wages of the usual paycheck, over a year, when this one is a change
+     * from it. A federal rate typed from a paystub is an average that holds for
+     * those wages only: the difference is taxed by the brackets.
+     */
+    usualTaxable?: number;
     /** Paychecks in the year, for per-paycheck extra withholding. */
     periods: number;
     year: number;
@@ -595,23 +626,34 @@ function annualWithholding(
   );
   const customFederal = overrides.customFederalTaxRate;
   const bracketFederal = calculateFederalTax(federalTaxable, config.filingStatus, year);
-  const baseFederal =
-    customFederal != null ? annualTaxable * customFederal : bracketFederal;
+  let baseFederal = bracketFederal;
+  if (customFederal != null) {
+    const usual = input.usualTaxable ?? annualTaxable;
+    const usualBracket = calculateFederalTax(
+      Math.max(0, usual - federalStandardDeduction(config.filingStatus, year)),
+      config.filingStatus,
+      year,
+    );
+    // A typed 0% means none is withheld, whatever the pay.
+    baseFederal =
+      customFederal === 0 ? 0 : Math.max(0, usual * customFederal + bracketFederal - usualBracket);
+  }
   const federal = overrides.isExemptFromFederal
     ? 0
     : baseFederal + (overrides.federalAdditionalWithholding ?? 0) * periods;
 
+  const stateTaxable = Math.min(annualGross, annualTaxable + input.annualStateTaxedPreTax);
   const stateRate = overrides.isExemptFromState
     ? 0
     : (overrides.customStateTaxRate ?? estimateStateTaxRate(config.state, year));
   const state = overrides.isExemptFromState
     ? 0
-    : annualTaxable * stateRate + (overrides.stateAdditionalWithholding ?? 0) * periods;
+    : stateTaxable * stateRate + (overrides.stateAdditionalWithholding ?? 0) * periods;
 
   const countyRate = overrides.isExemptFromLocal
     ? 0
     : (overrides.customCountyTaxRate ?? 0);
-  const county = annualTaxable * countyRate;
+  const county = stateTaxable * countyRate;
 
   const ficaWages = Math.max(0, annualGross - input.annualFicaExempt);
   const socialSecurityRate =
@@ -635,7 +677,7 @@ function annualWithholding(
     total: federal + state + county + socialSecurity + medicare,
     federalTaxable,
     federalMarginalRate:
-      customFederal ?? federalMarginalRate(federalTaxable, config.filingStatus, year),
+      customFederal === 0 ? 0 : federalMarginalRate(federalTaxable, config.filingStatus, year),
     federalEffectiveRate: annualTaxable > 0 ? bracketFederal / annualTaxable : 0,
     stateRate,
     countyRate,
@@ -644,22 +686,32 @@ function annualWithholding(
   };
 }
 
+/**
+ * One paycheck at `config`. When that is a change from the usual pay (other
+ * hours, a raise being tried), pass the usual as `usual`, so a federal rate typed
+ * for it isn't used on the difference.
+ */
 export function calculatePaycheck(
   config: SalaryConfig,
   asOf = Date.now(),
+  usual?: SalaryConfig,
 ): PaycheckCalculation {
-  const rate = effectiveRateAt(config, asOf);
-  const regularPay = periodRegularGross(rate, config.payFrequency);
-  const overtimePay =
-    rate.hourlyRate * config.overtimeMultiplier * config.overtimeHours;
-  const grossPay = regularPay + overtimePay;
+  const { regularPay, overtimePay, grossPay } = periodGross(config, asOf);
   const periodsPerYear = PERIODS_PER_YEAR[config.payFrequency];
 
   const pre = calcDeductionLines(config.preTaxDeductions, grossPay);
   const annualGross = grossPay * periodsPerYear;
+  let usualTaxable: number | undefined;
+  if (usual) {
+    const usualGross = periodGross(usual, asOf).grossPay;
+    usualTaxable =
+      Math.max(0, usualGross - calcDeductionLines(usual.preTaxDeductions, usualGross).total) * periodsPerYear;
+  }
   const taxes = annualWithholding(config, {
     annualGross,
     annualPreTax: pre.total * periodsPerYear,
+    annualStateTaxedPreTax: stateTaxedPreTax(config, grossPay) * periodsPerYear,
+    usualTaxable,
     annualFicaExempt: ficaExemptPreTax(config.preTaxDeductions, grossPay) * periodsPerYear,
     periods: periodsPerYear,
     year: yearOf(asOf),
@@ -751,6 +803,7 @@ export function calculateAnnual(
   const taxes = annualWithholding(config, {
     annualGross,
     annualPreTax,
+    annualStateTaxedPreTax: stateTaxedPreTax(config, perPeriodGross) * periodsPerYear,
     annualFicaExempt: ficaExemptPreTax(config.preTaxDeductions, perPeriodGross) * periodsPerYear,
     periods: periodsPerYear,
     year,
@@ -1365,6 +1418,7 @@ export function computeConservativeMonthlyTakeHome(
   const perPaycheckNet = calculatePaycheck(
     { ...config, overtimeHours: 0 },
     asOf,
+    config,
   ).netPay;
   const paychecksPerMonth = conservativePaychecksPerMonth(config.payFrequency);
   return {
@@ -1501,7 +1555,7 @@ export function computeMonthlyTakeHome(
   const regular = logs.filter((e) => !isBonusCheck(e));
   const loggedDays = new Set(regular.map((e) => startOfDay(e.payDate)));
 
-  const baseCalc = calculatePaycheck({ ...config, overtimeHours: 0 }, asOf);
+  const baseCalc = calculatePaycheck({ ...config, overtimeHours: 0 }, asOf, config);
   const perPaycheckNet = baseCalc.netPay;
 
   const scheduled = scheduledPaydaysInMonth(config, monthAnchorMillis);
@@ -1846,6 +1900,7 @@ export function extrapolateAnnualFromLogs(
         overtimeMultiplier: otMultiplier,
       },
       when,
+      config,
     );
     const model = forwardBreakdownFromCalc(one, forwardOT, config);
     const scaled = (

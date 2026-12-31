@@ -38,7 +38,7 @@ function addDays(ms: number, n: number): number {
 
 /** What one paycheck adds to checking: all of it, less deposits sent anywhere else. */
 export function netToChecking(pay: SalaryConfig, accounts: BankAccount[] = [], asOf = Date.now()): number {
-  const calc = calculatePaycheck({ ...pay, overtimeHours: 0 }, asOf);
+  const calc = calculatePaycheck({ ...pay, overtimeHours: 0 }, asOf, pay);
   const places = placesFrom(accounts);
   const elsewhere = calc.depositAllocations.filter((a) => placeOf(a.deposit, places).goesTo !== "CHECKING").reduce((sum, a) => sum + a.calculatedAmount, 0);
   return Math.max(0, calc.netPay - elsewhere);
