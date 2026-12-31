@@ -23,6 +23,10 @@ enum class DepositEditTarget { SUMMARY, WHATIF }
 data class SalaryState(
     val config: SalaryConfig = SalaryConfig(),
     val calculation: PaycheckCalculation = PaycheckCalculation(),
+    /** What the Model tab shows: the pay setup with the changes tried there, saved only when asked. */
+    val trial: SalaryConfig = SalaryConfig(),
+    val trialCalculation: PaycheckCalculation = PaycheckCalculation(),
+    val isTrying: Boolean = false,
     /** What the server has beyond the app's own tax figures. Here so a change is worked out and shown. */
     val taxFigures: Map<Int, TaxFigures> = emptyMap(),
     val activeTab: SalaryTab = SalaryTab.SUMMARY,
@@ -82,6 +86,9 @@ class SalaryViewModel @Inject constructor(
     private var edited = false
     private var persistJob: Job? = null
 
+    /** What was changed on the Model tab, put on top of the pay setup as that stands. */
+    private var trialEdits = emptyList<(SalaryConfig) -> SalaryConfig>()
+
     companion object {
         private const val AUTO_SAVE_MS = 500L
     }
@@ -128,7 +135,7 @@ class SalaryViewModel @Inject constructor(
     fun setSummaryYear(year: Int) {
         localState.update { state ->
             val config = SalarySummary.applyInferredPayRatesToConfig(state.config, year)
-            recalcSummary(
+            recalcAll(
                 state.copy(
                     summaryYear = year,
                     config = config,
@@ -139,11 +146,11 @@ class SalaryViewModel @Inject constructor(
     }
 
     fun updatePayType(type: PayType) {
-        updateConfig { it.copy(payType = type) }
+        updateTrial { it.copy(payType = type) }
     }
 
     fun updateAnnualSalary(amount: Double) {
-        updateConfig { it.copy(annualSalary = amount) }
+        updateTrial { it.copy(annualSalary = amount) }
     }
 
     fun showLogPaycheck(entry: PaycheckLogEntry? = null, payDateHint: Long? = null) {
@@ -245,25 +252,33 @@ class SalaryViewModel @Inject constructor(
     }
 
     private fun recalcAnnual(state: SalaryState): SalaryState {
-        val withOT = PaycheckCalculator.calculateAnnual(state.config, state.annualOvertimeHours)
-        val baseline = PaycheckCalculator.calculateAnnual(state.config, 0.0)
-        return state.copy(annualProjection = withOT, annualBaseProjection = baseline)
+        val trial = trialEdits.fold(state.config.forTrying()) { config, edit -> edit(config) }
+        // A tax rate typed while trying is for the usual paycheck too.
+        val usual = state.config.copy(taxOverrides = trial.taxOverrides)
+        val year = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        return state.copy(
+            trial = trial,
+            trialCalculation = PaycheckCalculator.calculate(trial, usual = usual),
+            isTrying = trialEdits.isNotEmpty(),
+            annualProjection = PaycheckCalculator.calculateAnnual(trial, state.annualOvertimeHours, year, usual),
+            annualBaseProjection = PaycheckCalculator.calculateAnnual(trial, 0.0, year, usual)
+        )
     }
 
     fun updateHourlyRate(rate: Double) {
-        updateConfig { it.copy(hourlyRate = rate) }
+        updateTrial { it.copy(hourlyRate = rate) }
     }
 
     fun updateStandardHours(hours: Double) {
-        updateConfig { it.copy(standardHoursPerPeriod = hours) }
+        updateTrial { it.copy(standardHoursPerPeriod = hours) }
     }
 
     fun updateOvertimeHours(hours: Double) {
-        updateConfig { it.copy(overtimeHours = hours) }
+        updateTrial { it.copy(overtimeHours = hours) }
     }
 
     fun updateOvertimeMultiplier(multiplier: Double) {
-        updateConfig { it.copy(overtimeMultiplier = multiplier) }
+        updateTrial { it.copy(overtimeMultiplier = multiplier) }
     }
 
     fun updatePayFrequency(frequency: PayFrequency) {
@@ -287,23 +302,23 @@ class SalaryViewModel @Inject constructor(
     }
 
     fun updateCustomFederalTaxRate(rate: Double?) {
-        updateConfig { it.copy(taxOverrides = it.taxOverrides.copy(customFederalTaxRate = rate)) }
+        updateTrial { it.copy(taxOverrides = it.taxOverrides.copy(customFederalTaxRate = rate)) }
     }
 
     fun updateCustomStateTaxRate(rate: Double?) {
-        updateConfig { it.copy(taxOverrides = it.taxOverrides.copy(customStateTaxRate = rate)) }
+        updateTrial { it.copy(taxOverrides = it.taxOverrides.copy(customStateTaxRate = rate)) }
     }
 
     fun updateCustomCountyTaxRate(rate: Double?) {
-        updateConfig { it.copy(taxOverrides = it.taxOverrides.copy(customCountyTaxRate = rate)) }
+        updateTrial { it.copy(taxOverrides = it.taxOverrides.copy(customCountyTaxRate = rate)) }
     }
 
     fun updateCustomSocialSecurityRate(rate: Double?) {
-        updateConfig { it.copy(taxOverrides = it.taxOverrides.copy(customSocialSecurityRate = rate)) }
+        updateTrial { it.copy(taxOverrides = it.taxOverrides.copy(customSocialSecurityRate = rate)) }
     }
 
     fun updateCustomMedicareRate(rate: Double?) {
-        updateConfig { it.copy(taxOverrides = it.taxOverrides.copy(customMedicareRate = rate)) }
+        updateTrial { it.copy(taxOverrides = it.taxOverrides.copy(customMedicareRate = rate)) }
     }
 
     fun showAddDeduction(isPreTax: Boolean) {
@@ -334,7 +349,7 @@ class SalaryViewModel @Inject constructor(
         val isPreTax = localState.value.isPreTaxDeduction
         val d = if (deduction.id.isEmpty()) deduction.copy(id = UUID.randomUUID().toString()) else deduction
 
-        updateConfig { config ->
+        updateTrial { config ->
             if (isPreTax) {
                 val updated = config.preTaxDeductions.toMutableList()
                 val idx = updated.indexOfFirst { it.id == d.id }
@@ -351,7 +366,7 @@ class SalaryViewModel @Inject constructor(
     }
 
     fun removeDeduction(deductionId: String, isPreTax: Boolean) {
-        updateConfig { config ->
+        updateTrial { config ->
             if (isPreTax) {
                 config.copy(preTaxDeductions = config.preTaxDeductions.filter { it.id != deductionId })
             } else {
@@ -482,6 +497,25 @@ class SalaryViewModel @Inject constructor(
                 it.copy(isSaving = false, message = "Error: ${e.message}")
             }
         }
+    }
+
+    private fun updateTrial(edit: (SalaryConfig) -> SalaryConfig) {
+        trialEdits = trialEdits + edit
+        localState.update { recalcAll(it) }
+    }
+
+    fun resetTrial() {
+        trialEdits = emptyList()
+        localState.update { recalcAll(it) }
+    }
+
+    /** Make what was tried the real pay setup. */
+    fun saveTrial() {
+        val trial = localState.value.trial
+        trialEdits = emptyList()
+        updateConfig { it.savingTrial(trial, UUID.randomUUID().toString()) }
+        flushPersist()
+        localState.update { it.copy(message = "Saved to your pay setup") }
     }
 
     private fun updateConfig(update: (SalaryConfig) -> SalaryConfig) {

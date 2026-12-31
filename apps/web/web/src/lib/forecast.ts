@@ -37,7 +37,7 @@ function addDays(ms: number, n: number): number {
 
 /** What one paycheck adds to checking: all of it, less deposits sent to savings or investments. */
 export function netToChecking(pay: SalaryConfig, checking: BankAccount[] = [], asOf = Date.now()): number {
-  const calc = calculatePaycheck({ ...pay, overtimeHours: 0 }, asOf);
+  const calc = calculatePaycheck({ ...pay, overtimeHours: 0 }, asOf, pay);
   const names = new Set(checking.map((a) => a.name.trim().toLowerCase()));
   const elsewhere = calc.depositAllocations
     .filter(({ deposit }) => !names.has(deposit.accountName.trim().toLowerCase()))

@@ -85,14 +85,20 @@ object PaycheckCalculator {
 
     /**
      * Annual withholding for a year of wages. Income taxes apply to gross minus all
-     * pre-tax deductions; Social Security and Medicare apply to gross minus only the
+     * pre-tax deductions (some states tax a 401(k)'s all the same); Social Security and Medicare apply to gross minus only the
      * FICA-exempt ones (a traditional 401(k) still owes FICA).
+     *
+     * [usualTaxable] is a year of the usual paycheck's taxable wages, when this one is a
+     * change from it. A federal rate typed from a paystub is an average that holds for
+     * those wages only: the difference is taxed by the brackets.
      */
     private fun annualWithholding(
         config: SalaryConfig,
         annualGross: Double,
         annualPreTax: Double,
         annualFicaExempt: Double,
+        annualStateTaxedPreTax: Double,
+        usualTaxable: Double?,
         periods: Int,
         year: Int
     ): AnnualWithholding {
@@ -102,17 +108,31 @@ object PaycheckCalculator {
             (annualTaxable - FederalTaxTables.standardDeduction(config.filingStatus, year)).coerceAtLeast(0.0)
         val customFederal = overrides.customFederalTaxRate
         val bracketFederal = FederalTaxTables.calculateTax(federalTaxable, config.filingStatus, year)
-        val baseFederal = if (customFederal != null) annualTaxable * customFederal else bracketFederal
+        val baseFederal = when (customFederal) {
+            null -> bracketFederal
+            // A typed 0% means none is withheld, whatever the pay.
+            0.0 -> 0.0
+            else -> {
+                val usual = usualTaxable ?: annualTaxable
+                val usualBracket = FederalTaxTables.calculateTax(
+                    (usual - FederalTaxTables.standardDeduction(config.filingStatus, year)).coerceAtLeast(0.0),
+                    config.filingStatus,
+                    year
+                )
+                (usual * customFederal + bracketFederal - usualBracket).coerceAtLeast(0.0)
+            }
+        }
         val federal = if (overrides.isExemptFromFederal) 0.0
         else baseFederal + overrides.federalAdditionalWithholding * periods
 
+        val stateTaxable = (annualTaxable + annualStateTaxedPreTax).coerceAtMost(annualGross)
         val stateRate = if (overrides.isExemptFromState) 0.0
         else overrides.customStateTaxRate ?: FederalTaxTables.estimateStateTaxRate(config.state, year)
         val state = if (overrides.isExemptFromState) 0.0
-        else annualTaxable * stateRate + overrides.stateAdditionalWithholding * periods
+        else stateTaxable * stateRate + overrides.stateAdditionalWithholding * periods
 
         val countyRate = if (overrides.isExemptFromLocal) 0.0 else overrides.customCountyTaxRate ?: 0.0
-        val county = annualTaxable * countyRate
+        val county = stateTaxable * countyRate
 
         val ficaWages = (annualGross - annualFicaExempt).coerceAtLeast(0.0)
         val ssRate = overrides.customSocialSecurityRate ?: FicaTaxRates.SOCIAL_SECURITY_RATE
@@ -131,8 +151,8 @@ object PaycheckCalculator {
             socialSecurity = socialSecurity,
             medicare = medicare,
             federalTaxable = federalTaxable,
-            federalMarginalRate = customFederal
-                ?: FederalTaxTables.marginalRate(federalTaxable, config.filingStatus, year),
+            federalMarginalRate = if (customFederal == 0.0) 0.0
+            else FederalTaxTables.marginalRate(federalTaxable, config.filingStatus, year),
             federalEffectiveRate = if (annualTaxable > 0) bracketFederal / annualTaxable else 0.0,
             stateRate = stateRate,
             countyRate = countyRate,
@@ -152,7 +172,33 @@ object PaycheckCalculator {
     private fun ficaExemptPreTax(deductions: List<Deduction>, grossPay: Double): Double =
         deductions.filter { it.isEnabled && it.isFicaExempt }.sumOf { deductionAmount(it, grossPay) }
 
-    fun calculate(config: SalaryConfig, asOf: Long = System.currentTimeMillis()): PaycheckCalculation {
+    /** States that tax what goes into a 401(k), as do their local taxes. */
+    private val STATES_TAXING_401K = setOf("PA")
+
+    /** Pre-tax deductions the state taxes all the same. */
+    private fun stateTaxedPreTax(config: SalaryConfig, grossPay: Double): Double =
+        if (config.state.trim().uppercase() !in STATES_TAXING_401K) 0.0
+        else config.preTaxDeductions.filter { it.isEnabled && it.isRetirement }.sumOf { deductionAmount(it, grossPay) }
+
+    /** A year of paychecks like [config]'s at [asOf], less what is deducted before tax. */
+    private fun annualTaxable(config: SalaryConfig, asOf: Long): Double {
+        val rate = SalarySummary.effectiveRateAt(config, asOf)
+        val gross = SalarySummary.periodRegularGross(rate, config.payFrequency) +
+            rate.hourlyRate * config.overtimeMultiplier * config.overtimeHours
+        val preTax = deductionLines(config.preTaxDeductions, gross).sumOf { it.amount }
+        return (gross - preTax).coerceAtLeast(0.0) * config.payFrequency.periodsPerYear
+    }
+
+    /**
+     * One paycheck at [config]. When that is a change from the usual pay (other hours, a
+     * raise being tried), pass the usual as [usual], so a federal rate typed for it isn't
+     * used on the difference.
+     */
+    fun calculate(
+        config: SalaryConfig,
+        asOf: Long = System.currentTimeMillis(),
+        usual: SalaryConfig? = null
+    ): PaycheckCalculation {
         val rate = SalarySummary.effectiveRateAt(config, asOf)
         val regularPay = SalarySummary.periodRegularGross(rate, config.payFrequency)
         val overtimePay = rate.hourlyRate * config.overtimeMultiplier * config.overtimeHours
@@ -167,6 +213,8 @@ object PaycheckCalculator {
             annualGross = annualGross,
             annualPreTax = totalPreTax * periodsPerYear,
             annualFicaExempt = ficaExemptPreTax(config.preTaxDeductions, grossPay) * periodsPerYear,
+            annualStateTaxedPreTax = stateTaxedPreTax(config, grossPay) * periodsPerYear,
+            usualTaxable = usual?.let { annualTaxable(it, asOf) },
             periods = periodsPerYear,
             year = SalarySummary.yearOf(asOf)
         )
@@ -265,7 +313,8 @@ object PaycheckCalculator {
     fun calculateAnnual(
         config: SalaryConfig,
         annualOvertimeHours: Double,
-        year: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        year: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR),
+        usual: SalaryConfig? = null
     ): AnnualProjection {
         val periodsPerYear = SalarySummary.scheduledPaychecksInYear(config, year)
         val annualRegularPay = annualRegularPayForYear(config, year)
@@ -284,6 +333,8 @@ object PaycheckCalculator {
             annualGross = annualGross,
             annualPreTax = annualPreTax,
             annualFicaExempt = ficaExemptPreTax(config.preTaxDeductions, perPeriodGross) * periodsPerYear,
+            annualStateTaxedPreTax = stateTaxedPreTax(config, perPeriodGross) * periodsPerYear,
+            usualTaxable = usual?.let { annualTaxable(it, System.currentTimeMillis()) },
             periods = periodsPerYear,
             year = year
         )
